@@ -10,19 +10,19 @@ public sealed class EmptyStringToSByteConverter: JsonConverter<sbyte?> {
 	public override void Write(Utf8JsonWriter writer, sbyte? value, JsonSerializerOptions options) => writer.WriteStringValue(value is null ? "null" : Convert.ToString(value, CultureInfo.InvariantCulture));
 }
 
-public sealed class EmptyStringToUshortConverter: JsonConverter<ushort?> {
+public sealed class EmptyStringToUInt16Converter: JsonConverter<ushort?> {
 	public override ushort? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TryGetUInt16(out var result) ? result : null;
 
 	public override void Write(Utf8JsonWriter writer, ushort? value, JsonSerializerOptions options) => writer.WriteStringValue(value is null ? "null" : Convert.ToString(value, CultureInfo.InvariantCulture));
 }
 
-public sealed class EmptyStringToUintConverter: JsonConverter<uint?> {
+public sealed class EmptyStringToUInt32Converter: JsonConverter<uint?> {
 	public override uint? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TryGetUInt32(out var result) ? result : null;
 
 	public override void Write(Utf8JsonWriter writer, uint? value, JsonSerializerOptions options) => writer.WriteStringValue(value is null ? "null" : Convert.ToString(value, CultureInfo.InvariantCulture));
 }
 
-public sealed class EmptyStringToUlongConverter: JsonConverter<ulong?> {
+public sealed class EmptyStringToUInt64Converter: JsonConverter<ulong?> {
 	public override ulong? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TryGetUInt64(out var result) ? result : null;
 
 	public override void Write(Utf8JsonWriter writer, ulong? value, JsonSerializerOptions options) => writer.WriteStringValue(value is null ? "null" : Convert.ToString(value, CultureInfo.InvariantCulture));

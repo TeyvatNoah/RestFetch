@@ -35,8 +35,8 @@ public class URLEncode {
 
 	public static string ShortStrShouldNotEncode = RandomString.GenerateFast(CharsetShouldNotEncode, 10);
 
-	[BenchmarkCategory("Long String should encode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method1() => URLHelper.EncodeURIComponent(LongStrShouldEncode);
+	[BenchmarkCategory("Long String should encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method1() => UrlHelper.EncodeURIComponent(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "Uri")]
 	public string Method2() => Uri.EscapeDataString(LongStrShouldEncode);
@@ -56,8 +56,8 @@ public class URLEncode {
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "NodeURL")]
 	public string Method7() => NodeURL.EncodeURIComponent(LongStrShouldEncode);
 
-	[BenchmarkCategory("Short String should encode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method8() => URLHelper.EncodeURIComponent(ShortStrShouldEncode);
+	[BenchmarkCategory("Short String should encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method8() => UrlHelper.EncodeURIComponent(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "Uri")]
 	public string Method9() => Uri.EscapeDataString(ShortStrShouldEncode);
@@ -77,8 +77,8 @@ public class URLEncode {
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "NodeURL")]
 	public string Method14() => NodeURL.EncodeURIComponent(ShortStrShouldEncode);
 
-	[BenchmarkCategory("Long String should not encode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method15() => URLHelper.EncodeURIComponent(LongStrShouldNotEncode);
+	[BenchmarkCategory("Long String should not encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method15() => UrlHelper.EncodeURIComponent(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "Uri")]
 	public string Method16() => Uri.EscapeDataString(LongStrShouldNotEncode);
@@ -98,8 +98,8 @@ public class URLEncode {
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "NodeURL")]
 	public string Method21() => NodeURL.EncodeURIComponent(LongStrShouldNotEncode);
 
-	[BenchmarkCategory("Short String should not encode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method22() => URLHelper.EncodeURIComponent(ShortStrShouldNotEncode);
+	[BenchmarkCategory("Short String should not encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method22() => UrlHelper.EncodeURIComponent(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "Uri")]
 	public string Method23() => Uri.EscapeDataString(ShortStrShouldNotEncode);

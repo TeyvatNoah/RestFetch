@@ -35,7 +35,7 @@ internal sealed class RetryAttribute: Attribute {
 
 	public Type Predicate = typeof(DefaultRetryPredicate);
 
-	public Type OnRetry = typeof(DefaultOnRetry);
+	public Type OnRetry = typeof(NoOpRetryHandler);
 
 
 	public RetryAttribute() {}

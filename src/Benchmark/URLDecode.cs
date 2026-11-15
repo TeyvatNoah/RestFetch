@@ -30,8 +30,8 @@ public class URLDecode {
 
 	public static string ShortStrShouldNotDecode = RandomString.GenerateFast(CharsetType.AlphabetLower | CharsetType.AlphabetUpper | CharsetType.Numbers, 10);
 
-	[BenchmarkCategory("Long String should decode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method1() => URLHelper.DecodeURIComponent(LongStrShouldDecode);
+	[BenchmarkCategory("Long String should decode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method1() => UrlHelper.DecodeURIComponent(LongStrShouldDecode);
 
 	[BenchmarkCategory("Long String should decode"), Benchmark(Description = "Uri")]
 	public string Method2() => Uri.UnescapeDataString(LongStrShouldDecode);
@@ -46,7 +46,7 @@ public class URLDecode {
 	public string Method5() => System.Net.WebUtility.UrlDecode(LongStrShouldDecode);
 
 	[BenchmarkCategory("Long String should decode"), Benchmark(Description = "WebUtility")]
-	public string Method6() => URLHelper.EncodeURIComponent(LongStrShouldDecode);
+	public string Method6() => UrlHelper.EncodeURIComponent(LongStrShouldDecode);
 
 	[BenchmarkCategory("Long String should decode"), Benchmark(Description = "BunURL1")]
 	public string Method7() => BunURL.DecodeURIComponent(LongStrShouldDecode, true);
@@ -54,8 +54,8 @@ public class URLDecode {
 	[BenchmarkCategory("Long String should decode"), Benchmark(Description = "BunURL2")]
 	public string Method8() => BunURL.DecodeURIComponent(LongStrShouldDecode);
 
-	[BenchmarkCategory("Short String should decode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method9() => URLHelper.DecodeURIComponent(ShortStrShouldDecode);
+	[BenchmarkCategory("Short String should decode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method9() => UrlHelper.DecodeURIComponent(ShortStrShouldDecode);
 
 	[BenchmarkCategory("Short String should decode"), Benchmark(Description = "Uri")]
 	public string Method10() => Uri.UnescapeDataString(ShortStrShouldDecode);
@@ -70,7 +70,7 @@ public class URLDecode {
 	public string Method13() => System.Net.WebUtility.UrlDecode(ShortStrShouldDecode);
 
 	[BenchmarkCategory("Short String should decode"), Benchmark(Description = "WebUtility")]
-	public string Method14() => URLHelper.DecodeURIComponent(ShortStrShouldDecode);
+	public string Method14() => UrlHelper.DecodeURIComponent(ShortStrShouldDecode);
 
 	[BenchmarkCategory("Short String should decode"), Benchmark(Description = "BunURL1")]
 	public string Method15() => BunURL.DecodeURIComponent(ShortStrShouldDecode, true);
@@ -78,8 +78,8 @@ public class URLDecode {
 	[BenchmarkCategory("Short String should decode"), Benchmark(Description = "BunURL2")]
 	public string Method16() => BunURL.DecodeURIComponent(ShortStrShouldDecode);
 
-	[BenchmarkCategory("Long String should not decode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method17() => URLHelper.DecodeURIComponent(LongStrShouldNotDecode);
+	[BenchmarkCategory("Long String should not decode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method17() => UrlHelper.DecodeURIComponent(LongStrShouldNotDecode);
 
 	[BenchmarkCategory("Long String should not decode"), Benchmark(Description = "Uri")]
 	public string Method18() => Uri.UnescapeDataString(LongStrShouldNotDecode);
@@ -94,7 +94,7 @@ public class URLDecode {
 	public string Method21() => System.Net.WebUtility.UrlDecode(LongStrShouldNotDecode);
 
 	[BenchmarkCategory("Long String should not decode"), Benchmark(Description = "WebUtility")]
-	public string Method22() => URLHelper.DecodeURIComponent(LongStrShouldNotDecode);
+	public string Method22() => UrlHelper.DecodeURIComponent(LongStrShouldNotDecode);
 
 	[BenchmarkCategory("Long String should not decode"), Benchmark(Description = "BunURL1")]
 	public string Method23() => BunURL.DecodeURIComponent(LongStrShouldNotDecode, true);
@@ -102,8 +102,8 @@ public class URLDecode {
 	[BenchmarkCategory("Long String should not decode"), Benchmark(Description = "BunURL2")]
 	public string Method24() => BunURL.DecodeURIComponent(LongStrShouldNotDecode);
 
-	[BenchmarkCategory("Short String should not decode"), Benchmark(Baseline = true, Description = "URLHelper")]
-	public string Method25() => URLHelper.DecodeURIComponent(ShortStrShouldNotDecode);
+	[BenchmarkCategory("Short String should not decode"), Benchmark(Baseline = true, Description = "UrlHelper")]
+	public string Method25() => UrlHelper.DecodeURIComponent(ShortStrShouldNotDecode);
 
 	[BenchmarkCategory("Short String should not decode"), Benchmark(Description = "Uri")]
 	public string Method26() => Uri.UnescapeDataString(ShortStrShouldNotDecode);
@@ -118,7 +118,7 @@ public class URLDecode {
 	public string Method29() => System.Net.WebUtility.UrlDecode(ShortStrShouldNotDecode);
 
 	[BenchmarkCategory("Short String should not decode"), Benchmark(Description = "WebUtility")]
-	public string Method30() => URLHelper.DecodeURIComponent(ShortStrShouldNotDecode);
+	public string Method30() => UrlHelper.DecodeURIComponent(ShortStrShouldNotDecode);
 
 	[BenchmarkCategory("Short String should not decode"), Benchmark(Description = "BunURL1")]
 	public string Method31() => BunURL.DecodeURIComponent(ShortStrShouldNotDecode, true);

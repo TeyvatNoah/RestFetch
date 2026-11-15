@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace RestFetch;
 
 public readonly union HttpClientProxyOptions(HttpClientProxyOptions.HttpClientProxyFactoryOptions, HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions) {
-	public class HttpClientProxyCommonOptions {
+	public closed class HttpClientProxyCommonOptions {
 		public JsonSerializerOptions? SerializerOptions;
 		public JsonSerializerOptions? DeserializerOptions;
 	}

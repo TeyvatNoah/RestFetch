@@ -53,47 +53,47 @@ public sealed record ApiDefinitionMethodInfo(
 	};
 	private static readonly DiagnosticDescriptor HeaderRule0 = new("RestFetch0030",
 		"Invalid metadata attribute constructor",
-		@"Static metadata must use the two-argument constructor, e.g. [Metadata(""key"", ""value"")].",
+		@"Static metadata must use the two-argument constructor, eg [Metadata(""key"", ""value"")]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule6 = new("RestFetch0026",
 		"Invalid response deserializer type",
-		"The type argument for Response<TDeserializer> must implement IResponseBodyDeserializer or IResponseBodyDeserializer<TResponse>.",
+		"The type argument for Response<TDeserializer> must implement IResponseBodyDeserializer or IResponseBodyDeserializer<TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HttpMethodRule0 = new("RestFetch0040",
 		"Multiple HTTP method attributes",
-		"A method cannot have more than one HTTP method attribute (e.g. [Get] or [Post]).",
+		"A method cannot have more than one HTTP method attribute (eg [Get] or [Post])",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HttpMethodRule1 = new("RestFetch0041",
 		"Invalid HTTP method attribute target",
-		"HTTP method attributes can only be applied to partial method declarations or interface methods.",
+		"HTTP method attributes can only be applied to partial method declarations or interface methods",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HttpMethodRule2 = new("RestFetch0042",
 		"HTTP method attribute required",
-		"A request method must have an HTTP method attribute (e.g. [Get] or [Post]).",
+		"A request method must have an HTTP method attribute (eg [Get] or [Post])",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor ReturnTypeRule0 = new("RestFetch0080",
 		"Invalid return type",
-		"The return type must be Task, Task<T>, ValueTask, ValueTask<T>, IAsyncEnumerable<T>, or IObservable<T>.",
+		"The return type must be Task, Task<T>, ValueTask, ValueTask<T>, IAsyncEnumerable<T>, or IObservable<T>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor ReturnTypeRule1 = new("RestFetch0081",
 		"Multiple response attributes",
-		"Only one [Response] or [Response<T>] attribute can be specified.",
+		"Only one [Response] or [Response<T>] attribute can be specified",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor ParameterRule17 = new("RestFetch0067",
 		"Invalid request path",
-		"Braces in the request path must be balanced.",
+		"Braces in the request path must be balanced",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor ParameterRule18 = new("RestFetch0068",
 		"Unmatched path parameter",
-		"No parameter matching the path placeholder '{0}' was found.",
+		"No parameter matching the path placeholder '{0}' was found",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	public static ApiDefinitionMethodInfo CreateFromSymbol(IMethodSymbol symbol, KnownTypes knownTypes, ApiDefinitionTypeInfo apiDefinitionType) {

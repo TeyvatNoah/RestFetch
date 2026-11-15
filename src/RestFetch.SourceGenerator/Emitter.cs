@@ -547,14 +547,14 @@ public static class Emitter {
 							? "object"
 							: bodyParam.Value.Item1.Type.FullyQualifiedNameWithGlobal.TrimEnd('?')
 							)}}, {{method.RetryOptions?.Predicate ?? "global::RestFetch.DefaultRetryPredicate"}}
-							, {{method.RetryOptions?.OnRetry ?? "global::RestFetch.DefaultOnRetry"}}>(context.MethodName, body, context.HttpMethod).ExecuteAsync(ExecBody, resilienceContext, (body, context, resourceManager, jsonContext, Client));
+							, {{method.RetryOptions?.OnRetry ?? "global::RestFetch.NoOpRetryHandler"}}>(context.MethodName, body, context.HttpMethod).ExecuteAsync(ExecBody, resilienceContext, (body, context, resourceManager, jsonContext, Client));
 							""");
 						});
 						sb.AppendLine("}\n");
 
 					}
 
-					sb.AppendLine($"private global::Polly.ResiliencePipeline<{apiDefinition.TResponse}> GetPipeline<TRequestBody, TRetryPredicate, TOnRetry>(string methodName, TRequestBody? body, global::System.Net.Http.HttpMethod httpMethod) where TRetryPredicate: IRetryPredicate<{apiDefinition.TResponse}> where TOnRetry: IOnRetry<{apiDefinition.TResponse}> {{");
+					sb.AppendLine($"private global::Polly.ResiliencePipeline<{apiDefinition.TResponse}> GetPipeline<TRequestBody, TRetryPredicate, TOnRetry>(string methodName, TRequestBody? body, global::System.Net.Http.HttpMethod httpMethod) where TRetryPredicate: global::RestFetch.IRetryPredicate<{apiDefinition.TResponse}> where TOnRetry: global::RestFetch.IOnRetry<{apiDefinition.TResponse}> {{");
 					sb.CreateIndent(sb => {
 						sb.AppendLine($$"""
 								if (_methodPipelines.TryGetValue(methodName, out var pipeline)) {
@@ -709,7 +709,7 @@ public static class Emitter {
 		if (method.OnError is HookInfo onerror) {
 			sb.AppendLine("try {")
 				.CreateIndent(_ => fill?.Invoke())
-				.AppendLine("} catch(Exception e) {")
+				.AppendLine("} catch(global::System.Exception e) {")
 				.CreateIndent(sb => {
 					sb.Append($"await {onerror.FullyQualifiedNameWithGlobal}.OnError(e, __context, {(cancellationTokenParam is {} token
 						? token.paramInfo.Name
@@ -756,7 +756,7 @@ public static class Emitter {
 		}
 
 		capacity += method.StaticMetadata.Length;
-		sb.AppendLine($"var __metaData = new Dictionary<string, object>({capacity}) {{")
+		sb.AppendLine($"var __metaData = new global::System.Collections.Generic.Dictionary<string, object>({capacity}) {{")
 			.CreateIndent(sb => {
 			if (!method.StaticMetadata.IsEmpty) {
 				foreach (var (key, value) in method.StaticMetadata) {
@@ -866,7 +866,7 @@ public static class Emitter {
 		var nullableSingleHeaders = singleHeaders.Where(static h => h.IsNullable).ToArray();
 		var notNullableSingleHeaders = singleHeaders.Where(static h => !h.IsNullable).ToArray();
 
-		sb.AppendLine($"var __headers = new List<KeyValuePair<string, string>>({capacity}) {{");
+		sb.AppendLine($"var __headers = new List<global::System.Collections.Generic.KeyValuePair<string, string>>({capacity}) {{");
 		sb.CreateIndent(sb => {
 			if (!method.StaticHeaders.IsEmpty) {
 				foreach (var (key, value) in method.StaticHeaders) {

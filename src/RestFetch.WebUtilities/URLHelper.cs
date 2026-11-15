@@ -5,10 +5,8 @@ using System.Text.Encodings.Web;
 
 namespace RestFetch.WebUtilities;
 
-// 仅仅为了可以直接使用,内部实现完全等同于IURLEncoder
-public class URLHelper: IURLEncoder {
-	// 性能最佳的选择
-	// 内部使用
+// Provides a concrete type for direct use of the default encoder.
+public class UrlHelper: IURLEncoder {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static string EncodeURIComponent(string? str) => str is null ? "" : UrlEncoder.Default.Encode(str);
 
@@ -45,7 +43,6 @@ public class URLHelper: IURLEncoder {
 		[DoesNotReturn]
 		static void ThrowInternalBufferOverflowException() => throw new InternalBufferOverflowException("Destination buffer too small.");
 	}
-
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static string DecodeURIComponent(string? str) => str is null ? "" : Uri.UnescapeDataString(str);

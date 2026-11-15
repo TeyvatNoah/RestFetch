@@ -36,52 +36,52 @@ public sealed record ApiDefinitionTypeInfo(
 
 	private static readonly DiagnosticDescriptor HeaderRule0 = new("RestFetch0010",
 		"Invalid header attribute constructor",
-		@"Static headers must use the two-argument constructor, e.g. [Header(""key"", ""value"")].",
+		@"Static headers must use the two-argument constructor, eg [Header(""key"", ""value"")]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule0 = new("RestFetch0020",
 		"Invalid BeforeSend hook type",
-		"The type argument for BeforeSend<T> must implement IBeforeSendHook or IBeforeSendHook<TRequestBodyContent>.",
+		"The type argument for BeforeSend<T> must implement IBeforeSendHook or IBeforeSendHook<TRequestBodyContent>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule1 = new("RestFetch0021",
 		"Invalid AfterResponse hook type",
-		"The type argument for AfterResponse<T> must implement IAfterResponseHook or IAfterResponseHook<TResponse>.",
+		"The type argument for AfterResponse<T> must implement IAfterResponseHook or IAfterResponseHook<TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule2 = new("RestFetch0022",
 		"Invalid exception factory type",
-		"The type argument for ExceptionFactory<T> must implement IExceptionFactory or IExceptionFactory<TResponse>.",
+		"The type argument for ExceptionFactory<T> must implement IExceptionFactory or IExceptionFactory<TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule3 = new("RestFetch0023",
 		"Invalid HttpClientProxy type",
-		"The type argument for HttpClientProxy<THttpClientProxy> must implement IHttpClientProxy<TSelf, TResponse>.",
+		"The type argument for HttpClientProxy<THttpClientProxy> must implement IHttpClientProxy<TSelf, TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule4 = new("RestFetch0024",
 		"Invalid OnError hook type",
-		"The type argument for OnError<T> must implement IOnError.",
+		"The type argument for OnError<T> must implement IOnError",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule5 = new("RestFetch0025",
 		"Invalid OnSuccess hook type",
-		"The type argument for OnSuccess<T> must implement IOnSuccess.",
+		"The type argument for OnSuccess<T> must implement IOnSuccess",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	private static readonly DiagnosticDescriptor HookRule7 = new("RestFetch0027",
 		"Invalid OnSseEventError hook type",
-		"The type argument for OnSseEventError<T> must implement IOnSseEventError.",
+		"The type argument for OnSseEventError<T> must implement IOnSseEventError",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	public static readonly DiagnosticDescriptor HookRule8 = new("RestFetch0028",
 		"Invalid retry predicate type",
-		"{0} must implement IRetryPredicate or IRetryPredicate<TResponse>.",
+		"{0} must implement IRetryPredicate or IRetryPredicate<TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	public static readonly DiagnosticDescriptor HookRule9 = new("RestFetch0029",
 		"Invalid OnRetry hook type",
-		"{0} must implement IOnRetry or IOnRetry<TResponse>.",
+		"{0} must implement IOnRetry or IOnRetry<TResponse>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 
 	public static ApiDefinitionTypeInfo CreateFromSymbol(ITypeSymbol symbol, KnownTypes knownTypes) {
@@ -233,7 +233,7 @@ public sealed record ApiDefinitionTypeInfo(
 			bool allowUnsafeHttpMethod = false;
 			bool allowUnsafeRequestBody = false;
 			string retryPredicateFullyQualifiedNameWithGlobal = "global::RestFetch.DefaultRetryPredicate";
-			string onRetryFullyQualifiedNameWithGlobal = "global::RestFetch.DefaultOnRetry";
+			string onRetryFullyQualifiedNameWithGlobal = "global::RestFetch.NoOpRetryHandler";
 
 			if (retryAttr.ConstructorArguments.Length == 0 && retryAttr.NamedArguments.Length == 0) {
 				return null;

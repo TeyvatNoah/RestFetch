@@ -1,3 +1,3 @@
 namespace RestFetch;
 
-public sealed class UnsafeRetryHTTPRequestBodyException(string msg): Exception(msg);
+public sealed class UnsafeRetryHttpRequestBodyException(string msg): Exception(msg);

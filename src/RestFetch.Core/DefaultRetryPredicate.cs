@@ -17,7 +17,7 @@ public sealed class DefaultRetryPredicate: IRetryPredicate {
 
 		if (!(retryOptions?.AllowUnsafeRequestBody ?? false)) {
 			if (body is Stream or HttpContent or HttpRequestMessage) {
-				ThrowUnsafeHTTPBodyException("Request body type Stream/HttpContent/HttpRequestMessage is insecure when configured with a Retry strategy. Use IStreamFactory instead.");
+				ThrowUnsafeHttpBodyException("Request body type Stream/HttpContent/HttpRequestMessage is insecure when configured with a Retry strategy. Use IStreamFactory instead.");
 			}
 		}
 
@@ -55,15 +55,15 @@ public sealed class DefaultRetryPredicate: IRetryPredicate {
 		if ((body is Stream bodyStream && !bodyStream.CanSeek)
 			|| (!(retryOptions?.AllowUnsafeRequestBody ?? false)
 			&& body is HttpContent or HttpRequestMessage)) {
-			ThrowUnsafeHTTPBodyException("Request body type Stream/HttpContent/HttpRequestMessage is insecure when configured with a Retry strategy. Use IStreamFactory instead.");
+			ThrowUnsafeHttpBodyException("Request body type Stream/HttpContent/HttpRequestMessage is insecure when configured with a Retry strategy. Use IStreamFactory instead.");
 		}
 	}
 
 	[DoesNotReturn]
 	private static void ThrowUnsafeHTTPMethodException(HttpMethod httpMethod) {
-		throw new UnsafeRetryHTTPMethodException(httpMethod, $"HTTP Method: {httpMethod} is insecure when configured with a Retry strategy.");
+		throw new UnsafeRetryHttpMethodException(httpMethod, $"HTTP Method: {httpMethod} is insecure when configured with a Retry strategy.");
 	}
 
 	[DoesNotReturn]
-	private static void ThrowUnsafeHTTPBodyException(string msg) => throw new UnsafeRetryHTTPRequestBodyException(msg);
+	private static void ThrowUnsafeHttpBodyException(string msg) => throw new UnsafeRetryHttpRequestBodyException(msg);
 }

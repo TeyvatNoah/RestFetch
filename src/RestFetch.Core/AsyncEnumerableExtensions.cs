@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace RestFetch;
 
-public static class IAsyncEnumerableTExtensions {
+public static class AsyncEnumerableExtensions {
 	public static async IAsyncEnumerable<T> Catch<T>(this IAsyncEnumerable<T> self, bool configureAwait, Func<Exception, Task> onError, [EnumeratorCancellation]CancellationToken token) {
 		IAsyncEnumerator<T>? enumerator = null;
 

@@ -14,71 +14,71 @@ public record ApiParameterExtraInfo(
 ) {
 	public static readonly DiagnosticDescriptor ParameterRule0 = new("RestFetch0050",
 		"Multiple parameter attributes",
-		@"A parameter can have at most one of [Body], [Body<TSerializer>], [Param], [Param<TSerializer>], [Metadata], [Query], [Query<TSerializer>], or [Header].",
+		@"A parameter can have at most one of [Body], [Body<TSerializer>], [Param], [Param<TSerializer>], [Metadata], [Query], [Query<TSerializer>], or [Header]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule1 = new("RestFetch0051",
 		"Unrecognized parameter type",
-		@"A request parameter must be annotated with [Body], [Body<TSerializer>], [Param], [Param<TSerializer>], [Metadata], [Query], [Query<TSerializer>], or [Header], or be a CancellationToken.",
+		@"A request parameter must be annotated with [Body], [Body<TSerializer>], [Param], [Param<TSerializer>], [Metadata], [Query], [Query<TSerializer>], or [Header], or be a CancellationToken",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule2 = new("RestFetch0052",
 		"Invalid request body serializer",
-		@"{0} must implement IRequestBodySerializer, IRequestBodySerializer<TRequestBodyContent>, or IRequestBodySerializer<TRequestBody, TRequestBodyContent>.",
+		@"{0} must implement IRequestBodySerializer, IRequestBodySerializer<TRequestBodyContent>, or IRequestBodySerializer<TRequestBody, TRequestBodyContent>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule3 = new("RestFetch0053",
 		"Invalid path parameter serializer",
-		@"{0} must implement IParamEncodeSerializer<TValue, TReturn>.",
+		@"{0} must implement IParamEncodeSerializer<TValue, TReturn>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule4 = new("RestFetch0054",
 		"Invalid path parameter serializer",
-		@"{0} must implement IParamSerializer<TValue, TReturn> or IParamEncodeSerializer<TValue, TReturn>.",
+		@"{0} must implement IParamSerializer<TValue, TReturn> or IParamEncodeSerializer<TValue, TReturn>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule5 = new("RestFetch0055",
 		"Invalid metadata parameter",
-		@"Dynamic metadata parameters can only use [Metadata] or [Metadata(""key"")].",
+		@"Dynamic metadata parameters can only use [Metadata] or [Metadata(""key"")]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule6 = new("RestFetch0056",
 		"Invalid path parameter",
-		@"[Param] and [Param<T>] can only be applied to non-nullable parameters.",
+		@"[Param] and [Param<T>] can only be applied to non-nullable parameters",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule7 = new("RestFetch0057",
 		"Invalid query string serializer",
-		@"{0} must implement IAliasQueryStringSerializer<T>.",
+		@"{0} must implement IAliasQueryStringSerializer<T>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule8 = new("RestFetch0058",
 		"Invalid query string serializer",
-		@"{0} must implement IQueryStringSerializer, IQueryStringSerializer<T>, or IAliasQueryStringSerializer<T>.",
+		@"{0} must implement IQueryStringSerializer, IQueryStringSerializer<T>, or IAliasQueryStringSerializer<T>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule9 = new("RestFetch0059",
 		"Invalid header parameter",
-		@"Dynamic headers must use [Header] or [Header(""name"")], not [Header(""name"", ""value"")].",
+		@"Dynamic headers must use [Header] or [Header(""name"")], not [Header(""name"", ""value"")]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule10 = new("RestFetch0060",
 		"Invalid header parameter",
-		@"[Header(""name"")] can only be applied to string parameters.",
+		@"[Header(""name"")] can only be applied to string parameters",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule11 = new("RestFetch0061",
 		"Invalid header parameter",
-		@"[Header] can only be applied to parameters of type IEnumerable<KeyValuePair<string, string>>.",
+		@"[Header] can only be applied to parameters of type IEnumerable<KeyValuePair<string, string>>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule12 = new("RestFetch0062",
 		"Unknown parameter kind",
-		"The parameter type is not recognized.",
+		"The parameter type is not recognized",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule13 = new("RestFetch0063",
 		"Multiple body parameters",
-		"A request method cannot have more than one parameter annotated with [Body] or [Body<T>].",
+		"A request method cannot have more than one parameter annotated with [Body] or [Body<T>]",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule14 = new("RestFetch0064",
 		"Unsupported query string parameter type",
-		"The default query string serializer only supports QueryString, FastQueryString, primitive types, IEnumerable<primitive>, and IEnumerable<KeyValuePair<string, primitive>>.",
+		"The default query string serializer only supports QueryString, FastQueryString, primitive types, IEnumerable<primitive>, and IEnumerable<KeyValuePair<string, primitive>>",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule15 = new("RestFetch0065",
 		"Nullable CancellationToken",
-		"A CancellationToken parameter cannot be nullable.",
+		"A CancellationToken parameter cannot be nullable",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	public static readonly DiagnosticDescriptor ParameterRule16 = new("RestFetch0066",
 		"Invalid JsonSerializerContext type",
-		"{0} must derive from System.Text.Json.Serialization.JsonSerializerContext.",
+		"{0} must derive from System.Text.Json.Serialization.JsonSerializerContext",
 		"SourceGenerator", DiagnosticSeverity.Error, true);
 	// public static readonly Dictionary<string, ApiParameterKind> ParamAttrsMap = new() {
 	// 	{ "None", ApiParameterKind.None },

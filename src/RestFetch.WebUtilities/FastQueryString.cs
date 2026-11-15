@@ -35,9 +35,9 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
-		_builder.Append(URLHelper.EncodeURIComponent(value));
+		_builder.Append(UrlHelper.EncodeURIComponent(value));
 	}
 
 	public void Add(KeyValuePair<string, string> kv) {
@@ -49,17 +49,17 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
-		_builder.Append(URLHelper.EncodeURIComponent(value));
+		_builder.Append(UrlHelper.EncodeURIComponent(value));
 	}
 
 	public void Add(IEnumerable<KeyValuePair<string, string>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
-			_builder.Append(URLHelper.EncodeURIComponent(value));
+			_builder.Append(UrlHelper.EncodeURIComponent(value));
 		}
 		_isFirst = false;
 	}
@@ -67,9 +67,9 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(string key, string[] values) {
 		for (var i = 0; i < values.Length; ++i) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
-			_builder.Append(URLHelper.EncodeURIComponent(values[i]));
+			_builder.Append(UrlHelper.EncodeURIComponent(values[i]));
 		}
 		_isFirst = false;
 	}
@@ -77,9 +77,9 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(string key, IEnumerable<string> values) {
 		foreach (var value in values) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
-			_builder.Append(URLHelper.EncodeURIComponent(value));
+			_builder.Append(UrlHelper.EncodeURIComponent(value));
 		}
 		_isFirst = false;
 	}
@@ -91,7 +91,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value ? TrueValue : FalseValue);
 	}
@@ -105,7 +105,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value ? TrueValue : FalseValue);
 	}
@@ -113,7 +113,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(IEnumerable<KeyValuePair<string, bool>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value ? TrueValue : FalseValue);
 		}
@@ -123,7 +123,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(string key, bool[] values) {
 		for (var i = 0; i < values.Length; ++i) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(values[i] ? TrueValue : FalseValue);
 		}
@@ -134,7 +134,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(string key, IEnumerable<bool> values) {
 		foreach (var value in values) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value ? TrueValue : FalseValue);
 		}
@@ -149,7 +149,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((bool)value ? TrueValue : FalseValue);
 	}
@@ -164,7 +164,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((bool)value ? TrueValue : FalseValue);
 	}
@@ -173,7 +173,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 		foreach (var (key, value) in kvPairs) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((bool)value ? TrueValue : FalseValue);
 		}
@@ -184,7 +184,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 		for (var i = 0; i < values.Length; ++i) {
 			if (values[i] is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((bool)values[i]! ? TrueValue : FalseValue);
 		}
@@ -196,7 +196,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 		foreach (var value in values) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((bool)value ? TrueValue : FalseValue);
 		}
@@ -210,7 +210,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -224,7 +224,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -232,7 +232,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(IEnumerable<KeyValuePair<string, sbyte>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value);
 		}
@@ -247,7 +247,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((sbyte)value);
 	}
@@ -262,7 +262,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((sbyte)value);
 	}
@@ -271,7 +271,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 		foreach (var (key, value) in kvPairs) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((sbyte)value);
 		}
@@ -286,7 +286,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -300,7 +300,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -308,7 +308,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 	public void Add(IEnumerable<KeyValuePair<string, byte>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value);
 		}
@@ -323,7 +323,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((byte)value);
 	}
@@ -338,7 +338,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((byte)value);
 	}
@@ -347,7 +347,7 @@ public partial struct FastQueryString: IQueryStringSerializer<FastQueryString>, 
 		foreach (var (key, value) in kvPairs) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((byte)value);
 		}
@@ -599,7 +599,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -613,7 +613,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -621,7 +621,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 	public void Add(IEnumerable<KeyValuePair<string, sbyte>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value);
 		}
@@ -636,7 +636,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((sbyte)value);
 	}
@@ -651,7 +651,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((sbyte)value);
 	}
@@ -660,7 +660,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 		foreach (var (key, value) in kvPairs) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((sbyte)value);
 		}
@@ -675,7 +675,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -689,7 +689,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append(value);
 	}
@@ -697,7 +697,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 	public void Add(IEnumerable<KeyValuePair<string, byte>> kvPairs) {
 		foreach (var (key, value) in kvPairs) {
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append(value);
 		}
@@ -712,7 +712,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((byte)value);
 	}
@@ -727,7 +727,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 			_isFirst = false;
 		}
 
-		_builder.Append(URLHelper.EncodeURIComponent(key));
+		_builder.Append(UrlHelper.EncodeURIComponent(key));
 		_builder.Append('=');
 		_builder.Append((byte)value);
 	}
@@ -736,7 +736,7 @@ public partial struct FastQueryString<TEncoder>: IQueryStringSerializer<FastQuer
 		foreach (var (key, value) in kvPairs) {
 			if (value is null) continue;
 			if (!_isFirst) _builder.Append('&');
-			_builder.Append(URLHelper.EncodeURIComponent(key));
+			_builder.Append(UrlHelper.EncodeURIComponent(key));
 			_builder.Append('=');
 			_builder.Append((byte)value);
 		}

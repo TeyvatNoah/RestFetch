@@ -11,6 +11,6 @@ public sealed record RetryOptions(
 	int? MaxDelay = null,
 	bool? UseJitter = null,
 	string Predicate = "global::RestFetch.DefaultRetryPredicate",
-	string OnRetry = "global::RestFetch.DefaultOnRetry",
+	string OnRetry = "global::RestFetch.NoOpRetryHandler",
 	EquatableArray<DiagnosticInfo>? Diagnostics = null
 );

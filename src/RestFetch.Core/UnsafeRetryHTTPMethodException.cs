@@ -1,5 +1,5 @@
 namespace RestFetch;
 
-public sealed class UnsafeRetryHTTPMethodException(HttpMethod httpMethod, string msg): Exception(msg) {
+public sealed class UnsafeRetryHttpMethodException(HttpMethod httpMethod, string msg): Exception(msg) {
 	public readonly HttpMethod HttpMethod = httpMethod;
 }
