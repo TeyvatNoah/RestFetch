@@ -707,11 +707,11 @@ static abstract TSelf Create(
 | `RequestBodySerializer.ByteArray`, `ByteMemory` | Byte array and `ReadOnlyMemory<byte>` content. |
 | `RequestBodySerializer.Stream`, `OctetStream` | Stream content, optionally with a binary media type. |
 | `RequestBodySerializer.StreamFactory<TFactory>` | Creates content from a factory, including fresh streams for retries. |
-| `RequestBodySerializer.SystemString` | String content. |
+| `RequestBodySerializer.Text` | String content. |
 | `RequestBodySerializer.Raw` | Passes through `HttpContent`. |
 | `ResponseBodyDeserializer.Json` | Typed JSON values. |
 | `ResponseBodyDeserializer.JsonNode`, `JsonDocument` | System.Text.Json DOM responses. |
-| `ResponseBodyDeserializer.SystemString`, `Stream` | Text and stream results. |
+| `ResponseBodyDeserializer.Text`, `Stream` | Text and stream results. |
 | `ResponseBodyDeserializer.ApiResponse<T>` | Response metadata and typed content. |
 | `ResponseBodyDeserializer.SseOrJsonArray` | Async enumerable selected from response content type. |
 | `ResponseBodyDeserializer.SseString`, `SseJsonNode`, `SseJsonDocument` | SSE data in text, node, or document form. |
@@ -724,11 +724,11 @@ static abstract TSelf Create(
 | --- | --- |
 | `RestFetchApiException` | Default unsuccessful-status exception. Exposes `Id`, `MethodName`, `StatusCode`, `ReasonPhrase`, `Version`, and optional `ResponseBody`. |
 | `ReturnTypeException` | Indicates an incompatible non-nullable API return declaration and nullable deserializer result. |
-| `UnsafeRetryHTTPMethodException` | Indicates a retry configuration that the default policy rejects as unsafe. |
-| `UnsafeRetryHTTPRequestBodyException` | Indicates a request body rejected by the default retry replayability check. |
+| `UnsafeRetryHttpMethodException` | Indicates a retry configuration that the default policy rejects as unsafe. |
+| `UnsafeRetryHttpRequestBodyException` | Indicates a request body rejected by the default retry replayability check. |
 | `DefaultExceptionFactory` | Default exception mapping for unsuccessful HTTP responses. |
 | `DefaultRetryPredicate` | Default transient-error and unsafe-retry policy. |
-| `DefaultOnRetry` | Default no-op retry callback. |
+| `NoOpRetryHandler` | Default no-op retry callback. |
 | `DefaultSseEventErrorHandler` | Default SSE error handler; failed events are skipped by the interface default. |
 
 `JsonBody<T>` provides `Create(JsonTypeInfo<T>)` and `Create(JsonSerializerOptions)` overloads, and an implicit conversion from `T`. `ApiResponse<T>` is a record containing `StatusCode`, `ReasonPhrase`, `Url`, nullable `Content`, and `Headers`.
@@ -748,7 +748,7 @@ The utilities live in `RestFetch.WebUtilities`.
 | `FastQueryString` | Non-generic `IDisposable` struct builder for composing query strings. |
 | `FastQueryString<TEncoder>` | Encoder-parameterized builder with `Add` overloads for scalar, nullable, and enumerable values, plus `ToString`, `ToUriComponent`, and `TryFormat`. |
 | `IURLEncoder` | Static URL encoding/decoding contract; use as an encoder type parameter. |
-| `URLHelper` | Default encoder with `EncodeURIComponent` and `DecodeURIComponent` helpers. |
+| `UrlHelper` | Default encoder with `EncodeURIComponent` and `DecodeURIComponent` helpers. |
 | `FormEncoder` | Encoder implementation for form-compatible query serialization. |
 
 Use `QueryString` when parsing, looking up, or editing existing query data. Use `FastQueryString` when constructing a query string incrementally. Both support repeated keys for multiple values. `FastQueryString` owns its internal builder and should be disposed when finished.
@@ -766,7 +766,7 @@ Use `QueryString` when parsing, looking up, or editing existing query data. Use 
 
 `FastQueryString<TEncoder>` is a builder rather than a lookup collection. Use `QueryString<TEncoder>` for collection-style parsing and mutation.
 
-`IQueryStringDeserializer<T>` provides static `Parse(string?)` and `TryParse(string?, out T?)` methods. `IQueryStringConverter<T>` combines serialization and deserialization. `IURLEncoder` exposes static `EncodeURIComponent` and `DecodeURIComponent` overloads for nullable strings and character spans; `URLHelper` is the default implementation.
+`IQueryStringDeserializer<T>` provides static `Parse(string?)` and `TryParse(string?, out T?)` methods. `IQueryStringConverter<T>` combines serialization and deserialization. `IURLEncoder` exposes static `EncodeURIComponent` and `DecodeURIComponent` overloads for nullable strings and character spans; `UrlHelper` is the default implementation.
 
 ## 16. Dependency injection registration reference
 
@@ -791,9 +791,9 @@ The `configureFn` callback runs before the API's `Build()` call. Use it to confi
 The following lower-level helpers may be useful when extending or integrating RestFetch:
 
 - `IStreamFactory`: supplies `ContentType` and an asynchronously created stream for replayable stream bodies.
-- `IAsyncEnumerableTExtensions.Catch<T>`: wraps an async enumerable, invokes an error callback for enumeration failures, and accepts a cancellation token.
+- `AsyncEnumerableExtensions.Catch<T>`: wraps an async enumerable, invokes an error callback for enumeration failures, and accepts a cancellation token.
 - `FixedArrayBufferWriter`, `DelegatingStream`, and `RestFetchResponseStream`: buffer and stream support used by serialization and transport integrations.
 - `ThrowHelper`: shared argument/error helpers used by generated clients.
-- `EmptyStringToBoolConverter`, `EmptyStringToByteConverter`, `EmptyStringToSByteConverter`, `EmptyStringToShortConverter`, `EmptyStringToUshortConverter`, `EmptyStringToIntConverter`, `EmptyStringToUintConverter`, `EmptyStringToLongConverter`, `EmptyStringToUlongConverter`, `EmptyStringToDecimalConverter`, `EmptyStringToFloatConverter`, and `EmptyStringToDoubleConverter`: nullable numeric/boolean JSON converters.
+- `EmptyStringToBoolConverter`, `EmptyStringToByteConverter`, `EmptyStringToSByteConverter`, `EmptyStringToShortConverter`, `EmptyStringToUInt16Converter`, `EmptyStringToIntConverter`, `EmptyStringToUInt32Converter`, `EmptyStringToLongConverter`, `EmptyStringToUInt64Converter`, `EmptyStringToDecimalConverter`, `EmptyStringToFloatConverter`, and `EmptyStringToDoubleConverter`: nullable numeric/boolean JSON converters.
 
 Prefer the higher-level `RequestBodySerializer`, `ResponseBodyDeserializer`, `QueryString`, and `FastQueryString` APIs unless implementing a custom integration.
