@@ -13,9 +13,14 @@
 
 - **请求体转换器 (Request body converter)**：把用户声明的 body 类型转换为传输请求体。它**不一定**做序列化，流式场景只是包装。类型名 `IRequestBodySerializer` 暂不改（避免在无收益的时点做 API 重命名，见「Consequences」）。
 - **传输请求体 (Transport request body)**：即 `TRequestBodyContent`。默认实现下是 `HttpContent`。**仅当请求方法没有请求体（`GET`/`HEAD` 等）时为 `null`**；有请求体时它一定非 null。
+- `BeforeSend` 位于**尝试作用域（Retry 执行单元内，每次尝试执行）**，与 `AfterResponse` 对称，从而支持重试时重算带时间戳/nonce 的签名、刷新过期鉴权 Token，并在流式请求体下看到每次尝试新产出的实例。
 - `BeforeSend` 收到的 body 是否"已序列化"取决于形态：**缓冲**（`JsonBody<T>`、`JsonBuffered`）→ 已序列化、可读字节、可跨尝试重复发送；**流式**（`Stream`、`IStreamFactory`）→ 未序列化、读即消费、每次尝试都是新实例。
 
-因此"对 body 签名后追加到 URL"这一用途的有效前提是叠加条件：请求体为缓冲形态 + `BeforeSend` 只在请求维度执行一次。生成代码按此实现：转换产物在请求维度创建一次并复用于所有尝试（缓冲），流式则每次尝试重新产出，而 `BeforeSend` 只看到第一份。
+因此"对 body 签名并追加到 URL/Headers"的有效前提是：请求体为缓冲形态，且对 `ApiContext.Url` 与 `ApiContext.Headers` 的修改遵守重试幂等约定（不因重复尝试而把签名参数或请求头追加多次）。
+
+## Status
+
+accepted（已修订：`BeforeSend` 从请求维度改为尝试维度，与 Retry 执行单元及 `AfterResponse` 对齐）
 
 ## Consequences
 

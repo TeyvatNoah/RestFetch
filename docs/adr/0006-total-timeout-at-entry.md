@@ -20,3 +20,4 @@
 - 序列化阶段也可能被总超时打断，因此序列化器抛出的 `OperationCanceledException` 在语义上归属"总超时"而非"用户取消"。
 - 单次尝试超时是"每次尝试一个 linked CTS"，因此每次尝试多一次分配（仅在配置了 `AttemptTimeout` 时发生）；不配超时的路径连 `CancellationTokenSource` 都不需要，零成本路径保持不变。
 - 由于尝试的超时以异常形式暴露给 `ShouldHandle`，默认判定会把超时当成可重试失败；要禁止这一点，用户可自定义 `RetryOptions.ShouldHandle` 按异常类型过滤。
+- 流式与所有权移交返回形态（`Task<Stream>`、`Task<TResponse>`、`IAsyncEnumerable<T>`、`IObservable<T>`）的 `TotalTimeout` 仅覆盖到“收到响应头（含重试）并准备移交/开始迭代”为止，建连成功后即取消/释放总超时计时器，后续流式消费期仅受调用方传入的 `CancellationToken` 控制，避免类级 `[Timeout]` 误杀长连接 SSE 或大文件下载。
