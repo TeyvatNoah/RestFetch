@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "restfetch.common": {
+        "type": "Project",
+        "dependencies": {
+          "Polly.Core": "[8.9.0, )"
+        }
+      },
+      "restfetch.core": {
+        "type": "Project",
+        "dependencies": {
+          "RestFetch.Common": "[0.2.16, )",
+          "RestFetch.SourceGenerator": "[0.2.16, )",
+          "RestFetch.WebUtilities": "[0.2.16, )",
+          "ZString": "[2.6.0, )"
+        }
+      },
+      "restfetch.sourcegenerator": {
+        "type": "Project"
+      },
+      "restfetch.webutilities": {
+        "type": "Project",
+        "dependencies": {
+          "ZString": "[2.6.0, )"
+        }
+      },
+      "Polly.Core": {
+        "type": "CentralTransitive",
+        "requested": "[8.9.0, )",
+        "resolved": "8.9.0",
+        "contentHash": "Imm3q+XvH+8fiOdCkp+GggDQuxN3e4VznbRxODjjJxCurmAIfUEO4dKcPx8RCwocTkvP6Udw2DyXtC+45tu3jA=="
+      },
+      "ZString": {
+        "type": "CentralTransitive",
+        "requested": "[2.6.0, )",
+        "resolved": "2.6.0",
+        "contentHash": "XE8a+11nZg0LRaf+RGABEWaHIf8yGd5w8v/Ra1iWxMBmAVzwuKbW7G21mS0U7w7sh1lYcgckInWGgnz4qyET8A=="
+      }
+    }
+  }
+}

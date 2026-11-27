@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- 通用配置 -->
+	<PropertyGroup>
+		<!-- 包信息 -->
+		<Version>0.1.0</Version>
+		<!-- 项目类型,DotnetTool,Dependency -->
+		<!-- <PackageType>DotnetTool</PackageType> -->
+		<!-- <PackageId>TODO</PackageId> -->
+		<!-- <Description>TODO</Description> -->
+
+		<!-- <TargetFrameworks>net11.0;netstandard2.1;</TargetFrameworks> -->
+		<OutputType>Exe</OutputType>
+    <!-- 输出exe,dll文件名 -->
+    <!-- <AssemblyName>$(Exefile)</AssemblyName> -->
+		<!-- 输出目录 -->
+	  <!-- <OutputPath>Test\</OutputPath> -->
+
+		<!-- TODO 在构建时执行代码风格检查,对于依赖了源生成器的项目应该关闭否则导致源生成器生成的代码构建不通过 -->
+		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- T4模板 -->
+    <!-- <TransformOnBuild>True</TransformOnBuild>
+    <TransformOutOfDateOnly>True</TransformOutOfDateOnly> -->
+		<MainClassFromEntry Condition="'$(Entry)' != ''">$([System.IO.Path]::GetFileNameWithoutExtension('$(Entry)'))</MainClassFromEntry>
+		<StartupObject Condition="'$(MainClassFromEntry)' != ''">RestFetch.Examples.$(MainClassFromEntry)</StartupObject>
+	</PropertyGroup>
+
+	<!-- Debug配置 -->
+	<PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
+		<!-- pdb文件位置和名称
+		<PdbFile>$(Exefile)</PdbFile> -->
+		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+		<!-- 源生成器调试开关 -->
+		<UseStaticGeneratedFiles>false</UseStaticGeneratedFiles>
+	</PropertyGroup>
+
+	<!-- Release配置 -->
+	<PropertyGroup Condition="'$(Configuration)'=='RELEASE' Or '$(Configuration)'=='Release'">
+		<!-- output target -->
+		<PlatformTarget Condition="'$(Arch)'==''">anycpu</PlatformTarget>
+		<PlatformTarget Condition="'$(Arch)'=='x64'">x64</PlatformTarget>
+		<PlatformTarget Condition="'$(Arch)'=='x86'">x86</PlatformTarget>
+		<PlatformTarget Condition="'$(Arch)'=='arm'">ARM</PlatformTarget>
+		<PlatformTarget Condition="'$(Arch)'=='arm64'">ARM64</PlatformTarget>
+		<!-- RID -->
+		<RuntimeIdentifier>$(RID)</RuntimeIdentifier>
+		<!-- <RuntimeIdentifiers>win-x64;linux;linux-x64;linux-musl-x64;linux-arm;linux-arm64;linux-musl-arm64;osx-arm64</RuntimeIdentifiers> -->
+
+		<!-- 生成调试信息 -->
+		<!-- pdb文件位置和名称 -->
+		<!-- <PdbFile>$(Exefile)</PdbFile> -->
+
+		<!-- 单文件和selfcontained -->
+		<!-- <PublishSelfContained>true</PublishSelfContained>
+		<PublishSingleFile>true</PublishSingleFile> -->
+
+		<!-- R2R,和AOT互斥,建议JIT下启用 -->
+		<!-- <PublishReadyToRun>true</PublishReadyToRun>
+		<PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+		<PublishReadyToRunEmitSymbols>true</PublishReadyToRunEmitSymbols> -->
+
+		<!-- AOT -->
+		<!-- <PublishAot>true</PublishAot>
+		<OptimizationPreference>speed</OptimizationPreference>
+		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault> -->
+
+		<!-- JIT & PGO -->
+		<!-- <TieredPGO>true</TieredPGO>
+		<TieredCompilation>true</TieredCompilation>
+		<TieredCompilationQuickJit>true</TieredCompilationQuickJit>
+		<TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops> -->
+
+		<!-- trim -->
+		<!-- <PublishTrimmed>true</PublishTrimmed>
+		<TrimMode>full</TrimMode>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+		<EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+		<StartupHookSupport>false</StartupHookSupport>
+		<EnableUnsafeBinaryFormatterInDesigntimeLicenseContextSerialization>false</EnableUnsafeBinaryFormatterInDesigntimeLicenseContextSerialization> -->
+		<!-- symbols -->
+		<!-- <TrimmerRemoveSymbols>false</TrimmerRemoveSymbols>
+		<DebuggerSupport>true</DebuggerSupport> -->
+		<!-- 裁剪分析 -->
+		<!-- <EnableTrimAnalyzer>true</EnableTrimAnalyzer> -->
+
+		<!-- runtime -->
+		<!-- GC -->
+		<ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+		<ServerGarbageCollection>false</ServerGarbageCollection>
+		<RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+		<!-- threads -->
+		<ThreadPoolMaxThreads>10</ThreadPoolMaxThreads>
+		<ThreadPoolMinThreads>4</ThreadPoolMinThreads>
+	</PropertyGroup>
+
+	<Target Name="MSBuildLog" AfterTargets="Build">
+		<Message Text="$(Arch)" />
+		<Message Text="$(RID)" />
+		<Message Text="$(Configuration)" />
+	</Target>
+
+	<!-- T4模板 -->
+	<!-- <ItemGroup>
+		<T4Transform Include="file.tt" />
+		<Compile Update="file.cs">
+			<DesignTime>True</DesignTime>
+			<AutoGen>True</AutoGen>
+			<DependentUpon>file.tt</DependentUpon>
+		</Compile>
+	</ItemGroup> -->
+	<ItemGroup>
+		<!-- <None Include="README.md" Pack="true" PackagePath="\"/>
+		<None Include="LICENSE" Pack="true" PackagePath="\"/> -->
+		<!--
+			落盘的生成文件不能参与编译（否则与内存中生成的同名类型冲突，报 CS0101/CS0121）。
+			注意两点：
+			  1. $(CompilerGeneratedFilesOutputPath) 在 Release 下可能为空，此时 glob 会退化成 ./**/*.cs
+			     把全部源码排除掉，所以必须带 Condition；
+			  2. EmitCompilerGeneratedFiles 为 true 且该属性为空时，文件落在
+			     obj/$(Configuration)/$(TargetFramework)/RestFetch.SourceGenerator/ 下，也要排除。
+		-->
+		<Compile Remove="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+		<Compile Remove="./obj/**/RestFetch.SourceGenerator/**/*.cs" />
+		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj"/>
+	</ItemGroup>
+
+	<Choose>
+		<When Condition="'$(UseStaticGeneratedFiles)' == 'true'">
+			<ItemGroup>
+				<!-- 静态模式：将落盘文件显式加入编译清单 -->
+				<Compile Include="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" />
+			</ItemGroup>
+		</When>
+		<Otherwise>
+			<ItemGroup>
+				<!-- 动态模式：排除落盘文件，防止与内存代码冲突 -->
+				<!--
+			落盘的生成文件不能参与编译（否则与内存中生成的同名类型冲突，报 CS0101/CS0121）。
+			注意两点：
+			  1. $(CompilerGeneratedFilesOutputPath) 在 Release 下可能为空，此时 glob 会退化成 ./**/*.cs
+			     把全部源码排除掉，所以必须带 Condition；
+			  2. EmitCompilerGeneratedFiles 为 true 且该属性为空时，文件落在
+			     obj/$(Configuration)/$(TargetFramework)/RestFetch.SourceGenerator/ 下，也要排除。
+		-->
+		<Compile Remove="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+		<Compile Remove="./obj/**/RestFetch.SourceGenerator/**/*.cs" />
+			</ItemGroup>
+		</Otherwise>
+	</Choose>
+
+	<!--
+		AOT 冒烟：用 -p:AotSmoke=true 打开。
+		注意不能在命令行直接传 -p:PublishAot=true —— 全局属性会传给 ProjectReference，
+		RestFetch.SourceGenerator 是 netstandard2.0，会直接报 NETSDK1207。
+	-->
+	<PropertyGroup Condition="'$(AotSmoke)' == 'true'">
+		<PublishAot>true</PublishAot>
+		<PublishTrimmed>true</PublishTrimmed>
+		<TrimMode>full</TrimMode>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+		<EventSourceSupport>false</EventSourceSupport>
+		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+		<EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+	</PropertyGroup>
+
+  <PropertyGroup>
+    <!-- 示例故意覆盖"不提供 JsonSerializerContext"的反射路径, 因此屏蔽 AOT 缺失 context 的提示(RestFetch0100) -->
+    <NoWarn>$(NoWarn);RestFetch0100</NoWarn>
+  </PropertyGroup>
+</Project>

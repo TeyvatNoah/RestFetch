@@ -1,0 +1,187 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  CI: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Use Cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+          # cache: true
+
+      - name: Install Dependencies
+        run: dotnet restore -p:Configuration=Release
+        # 如果使用nuget+lock则使用以下命令
+        # run: dotnet restore --locked-mode
+
+      - name: Get prev commit
+        id: vars
+        run: echo "prev_sha=$(git rev-parse HEAD~1)" >> $GITHUB_OUTPUT
+
+      # - name: NuGet login
+      #   uses: NuGet/login@v1
+      #   id: login
+      #   with:
+      #     user: ${{ secrets.NUGET_USER }}
+
+      # - name: Run lint
+      #   run: TODO
+      - name: Filter Path
+        uses: dorny/paths-filter@v4
+        id: changes
+        with:
+          base: ${{ steps.vars.outputs.prev_sha }}
+          filters: |
+            WebUtilities:
+              - 'src/RestFetch.WebUtilities/**'
+            Common:
+              - 'src/RestFetch.Common/**'
+            SourceGenerator:
+              - 'src/RestFetch.SourceGenerator/**'
+            Extensions:
+              - 'src/RestFetch.Extensions/**'
+            Core:
+              - 'src/RestFetch.Core/**'
+
+      - name: Build WebUtilities
+        if: steps.changes.outputs.WebUtilities == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
+
+      - name: Pack WebUtilities
+        if: steps.changes.outputs.WebUtilities == 'true'
+        run: dotnet pack src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
+
+      - name: Publish WebUtilities
+        if: steps.changes.outputs.WebUtilities == 'true'
+        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+
+      - name: Build Common
+        if: steps.changes.outputs.Common == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
+
+      - name: Pack Common
+        if: steps.changes.outputs.Common == 'true'
+        run: dotnet pack src/RestFetch.Common/RestFetch.Common.csproj --no-build
+
+      - name: Publish Common
+        if: steps.changes.outputs.Common == 'true'
+        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+
+      - name: Build SourceGenerator
+        if: steps.changes.outputs.SourceGenerator == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
+
+      - name: Pack SourceGenerator
+        if: steps.changes.outputs.SourceGenerator == 'true'
+        run: dotnet pack src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
+
+      - name: Publish SourceGenerator
+        if: steps.changes.outputs.SourceGenerator == 'true'
+        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+
+      - name: Build Extensions
+        if: steps.changes.outputs.Extensions == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
+
+      - name: Pack Extensions
+        if: steps.changes.outputs.Extensions == 'true'
+        run: dotnet pack src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
+
+      - name: Publish Extensions
+        if: steps.changes.outputs.Extensions == 'true'
+        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+
+      - name: Build Core
+        if: steps.changes.outputs.Core == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+
+      - name: Pack Core
+        if: steps.changes.outputs.Core == 'true'
+        run: dotnet pack src/RestFetch.Core/RestFetch.Core.csproj --no-build
+
+      - name: Publish Core
+        if: steps.changes.outputs.Core == 'true'
+        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+
+  # release:
+  #   runs-on: windows-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #       with:
+  #         fetch-depth: 0
+
+  #     - name: Use Cache
+  #       uses: actions/cache@v4
+  #       with:
+  #         path: ~/.nuget/packages
+  #         key: ${{ runner.os }}-nuget-${{ hashFiles('**/paket.lock') }}
+  #         restore-keys: |
+  #           ${{ runner.os }}-nuget-
+
+  #     - name: Install .NET
+  #       uses: actions/setup-dotnet@v4
+  #       with:
+  #         dotnet-version: '9.x'
+  #         # 如果直接用nuget+lock文件则可以使用以下配置而不用cache action
+  #         # cache: true
+
+  #     - name: Install Paket
+  #       run: dotnet tool install -g paket
+
+  #     - name: Install Dependencies
+  #       run: paket install
+  #       # 如果使用nuget+lock则使用以下命令
+  #       # run: dotnet restore --locked-mode
+
+  #     # - name: Run lint
+  #     #   run: TODO
+  #     - name: Filter Path
+  #       uses: dorny/paths-filter@v4
+  #       id: changes
+  #       with:
+  #         filters: |
+  #           TODO:
+  #             - 'src/TODO/**'
+  #           Datastructures:
+  #             - 'src/Datastructures/**'
+
+  #     - name: Build TODO
+  #       if: steps.changes.outputs.TODO == 'true'
+  #       shell: pwsh
+  #       run: ./build.ps1 -z -c src/TODO/TODO.csproj
+
+  #     - name: Pack TODO
+  #       if: steps.changes.outputs.TODO == 'true'
+  #       shell: pwsh
+  #       run: dotnet pack src/TODO/TODO.csproj --include-symbols --no-build
+
+  #     - name: Publish TODO
+  #       if: steps.changes.outputs.TODO == 'true'
+  #       shell: pwsh
+  #       run: Get-Item src/TODO/bin/Release/*.nupkg | % { dotnet nuget push $_.FullName -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json }
