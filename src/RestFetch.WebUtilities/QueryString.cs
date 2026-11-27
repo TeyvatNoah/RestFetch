@@ -26,13 +26,25 @@ public sealed class QueryString:
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool TryParse(string? str, [NotNullWhen(true)]out QueryString? retval) {
-		var result = TryParse(str, out var r);
-		retval = r;
-		return result;
+		try {
+			retval = Parse(str);
+			return true;
+		} catch {
+			retval = null;
+			return false;
+		}
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static new QueryString Parse(string? str) => Unsafe.As<QueryString>(QueryString<IURLEncoder>.Parse(str));
+	public static new QueryString Parse(string? str) {
+		if (string.IsNullOrWhiteSpace(str)) {
+			return [];
+		}
+
+		var qs = new QueryString();
+		Parse(str, qs._dict);
+		return qs;
+	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public new QueryString Set(string key, string value) {
