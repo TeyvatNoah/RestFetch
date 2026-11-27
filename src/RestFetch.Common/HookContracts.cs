@@ -132,4 +132,10 @@ public interface IOnSseEventError {
 		CancellationToken cancellationToken) => Task.FromResult(true);
 }
 
-public sealed class DefaultOnSseEventError: IOnSseEventError;
+public sealed class DefaultOnSseEventError: IOnSseEventError {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static Task<bool> OnSseEventError(
+		Exception exp,
+		ApiContext context,
+		CancellationToken cancellationToken) => Task.FromResult(true);
+}

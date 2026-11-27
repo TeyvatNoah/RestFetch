@@ -14,7 +14,7 @@ internal class ResponseAttribute<TDeserializer>: global::System.Attribute {
 	public readonly global::System.Type Deserializer = typeof(TDeserializer);
 	public bool ConfigureAwait = false;
 	public bool SkipNullableCheck = false;
-	public global::System.Type? JsonContext;
+	public global::System.Type? JsonContext { get; set; }
 
 	public ResponseAttribute() { }
 

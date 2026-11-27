@@ -50,6 +50,12 @@ internal static class ModelExtractor {
 			return null;
 		}
 
+		// 同一 partial 类型跨多个文件声明时, 仅由第一个声明触发提取, 避免重复 hintName
+		var firstDecl = typeSymbol.DeclaringSyntaxReferences.FirstOrDefault();
+		if (firstDecl is null || firstDecl.SyntaxTree != tds.SyntaxTree || firstDecl.Span != tds.Span) {
+			return null;
+		}
+
 		if (!TryFindRestFetchApiInterface(typeSymbol, out var responseType)) {
 			return null;
 		}

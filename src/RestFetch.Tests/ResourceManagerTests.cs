@@ -88,39 +88,60 @@ public sealed class ResourceManagerTests {
 	}
 
 	[Fact]
-	public void DisposeAggregatesErrorsAndReleasesTheRest() {
+	public void DisposeThrowsFirstErrorAndReleasesTheRest() {
 		var afterFailure = new Recorder();
 		var manager = new ResourceManager();
 		manager.TakeOwnership(new Recorder(throwOnDispose: true));
 		manager.TakeOwnership(afterFailure);
 
-		var exception = Assert.Throws<AggregateException>(manager.Dispose);
+		var exception = Assert.Throws<InvalidOperationException>(manager.Dispose);
 
-		Assert.StartsWith("One or more resources failed to dispose during request cleanup.", exception.Message, StringComparison.Ordinal);
+		Assert.Equal("dispose failed", exception.Message);
 		Assert.True(afterFailure.Disposed);
 	}
 
 	[Fact]
-	public async Task AsyncResourcesAreReleasedByDisposeAsync() {
-		var resource = new AsyncRecorder();
-		await using (var manager = new ResourceManager()) {
-			await manager.TakeOwnershipAsync(resource);
-			Assert.False(manager.AbsolveAsync(new AsyncRecorder()));
-		}
+	public void DisposeOnErrorSwallowsDisposeFailuresAndReleasesTheRest() {
+		var afterFailure = new Recorder();
+		var manager = new ResourceManager();
+		manager.TakeOwnership(new Recorder(throwOnDispose: true));
+		manager.TakeOwnership(afterFailure);
 
+		manager.DisposeOnError();
+
+		Assert.True(afterFailure.Disposed);
+	}
+
+	[Fact]
+	public void ResetDisposesCurrentResourcesAndAllowsReuse() {
+		var first = new Recorder();
+		var second = new Recorder();
+		using var manager = new ResourceManager();
+		manager.TakeOwnership(first);
+
+		manager.Reset();
+		Assert.True(first.Disposed);
+
+		manager.TakeOwnership(second);
+		Assert.False(second.Disposed);
+
+		manager.Dispose();
+		Assert.True(second.Disposed);
+	}
+
+	[Fact]
+	public void PromoteTransfersResourceToParentScope() {
+		var resource = new Recorder();
+		using var parent = new ResourceManager();
+		using var attempt = new ResourceManager(parent);
+		attempt.Promote(resource);
+
+		Assert.False(resource.Disposed);
+		parent.Dispose();
 		Assert.True(resource.Disposed);
 	}
 
 	private sealed class OrderRecorder(int index, List<int> sink): IDisposable {
 		public void Dispose() => sink.Add(index);
-	}
-
-	private sealed class AsyncRecorder: IAsyncDisposable {
-		public bool Disposed { get; private set; }
-
-		public ValueTask DisposeAsync() {
-			this.Disposed = true;
-			return ValueTask.CompletedTask;
-		}
 	}
 }

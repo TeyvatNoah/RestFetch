@@ -17,9 +17,7 @@ public static class RequestBodySerializer {
 	private static JsonSerializerOptions ResolveEffectiveOptions(ApiContext context, JsonSerializerContext? jsonContext) {
 		var userOptions = JsonOptionsCache.ExtractSerializerOptions(context.Options);
 		if (jsonContext is not null) {
-			return userOptions is null
-				? jsonContext.Options
-				: JsonOptionsCache.GetOrCreate(userOptions, jsonContext);
+			return JsonOptionsCache.GetOrCreate(userOptions ?? JsonOptionsCache.DefaultOptions, jsonContext);
 		}
 
 		return userOptions ?? JsonOptionsCache.DefaultOptions;

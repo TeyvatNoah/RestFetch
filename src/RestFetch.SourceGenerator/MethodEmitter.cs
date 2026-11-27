@@ -40,15 +40,13 @@ internal static class MethodEmitter {
 			sb.Append(p.TypeName);
 			sb.Append(' ');
 			sb.Append(p.Name);
-			if (p.DefaultValueClause is not null && !group.IsInterface) {
+			if (p.DefaultValueClause is not null && group.IsInterface) {
 				sb.Append(" = ");
 				sb.Append(p.DefaultValueClause);
 			}
 		}
 		sb.Append(')');
-		if (!group.IsInterface) {
-			sb.Append(m.Constraints);
-		}
+		sb.Append(m.Constraints);
 		sb.AppendLine(" {");
 	}
 
@@ -445,9 +443,11 @@ internal static class MethodEmitter {
 			sb.Append(indent);
 			sb.AppendLine("\tif (__retryOpts.ValidateHttpMethod is not null) __retryOpts.ValidateHttpMethod(__context.HttpMethod, __retryOpts, __context);");
 			sb.Append(indent);
-			sb.Append("\telse ");
+			sb.Append("\telse global::RestFetch.RetryPredicateHelper.ValidateHttpMethod<");
 			sb.Append(effPred);
-			sb.AppendLine(".ValidateHttpMethod(__context.HttpMethod, __retryOpts, __context);");
+			sb.Append(", ");
+			sb.Append(resp);
+			sb.AppendLine(">(__context.HttpMethod, __retryOpts, __context);");
 
 			if (m.Body is not null) {
 				sb.Append(indent);
@@ -708,7 +708,7 @@ internal static class MethodEmitter {
 		sb.Append(indent);
 		sb.AppendLine("\t\tglobal::RestFetch.ThrowHelper.ThrowTimeout(__context.MethodName, __context.Id, __attemptTimeout, isAttemptTimeout: true, __oce);");
 		sb.Append(indent);
-		sb.AppendLine("\t\treturn default!;");
+		sb.AppendLine("\t\tthrow;");
 		sb.Append(indent);
 		sb.AppendLine("\t}");
 

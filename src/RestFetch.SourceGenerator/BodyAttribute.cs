@@ -24,7 +24,7 @@ internal class BodyAttribute<TSerializer>: global::System.Attribute {
 	// 是否需要在请求方法内释放body参数
 	public bool TakeOwnershipOfArgument = false;
 
-	public global::System.Type? JsonContext;
+	public global::System.Type? JsonContext { get; set; }
 
 	public BodyAttribute() {}
 

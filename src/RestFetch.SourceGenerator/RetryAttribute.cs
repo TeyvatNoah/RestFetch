@@ -19,8 +19,8 @@ internal sealed class RetryAttribute: global::System.Attribute {
 	public bool Ignore = false;
 	public bool AllowUnsafeHttpMethod = false;
 	public bool AllowUnsafeRequestBody = false;
-	public global::System.Type? Predicate;
-	public global::System.Type? OnRetry;
+	public global::System.Type? Predicate { get; set; }
+	public global::System.Type? OnRetry { get; set; }
 
 	public RetryAttribute() { }
 

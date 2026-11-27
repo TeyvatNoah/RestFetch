@@ -67,3 +67,14 @@ public sealed class NoOpRetryHandler: IOnRetry {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static ValueTask OnRetry(OnRetryArguments<HttpResponseMessage> pollyOnRetryArgs) => ValueTask.CompletedTask;
 }
+
+public static class RetryPredicateHelper {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static void ValidateHttpMethod<TPredicate, TResponse>(
+		HttpMethod httpMethod,
+		RetryOptions<TResponse>? retryOptions,
+		ApiContext context)
+		where TPredicate: IRetryPredicate<TResponse>
+		where TResponse: IDisposable
+		=> TPredicate.ValidateHttpMethod(httpMethod, retryOptions, context);
+}

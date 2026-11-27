@@ -17,7 +17,7 @@ public sealed partial class DemoApi: IRestFetchApi<DemoApi> {
 	[Response(JsonContext = typeof(DemoJsonContext))]
 	public partial Task<User> CreateUser([Body(JsonContext = typeof(DemoJsonContext))] User user, CancellationToken cancellationToken = default);
 
-	[Get("/user")]
+	[Get("/user/{id}")]
 	public partial Task<string> GetRaw([Param] int id, CancellationToken cancellationToken = default);
 }
 

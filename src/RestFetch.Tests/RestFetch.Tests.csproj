@@ -64,6 +64,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
+		<ProjectReference Include="../RestFetch.Extensions/RestFetch.Extensions.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

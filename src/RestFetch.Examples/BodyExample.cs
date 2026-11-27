@@ -53,7 +53,7 @@ public sealed partial class C11: IRestFetchApi<C11> {
 
 public sealed class FileStreamFactory: IStreamFactory {
 	public string ContentType { get; init; } = "application/octet-stream";
-	public ValueTask<Stream> Create() => throw new NotImplementedException();
+	public ValueTask<Stream> CreateAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
 }
 
 public static class BodyExample {
