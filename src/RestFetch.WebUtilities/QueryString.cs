@@ -114,35 +114,35 @@ public partial class QueryString<TEncoder>:
 		if (string.IsNullOrWhiteSpace(input)) return;
 
 		ReadOnlySpan<char> qs = input;
+		if (qs.Length > 0 && qs[0] == '?') {
+			qs = qs[1..];
+		}
+		if (qs.IsEmpty) return;
+
 		var len = qs.Length;
-		int start = 0, end = 0;
+		int start = 0;
 		for (int i = 0; i < len; ++i) {
 			if (qs[i] == '&') {
-				end = i;
-				AddKeyValuePair(qs[start..end], dict);
-				start = end + 1;
+				if (i > start) {
+					AddKeyValuePair(qs[start..i], dict);
+				}
+				start = i + 1;
 			}
 		}
 
-		// start == end == 0
-		if (start == end) {
-			AddKeyValuePair(qs, dict);
+		if (start < len) {
+			AddKeyValuePair(qs[start..], dict);
 		}
 	}
 
 	private static void AddKeyValuePair(ReadOnlySpan<char> kvpair, InternalDictionary dict) {
-		int start = 0, end = 0;
-		for (int i = 0, len = kvpair.Length; i < len; ++i) {
-			if (kvpair[i] == '=') {
-				end = i;
-				var key = TEncoder.DecodeURIComponent(kvpair[start..end]);
-				var value = TEncoder.DecodeURIComponent(kvpair[(end + 1)..len]);
-				AddKeyValue(key, value, dict);
-			}
-		}
-
-		if (start == end) {
-			AddKeyValue(new(kvpair), string.Empty, dict);
+		var eqIdx = kvpair.IndexOf('=');
+		if (eqIdx >= 0) {
+			var key = TEncoder.DecodeURIComponent(kvpair[..eqIdx]);
+			var value = TEncoder.DecodeURIComponent(kvpair[(eqIdx + 1)..]);
+			AddKeyValue(key, value, dict);
+		} else {
+			AddKeyValue(TEncoder.DecodeURIComponent(kvpair), string.Empty, dict);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
