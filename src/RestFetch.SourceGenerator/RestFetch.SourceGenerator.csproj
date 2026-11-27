@@ -92,7 +92,25 @@
 	</ItemGroup> -->
   <ItemGroup>
 		<Compile Remove="./*Attribute.cs" />
+		<EmbeddedResource Include="./AfterResponseAttribute.cs" LogicalName="RestFetch.AfterResponseAttribute.cs" />
+		<EmbeddedResource Include="./AllowAnyStatusCodeAttribute.cs" LogicalName="RestFetch.AllowAnyStatusCodeAttribute.cs" />
+		<EmbeddedResource Include="./BaseAddressAttribute.cs" LogicalName="RestFetch.BaseAddressAttribute.cs" />
+		<EmbeddedResource Include="./BeforeSendAttribute.cs" LogicalName="RestFetch.BeforeSendAttribute.cs" />
 		<EmbeddedResource Include="./BodyAttribute.cs" LogicalName="RestFetch.BodyAttribute.cs" />
+		<EmbeddedResource Include="./ExceptionFactoryAttribute.cs" LogicalName="RestFetch.ExceptionFactoryAttribute.cs" />
+		<EmbeddedResource Include="./HeaderAttribute.cs" LogicalName="RestFetch.HeaderAttribute.cs" />
+		<EmbeddedResource Include="./HttpClientProxyAttribute.cs" LogicalName="RestFetch.HttpClientProxyAttribute.cs" />
+		<EmbeddedResource Include="./HttpMethodAttribute.cs" LogicalName="RestFetch.HttpMethodAttribute.cs" />
+		<EmbeddedResource Include="./IdGeneratorAttribute.cs" LogicalName="RestFetch.IdGeneratorAttribute.cs" />
+		<EmbeddedResource Include="./MetadataAttribute.cs" LogicalName="RestFetch.MetadataAttribute.cs" />
+		<EmbeddedResource Include="./OnErrorAttribute.cs" LogicalName="RestFetch.OnErrorAttribute.cs" />
+		<EmbeddedResource Include="./OnSseEventErrorAttribute.cs" LogicalName="RestFetch.OnSseEventErrorAttribute.cs" />
+		<EmbeddedResource Include="./OnSuccessAttribute.cs" LogicalName="RestFetch.OnSuccessAttribute.cs" />
+		<EmbeddedResource Include="./ParamAttribute.cs" LogicalName="RestFetch.ParamAttribute.cs" />
+		<EmbeddedResource Include="./QueryAttribute.cs" LogicalName="RestFetch.QueryAttribute.cs" />
+		<EmbeddedResource Include="./ResponseAttribute.cs" LogicalName="RestFetch.ResponseAttribute.cs" />
+		<EmbeddedResource Include="./RetryAttribute.cs" LogicalName="RestFetch.RetryAttribute.cs" />
+		<EmbeddedResource Include="./TimeoutAttribute.cs" LogicalName="RestFetch.TimeoutAttribute.cs" />
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="ZString" GeneratePathProperty="true" PrivateAssets="all" />

@@ -6,13 +6,13 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Parameter,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Parameter,
 	Inherited = true,
 	AllowMultiple = false
 	)]
-internal class BodyAttribute<TSerializer>: Attribute {
-	public readonly Type Serializer = typeof(TSerializer);
+internal class BodyAttribute<TSerializer>: global::System.Attribute {
+	public readonly global::System.Type Serializer = typeof(TSerializer);
 
 	// 执行hook的时候ConfigureAwait(false)的参数
 	public bool ConfigureAwait = false;
@@ -24,17 +24,17 @@ internal class BodyAttribute<TSerializer>: Attribute {
 	// 是否需要在请求方法内释放body参数
 	public bool TakeOwnershipOfArgument = false;
 
-	public Type? JsonContext;
+	public global::System.Type? JsonContext;
 
 	public BodyAttribute() {}
 
-	public BodyAttribute(Type context) => JsonContext = context;
+	public BodyAttribute(global::System.Type context) => JsonContext = context;
 }
 
 
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-internal sealed class BodyAttribute: BodyAttribute<RequestBodySerializer.Json> {
+internal sealed class BodyAttribute: BodyAttribute<global::RestFetch.RequestBodySerializer.Json> {
 	public BodyAttribute() {}
 
-	public BodyAttribute(Type context): base(context) {}
+	public BodyAttribute(global::System.Type context): base(context) {}
 }
