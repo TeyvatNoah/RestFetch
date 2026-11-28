@@ -494,6 +494,46 @@ internal static class ApiGroupScaffoldingEmitter {
 		sb.Append(m.Constraints);
 		sb.AppendLine(" {");
 
+		// 纯静态 URL 快速路径: 无路径占位符、无动态 Query 时直接返回编译期常量字符串(0 堆分配!)
+		var hasPlaceholders = false;
+		foreach (var seg in m.PathSegments) {
+			if (seg.IsPlaceholder) {
+				hasPlaceholders = true;
+				break;
+			}
+		}
+
+		if (!hasPlaceholders && m.QueryParams.Length == 0) {
+			var staticPath = m.PathSegments.Length == 1 ? m.PathSegments[0].Text : string.Empty;
+			if (m.IsAbsoluteUrl) {
+				sb.Append("\t\treturn ");
+				sb.Append(SymbolDisplay.FormatLiteral(staticPath, true));
+				sb.AppendLine(";");
+				sb.AppendLine("\t}");
+				return;
+			}
+
+			if (m.MethodBaseAddress is not null) {
+				sb.Append("\t\treturn ");
+				sb.Append(SymbolDisplay.FormatLiteral(m.MethodBaseAddress + staticPath, true));
+				sb.AppendLine(";");
+				sb.AppendLine("\t}");
+				return;
+			}
+
+			if (group.ClassBaseAddress is not null) {
+				sb.AppendLine("\t\tvar __clientBase = Client.BaseAddress;");
+				sb.Append("\t\tif (__clientBase is null) return ");
+				sb.Append(SymbolDisplay.FormatLiteral(group.ClassBaseAddress + staticPath, true));
+				sb.AppendLine(";");
+				sb.Append("\t\treturn __clientBase + ");
+				sb.Append(SymbolDisplay.FormatLiteral(staticPath, true));
+				sb.AppendLine(";");
+				sb.AppendLine("\t}");
+				return;
+			}
+		}
+
 		sb.AppendLine("\t\tvar __writer = new global::RestFetch.WebUtilities.QueryStringBuilderWriter();");
 		sb.AppendLine("\t\ttry {");
 
@@ -542,16 +582,11 @@ internal static class ApiGroupScaffoldingEmitter {
 					sb.AppendLine(");");
 				}
 			} else {
-				var convExpr = $"global::System.Convert.ToString({accessExpr}, global::System.Globalization.CultureInfo.InvariantCulture) ?? \"\"";
-				if (seg.UrlEncode) {
-					sb.Append("\t\t\t__writer.AppendRaw(global::System.Uri.EscapeDataString(");
-					sb.Append(convExpr);
-					sb.AppendLine("));");
-				} else {
-					sb.Append("\t\t\t__writer.AppendRaw(");
-					sb.Append(convExpr);
-					sb.AppendLine(");");
-				}
+				sb.Append("\t\t\t__writer.AppendFormatted(");
+				sb.Append(accessExpr);
+				sb.Append(", ");
+				sb.Append(seg.UrlEncode ? "true" : "false");
+				sb.AppendLine(");");
 			}
 		}
 
@@ -659,6 +694,29 @@ internal static class ApiGroupScaffoldingEmitter {
 			return;
 		}
 
+		var nonNullStaticCount = 0;
+		foreach (var sh in m.StaticHeaders) {
+			if (sh.Value is not null) {
+				++nonNullStaticCount;
+			}
+		}
+
+		if (nonNullStaticCount > 0) {
+			sb.Append("\tprivate static readonly global::RestFetch.HeaderEntry[] __StaticHeaders_");
+			sb.Append(m.SlotIndex);
+			sb.AppendLine(" = [");
+			foreach (var sh in m.StaticHeaders) {
+				if (sh.Value is not null) {
+					sb.Append("\t\tnew(");
+					sb.Append(SymbolDisplay.FormatLiteral(sh.Key, true));
+					sb.Append(", ");
+					sb.Append(SymbolDisplay.FormatLiteral(sh.Value, true));
+					sb.AppendLine(", isOverride: true),");
+				}
+			}
+			sb.AppendLine("\t];");
+		}
+
 		sb.Append("\tprivate static global::RestFetch.HeaderCollection __BuildHeaders_");
 		sb.Append(m.SlotIndex);
 		sb.Append(m.TypeParameters);
@@ -674,18 +732,14 @@ internal static class ApiGroupScaffoldingEmitter {
 		sb.Append(m.Constraints);
 		sb.AppendLine(" {");
 
-		sb.Append("\t\tvar __headers = new global::RestFetch.HeaderCollection(");
-		sb.Append(m.StaticHeaders.Length + m.DynamicHeaders.Length);
-		sb.AppendLine(");");
-
-		foreach (var sh in m.StaticHeaders) {
-			if (sh.Value is not null) {
-				sb.Append("\t\t__headers.Set(");
-				sb.Append(SymbolDisplay.FormatLiteral(sh.Key, true));
-				sb.Append(", ");
-				sb.Append(SymbolDisplay.FormatLiteral(sh.Value, true));
-				sb.AppendLine(");");
-			}
+		if (nonNullStaticCount > 0) {
+			sb.Append("\t\tvar __headers = new global::RestFetch.HeaderCollection(__StaticHeaders_");
+			sb.Append(m.SlotIndex);
+			sb.AppendLine(");");
+		} else {
+			sb.Append("\t\tvar __headers = new global::RestFetch.HeaderCollection(");
+			sb.Append(m.DynamicHeaders.Length);
+			sb.AppendLine(");");
 		}
 
 		foreach (var dh in m.DynamicHeaders) {

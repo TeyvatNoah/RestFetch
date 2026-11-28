@@ -249,11 +249,18 @@ internal static class MethodEmitter {
 		sb.AppendLine("\t\t\t\t\tbool __moved;");
 		sb.AppendLine("\t\t\t\t\ttry {");
 		sb.AppendLine("\t\t\t\t\t\t__moved = await __enumerator.MoveNextAsync().ConfigureAwait(false);");
-		sb.AppendLine("\t\t\t\t\t} catch (global::System.Exception __iterEx) {");
-		sb.AppendLine("\t\t\t\t\t\t__failed = true;");
-		EmitInvokeOnError(ref sb, m, "__iterEx", "__streamCt", "\t\t\t\t\t\t");
-		sb.AppendLine("\t\t\t\t\t\tthrow;");
-		sb.AppendLine("\t\t\t\t\t}");
+		if (m.OnError is not null) {
+			sb.AppendLine("\t\t\t\t\t} catch (global::System.Exception __iterEx) {");
+			sb.AppendLine("\t\t\t\t\t\t__failed = true;");
+			EmitInvokeOnError(ref sb, m, "__iterEx", "__streamCt", "\t\t\t\t\t\t");
+			sb.AppendLine("\t\t\t\t\t\tthrow;");
+			sb.AppendLine("\t\t\t\t\t}");
+		} else {
+			sb.AppendLine("\t\t\t\t\t} catch (global::System.Exception) {");
+			sb.AppendLine("\t\t\t\t\t\t__failed = true;");
+			sb.AppendLine("\t\t\t\t\t\tthrow;");
+			sb.AppendLine("\t\t\t\t\t}");
+		}
 		sb.AppendLine("\t\t\t\t\tif (!__moved) break;");
 		sb.AppendLine("\t\t\t\t\tvar __evt = __enumerator.Current;");
 		sb.AppendLine("\t\t\t\t\tif (__evt.IsError) {");
@@ -266,11 +273,18 @@ internal static class MethodEmitter {
 		sb.Append(".OnSseEventError(__evt.Error, __context!, __streamCt)");
 		sb.Append(sseCfgAwait);
 		sb.AppendLine(";");
-		sb.AppendLine("\t\t\t\t\t\t} catch (global::System.Exception __sseHookEx) {");
-		sb.AppendLine("\t\t\t\t\t\t\t__failed = true;");
-		EmitInvokeOnError(ref sb, m, "__sseHookEx", "__streamCt", "\t\t\t\t\t\t\t");
-		sb.AppendLine("\t\t\t\t\t\t\tthrow;");
-		sb.AppendLine("\t\t\t\t\t\t}");
+		if (m.OnError is not null) {
+			sb.AppendLine("\t\t\t\t\t\t} catch (global::System.Exception __sseHookEx) {");
+			sb.AppendLine("\t\t\t\t\t\t\t__failed = true;");
+			EmitInvokeOnError(ref sb, m, "__sseHookEx", "__streamCt", "\t\t\t\t\t\t\t");
+			sb.AppendLine("\t\t\t\t\t\t\tthrow;");
+			sb.AppendLine("\t\t\t\t\t\t}");
+		} else {
+			sb.AppendLine("\t\t\t\t\t\t} catch (global::System.Exception) {");
+			sb.AppendLine("\t\t\t\t\t\t\t__failed = true;");
+			sb.AppendLine("\t\t\t\t\t\t\tthrow;");
+			sb.AppendLine("\t\t\t\t\t\t}");
+		}
 		sb.AppendLine("\t\t\t\t\t\tif (__skip) continue;");
 		sb.AppendLine("\t\t\t\t\t\t__failed = true;");
 		EmitInvokeOnError(ref sb, m, "__evt.Error", "__streamCt", "\t\t\t\t\t\t");
