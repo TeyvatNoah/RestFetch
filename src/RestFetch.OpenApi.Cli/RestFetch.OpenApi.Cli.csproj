@@ -12,6 +12,7 @@
 		<Description>RestFetch OpenAPI CLI</Description>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<PackageLicenseFile>LICENSE</PackageLicenseFile>
+		<IncludeSymbols>false</IncludeSymbols>
 		<RuntimeIdentifiers>win-x64;osx-arm64;linux-x64;linux-arm64;any</RuntimeIdentifiers>
 
 		<!-- <TargetFrameworks>net10.0;netstandard2.1;</TargetFrameworks> -->
@@ -48,14 +49,14 @@
 		<!-- RID -->
 		<RuntimeIdentifier Condition="'$(RID)' != ''">$(RID)</RuntimeIdentifier>
 
-		<!-- AOT (仅在指定非 any 的原生 RID 时启用，避免跨 OS 打包 any 便携包时触发 ILC) -->
-		<PublishAot Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'any'">true</PublishAot>
+		<!-- AOT (对非 any 启用；.NET 11 PackTool 在打包指针包时会自动禁用外层 PublishAot 并仅构建当前宿主可编译的 RID AOT 包) -->
+		<PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
 		<OptimizationPreference>speed</OptimizationPreference>
 		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 
 		<!-- trim -->
-		<PublishTrimmed Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'any'">true</PublishTrimmed>
+		<PublishTrimmed Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishTrimmed>
 		<TrimMode>full</TrimMode>
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
