@@ -6,9 +6,7 @@ using System.Runtime.ExceptionServices;
 
 namespace RestFetch;
 
-public abstract class RestFetchException: Exception {
-	protected RestFetchException(string message, Exception? innerException = null): base(message, innerException) { }
-}
+public abstract class RestFetchException(string message, Exception? innerException = null): Exception(message, innerException);
 
 public sealed class RestFetchApiException(
 	string methodName,
