@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace RestFetch.OpenApi;
 
 public sealed record OpenApiGeneratorOptions {
@@ -24,4 +26,12 @@ public sealed record OpenApiGeneratorOptions {
 	public bool ReturnApiResponse { get; init; }
 
 	public string ClassAccessibility { get; init; } = "public";
+
+	public ImmutableArray<string> IncludeTags { get; init; } = [];
+
+	public ImmutableArray<string> ExcludeTags { get; init; } = [];
+
+	public ImmutableArray<string> IncludePaths { get; init; } = [];
+
+	public ImmutableArray<string> ExcludePaths { get; init; } = [];
 }

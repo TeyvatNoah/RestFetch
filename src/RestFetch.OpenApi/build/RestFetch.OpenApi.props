@@ -19,6 +19,10 @@
       <ClassAccessibility>public</ClassAccessibility>
       <Strict>false</Strict>
       <OutputSubDir></OutputSubDir>
+      <IncludeTags></IncludeTags>
+      <ExcludeTags></ExcludeTags>
+      <IncludePaths></IncludePaths>
+      <ExcludePaths></ExcludePaths>
     </RestFetchOpenApi>
   </ItemDefinitionGroup>
 

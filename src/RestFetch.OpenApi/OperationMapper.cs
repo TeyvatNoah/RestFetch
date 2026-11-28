@@ -42,12 +42,20 @@ internal sealed class OperationMapper {
 
 		if (_document.Paths is not null) {
 			foreach (var pathKey in _document.Paths.Keys.OrderBy(static p => p, StringComparer.Ordinal)) {
+				if (!MatchesPathFilter(pathKey)) {
+					continue;
+				}
+
 				var pathItem = _document.Paths[pathKey];
 				if (pathItem.Operations is not { Count: > 0 }) {
 					continue;
 				}
 
 				foreach (var (httpMethod, operation) in pathItem.Operations.OrderBy(static kv => kv.Key.Method, StringComparer.OrdinalIgnoreCase)) {
+					if (!MatchesTagFilter(operation)) {
+						continue;
+					}
+
 					if (MapHttpAttributeName(httpMethod) is null) {
 						_diagnostics.Add(new(
 							OpenApiDiagnosticCodes.UnsupportedOperationSkipped,
@@ -532,6 +540,116 @@ internal sealed class OperationMapper {
 		}
 
 		return sb.ToString();
+	}
+
+	private bool MatchesPathFilter(string pathKey) {
+		var includes = _options.IncludePaths;
+		if (!includes.IsDefaultOrEmpty) {
+			var matched = false;
+			foreach (var pattern in includes) {
+				if (!string.IsNullOrWhiteSpace(pattern) && GlobMatch(pattern.AsSpan().Trim(), pathKey.AsSpan())) {
+					matched = true;
+					break;
+				}
+			}
+
+			if (!matched) {
+				return false;
+			}
+		}
+
+		var excludes = _options.ExcludePaths;
+		if (!excludes.IsDefaultOrEmpty) {
+			foreach (var pattern in excludes) {
+				if (!string.IsNullOrWhiteSpace(pattern) && GlobMatch(pattern.AsSpan().Trim(), pathKey.AsSpan())) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	private bool MatchesTagFilter(OpenApiOperation operation) {
+		var includes = _options.IncludeTags;
+		var excludes = _options.ExcludeTags;
+		if (includes.IsDefaultOrEmpty && excludes.IsDefaultOrEmpty) {
+			return true;
+		}
+
+		var hasTags = operation.Tags is { Count: > 0 };
+
+		if (!includes.IsDefaultOrEmpty) {
+			var matched = false;
+			if (hasTags) {
+				foreach (var tag in operation.Tags!) {
+					if (!string.IsNullOrWhiteSpace(tag.Name) && ContainsIgnoreCase(includes, tag.Name)) {
+						matched = true;
+						break;
+					}
+				}
+			} else if (ContainsIgnoreCase(includes, _options.DefaultGroupName)) {
+				matched = true;
+			}
+
+			if (!matched) {
+				return false;
+			}
+		}
+
+		if (!excludes.IsDefaultOrEmpty) {
+			if (hasTags) {
+				foreach (var tag in operation.Tags!) {
+					if (!string.IsNullOrWhiteSpace(tag.Name) && ContainsIgnoreCase(excludes, tag.Name)) {
+						return false;
+					}
+				}
+			} else if (ContainsIgnoreCase(excludes, _options.DefaultGroupName)) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private static bool ContainsIgnoreCase(ImmutableArray<string> list, string value) {
+		foreach (var item in list) {
+			if (string.Equals(item.Trim(), value, StringComparison.OrdinalIgnoreCase)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	internal static bool GlobMatch(ReadOnlySpan<char> pattern, ReadOnlySpan<char> text) {
+		var p = 0;
+		var t = 0;
+		var starP = -1;
+		var starT = 0;
+
+		while (t < text.Length) {
+			if (p < pattern.Length && (pattern[p] == '?' || pattern[p] == text[t])) {
+				++p;
+				++t;
+			} else if (p < pattern.Length && pattern[p] == '*') {
+				starP = p;
+				starT = t;
+				++p;
+			} else if (starP >= 0) {
+				p = starP + 1;
+				++starT;
+				t = starT;
+			} else {
+				return false;
+			}
+		}
+
+		while (p < pattern.Length && pattern[p] == '*') {
+			++p;
+		}
+
+		return p == pattern.Length;
 	}
 
 	private string ResolveGroupTag(OpenApiOperation operation) {

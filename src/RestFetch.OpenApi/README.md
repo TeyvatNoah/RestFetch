@@ -29,6 +29,9 @@
 <ItemGroup>
   <RestFetchOpenApi Include="petstore.yaml"
                     Namespace="MyApp.Clients.Petstore"
+                    IncludeTags="Pets;Orders"
+                    ExcludePaths="/internal/*"
+                    IncludeUnusedSchemas="false"
                     ReturnApiResponse="false"
                     Strict="false" />
 </ItemGroup>
@@ -86,7 +89,11 @@ foreach (var file in result.Files) {
 | `EmitBaseAddress` | `true` | 从 `servers[0].url` 展开并生成静态 `[BaseAddress]`（相对路径自动拼入各方法路由） |
 | `EmitXmlDocs` | `true` | 从 `summary` / `description` / `default` / `readOnly` / `writeOnly` 生成 XML 文档注释 |
 | `IgnoreNullValuesWhenWriting` | `true` | 在 `JsonSerializerContext` 上标注 `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` |
-| `IncludeUnusedSchemas` | `true` | 是否输出未直接被端点引用的 `components.schemas`（方便自定义错误模型复用） |
+| `IncludeUnusedSchemas` | `true` | 是否输出未直接被端点引用的 `components.schemas`；设为 `false` 并配合 Tag/Path 过滤可对大型规范做 DTO Tree-shaking |
+| `IncludeTags` | `[]` | 仅保留命中指定 OpenAPI Tag（大小写不敏感，无 Tag 端点匹配 `DefaultGroupName`）的端点；MSBuild 元数据支持 `;`/`,` 分隔 |
+| `ExcludeTags` | `[]` | 排除命中指定 Tag 的端点（优先级高于 `IncludeTags`）；MSBuild 元数据支持 `;`/`,` 分隔 |
+| `IncludePaths` | `[]` | 仅保留命中 Glob 模式（支持 `*` 与 `?`，如 `/v1/pets*`）的路径；MSBuild 元数据支持 `;`/`,` 分隔 |
+| `ExcludePaths` | `[]` | 排除命中 Glob 模式的路径（优先级高于 `IncludePaths`）；MSBuild 元数据支持 `;`/`,` 分隔 |
 | `UseImmutableCollections` | `false` | 数组 Schema 映射为 `IReadOnlyList<T>`（默认 `List<T>`） |
 | `ReturnApiResponse` | `false` | 将 JSON/文本响应包装为 `Task<ApiResponse<T?>>`（保留状态码与响应头；SSE 与 `Stream` 保持不变） |
 | `ClassAccessibility` | `"public"` | 生成类型可见性：`"public"` 或 `"internal"` |

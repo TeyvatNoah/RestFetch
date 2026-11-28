@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 
 using Microsoft.Build.Framework;
@@ -159,8 +160,27 @@ public sealed class RestFetchOpenApiGenerateTask: Microsoft.Build.Utilities.Task
 			IncludeUnusedSchemas = ParseBool(item.GetMetadata("IncludeUnusedSchemas"), defaultValue: true),
 			UseImmutableCollections = ParseBool(item.GetMetadata("UseImmutableCollections"), defaultValue: false),
 			ReturnApiResponse = ParseBool(item.GetMetadata("ReturnApiResponse"), defaultValue: false),
-			ClassAccessibility = string.IsNullOrWhiteSpace(accessibility) ? "public" : accessibility
+			ClassAccessibility = string.IsNullOrWhiteSpace(accessibility) ? "public" : accessibility,
+			IncludeTags = ParseList(item.GetMetadata("IncludeTags")),
+			ExcludeTags = ParseList(item.GetMetadata("ExcludeTags")),
+			IncludePaths = ParseList(item.GetMetadata("IncludePaths")),
+			ExcludePaths = ParseList(item.GetMetadata("ExcludePaths"))
 		};
+	}
+
+	private static ImmutableArray<string> ParseList(string? raw) {
+		if (string.IsNullOrWhiteSpace(raw)) {
+			return [];
+		}
+
+		var builder = ImmutableArray.CreateBuilder<string>();
+		foreach (var part in raw.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+			if (part.Length > 0) {
+				builder.Add(part);
+			}
+		}
+
+		return builder.ToImmutable();
 	}
 
 	private static void WriteIfChanged(string path, string content, Encoding encoding) {
