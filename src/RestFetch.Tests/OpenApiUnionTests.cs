@@ -331,10 +331,41 @@ public sealed class OpenApiUnionTests {
 		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
 
 		var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
-		var trees = result.Files
-			.Select(f => CSharpSyntaxTree.ParseText(f.Content, parseOptions, path: f.RelativePath))
-			.ToList();
-		trees.Add(CSharpSyntaxTree.ParseText("global using System;", parseOptions, path: "GlobalUsings.g.cs"));
+		var trees = new List<SyntaxTree> {
+			// Hand-written partial companion WITHOUT BaseList placed FIRST to verify ModelExtractor
+			// still discovers the generated `: IRestFetchApi<ItemsApi>` declaration.
+			CSharpSyntaxTree.ParseText(
+				"""
+				#nullable enable
+				namespace E2E.Unions;
+				[global::RestFetch.Header("User-Agent", "RestFetch-E2E")]
+				public sealed partial class ItemsApi;
+				""",
+				parseOptions,
+				path: "ItemsApi.Custom.cs"),
+			CSharpSyntaxTree.ParseText("global using System;", parseOptions, path: "GlobalUsings.g.cs")
+		};
+		trees.AddRange(result.Files
+			.Select(f => CSharpSyntaxTree.ParseText(f.Content, parseOptions, path: f.RelativePath)));
+
+		// Also verify optional nullable value-type union [Body] and abstract JsonNode [Body] compile cleanly.
+		const string ExtraBodyApi = """
+			#nullable enable
+			namespace E2E.Unions;
+			[global::RestFetch.BaseAddress("https://api.union.example.com")]
+			public sealed partial class ExtraBodyApi: global::RestFetch.IRestFetchApi<global::E2E.Unions.ExtraBodyApi> {
+				[global::RestFetch.Post("/v1/optional-union")]
+				public partial global::System.Threading.Tasks.Task PostOptionalUnionAsync(
+					[global::RestFetch.Body(JsonContext = typeof(global::E2E.Unions.UnionShowcaseJsonContext))] global::E2E.Unions.ScalarOrPet? body = default,
+					global::System.Threading.CancellationToken cancellationToken = default);
+
+				[global::RestFetch.Post("/v1/json-node")]
+				public partial global::System.Threading.Tasks.Task PostJsonNodeAsync(
+					[global::RestFetch.Body(JsonContext = typeof(global::E2E.Unions.UnionShowcaseJsonContext))] global::System.Text.Json.Nodes.JsonNode? body = default,
+					global::System.Threading.CancellationToken cancellationToken = default);
+			}
+			""";
+		trees.Add(CSharpSyntaxTree.ParseText(ExtraBodyApi, parseOptions, path: "ExtraBodyApi.RestFetch.g.cs"));
 
 		// Minimal stub for STJ-generated half of UnionShowcaseJsonContext
 		const string StjStub = """
@@ -400,6 +431,142 @@ public sealed class OpenApiUnionTests {
 		var err = Assert.IsType<TestUnionError>(errBack.Value);
 		Assert.Equal(404, err.Code);
 		Assert.Equal("Not Found", err.Message);
+	}
+
+	[Fact]
+	public void GenerateDowngradesNonFatalOpenApiSpecLintErrorsToWarningsWhenDocumentIsUsable() {
+		// Mirrors GitHub api.github.com.json where a discriminator property is not listed in `required`.
+		const string SpecWithLintError = """
+			openapi: 3.0.3
+			info:
+			  title: Lint Tolerant
+			  version: 1.0.0
+			servers:
+			  - url: https://api.lint.example.com
+			paths:
+			  /items:
+			    get:
+			      tags: [Items]
+			      operationId: getItem
+			      responses:
+			        "200":
+			          description: OK
+			          content:
+			            application/json:
+			              schema:
+			                $ref: "#/components/schemas/Item"
+			components:
+			  schemas:
+			    Item:
+			      type: object
+			      properties:
+			        kind:
+			          type: string
+			      discriminator:
+			        propertyName: kind
+			""";
+
+		var result = OpenApiCodeGenerator.Generate(SpecWithLintError, new OpenApiGeneratorOptions {
+			Namespace = "LintDemo"
+		});
+
+		Assert.False(result.HasErrors);
+		Assert.True(result.HasWarnings);
+		Assert.Contains(result.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.ParseError && d.Severity == OpenApiDiagnosticSeverity.Warning);
+		Assert.Contains(result.Files, f => f.RelativePath == "Apis/ItemsApi.RestFetch.g.cs");
+	}
+
+	[Fact]
+	public void GenerateDisambiguatesStjNullableWrapperPropertyCollisionsWithTypeInfoPropertyName() {
+		// Mirrors GitHub's repository + nullable-repository enum collision (SYSLIB1031).
+		const string CollidingEnumSpec = """
+			openapi: 3.1.0
+			info:
+			  title: Collision Check
+			  version: 1.0.0
+			servers:
+			  - url: https://api.collision.example.com
+			paths:
+			  /repo:
+			    get:
+			      tags: [Repos]
+			      operationId: getRepo
+			      responses:
+			        "200":
+			          description: OK
+			          content:
+			            application/json:
+			              schema:
+			                $ref: "#/components/schemas/Repository"
+			components:
+			  schemas:
+			    Repository:
+			      type: object
+			      properties:
+			        merge_mode:
+			          type: string
+			          enum: [squash, rebase]
+			        parent:
+			          $ref: "#/components/schemas/NullableRepository"
+			    NullableRepository:
+			      type: object
+			      properties:
+			        merge_mode:
+			          type: string
+			          enum: [squash, rebase]
+			""";
+
+		var result = OpenApiCodeGenerator.Generate(CollidingEnumSpec, new OpenApiGeneratorOptions {
+			Namespace = "CollisionDemo",
+			IncludeUnusedSchemas = false
+		});
+
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+		var ctx = Assert.Single(result.Files, f => f.RelativePath.EndsWith("JsonContext.RestFetch.g.cs", StringComparison.Ordinal));
+		Assert.Contains(
+			"typeof(global::CollisionDemo.NullableRepositoryMergeMode), TypeInfoPropertyName = \"NullableRepositoryMergeModeType\"",
+			ctx.Content);
+	}
+
+	[Fact]
+	public void GenerateFallsBackToJsonNodeForUnionContainingStringEnum() {
+		// Mirrors GitHub's GistsCreateRequest.public: oneOf [boolean, string enum("true","false")].
+		const string StringEnumUnionSpec = """
+			openapi: 3.1.0
+			info:
+			  title: Gist Flag
+			  version: 1.0.0
+			servers:
+			  - url: https://api.gist.example.com
+			paths:
+			  /gists:
+			    post:
+			      tags: [Gists]
+			      operationId: createGist
+			      requestBody:
+			        required: true
+			        content:
+			          application/json:
+			            schema:
+			              type: object
+			              properties:
+			                public:
+			                  oneOf:
+			                    - type: boolean
+			                    - type: string
+			                      enum: ["true", "false"]
+			      responses:
+			        "204":
+			          description: No Content
+			""";
+
+		var result = OpenApiCodeGenerator.Generate(StringEnumUnionSpec, new OpenApiGeneratorOptions {
+			Namespace = "GistDemo"
+		});
+
+		Assert.False(result.HasErrors);
+		Assert.Equal(0, result.Summary.UnionCount);
+		Assert.Contains(result.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode);
 	}
 
 	private static List<MetadataReference> CollectMetadataReferences() {

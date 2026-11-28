@@ -1342,10 +1342,12 @@ internal sealed class SchemaResolver {
 
 			case TypeRefKind.NamedEnum: {
 				var shortName = ExtractShortName(caseType.CSharpTypeName);
-				if (_enums.TryGetValue(shortName, out var enumModel)) {
-					return enumModel.IsStringEnum ? UnionJsonTokenKind.String : UnionJsonTokenKind.Number;
+				if (_enums.TryGetValue(shortName, out var enumModel) && !enumModel.IsStringEnum) {
+					return UnionJsonTokenKind.Number;
 				}
 
+				// String enums carry [JsonConverter(typeof(JsonStringEnumConverter<T>))], which causes
+				// STJ analyzer SYSLIB1227 to treat them as matching any JSON token inside a union.
 				return UnionJsonTokenKind.Unsupported;
 			}
 

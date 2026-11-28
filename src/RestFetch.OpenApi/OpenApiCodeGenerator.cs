@@ -41,11 +41,20 @@ public static class OpenApiCodeGenerator {
 			return CreateEmptyResult(diagnostics);
 		}
 
+		var hasUsableDocument = readResult.Document is not null
+			&& (readResult.Document.Paths is { Count: > 0 }
+				|| readResult.Document.Components?.Schemas is { Count: > 0 }
+				|| !string.IsNullOrEmpty(readResult.Document.Info?.Title));
+
 		if (readResult.Diagnostic is not null) {
+			var errorSeverity = hasUsableDocument
+				? OpenApiDiagnosticSeverity.Warning
+				: OpenApiDiagnosticSeverity.Error;
+
 			foreach (var err in readResult.Diagnostic.Errors) {
 				diagnostics.Add(new(
 					OpenApiDiagnosticCodes.ParseError,
-					OpenApiDiagnosticSeverity.Error,
+					errorSeverity,
 					string.IsNullOrEmpty(err.Pointer) ? "document" : err.Pointer,
 					err.Message));
 			}
@@ -59,8 +68,8 @@ public static class OpenApiCodeGenerator {
 			}
 		}
 
-		if (readResult.Document is null || diagnostics.Any(static d => d.Severity == OpenApiDiagnosticSeverity.Error)) {
-			if (readResult.Document is null && !diagnostics.Any(static d => d.Severity == OpenApiDiagnosticSeverity.Error)) {
+		if (!hasUsableDocument || readResult.Document is null || diagnostics.Any(static d => d.Severity == OpenApiDiagnosticSeverity.Error)) {
+			if (!diagnostics.Any(static d => d.Severity == OpenApiDiagnosticSeverity.Error)) {
 				diagnostics.Add(new(
 					OpenApiDiagnosticCodes.ParseError,
 					OpenApiDiagnosticSeverity.Error,
@@ -99,7 +108,12 @@ public static class OpenApiCodeGenerator {
 		var enums = schemaResolver.BuildEnums();
 		var objects = schemaResolver.BuildObjects();
 		var unions = schemaResolver.BuildUnions();
-		var jsonTypes = schemaResolver.BuildJsonSerializableTypes();
+		var jsonTypes = BuildJsonSerializableEntries(
+			options.Namespace,
+			schemaResolver.BuildJsonSerializableTypes(),
+			enums,
+			objects,
+			unions);
 
 		var specModel = new OpenApiSpecModel(
 			Namespace: options.Namespace,
@@ -190,6 +204,99 @@ public static class OpenApiCodeGenerator {
 		}
 
 		return "yaml";
+	}
+
+	private static ImmutableArray<JsonSerializableEntry> BuildJsonSerializableEntries(
+		string ns,
+		ImmutableArray<string> rootTypes,
+		ImmutableArray<EnumModel> enums,
+		ImmutableArray<ObjectModel> objects,
+		ImmutableArray<UnionModel> unions) {
+		if (rootTypes.Length == 0) {
+			return [];
+		}
+
+		var valueTypeNames = new HashSet<string>(StringComparer.Ordinal);
+		var allTypeNames = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var e in enums) {
+			valueTypeNames.Add(e.Name);
+			allTypeNames.Add(e.Name);
+		}
+
+		foreach (var u in unions) {
+			valueTypeNames.Add(u.Name);
+			allTypeNames.Add(u.Name);
+		}
+
+		foreach (var o in objects) {
+			allTypeNames.Add(o.Name);
+		}
+
+		// Detect generated types whose simple name collides with STJ's synthetic wrapper property names
+		// (e.g. Nullable<Foo> -> "NullableFoo" colliding with a generated type literally named "NullableFoo").
+		var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+		var usedOverrideNames = new HashSet<string>(allTypeNames, StringComparer.Ordinal);
+		foreach (var typeName in allTypeNames.OrderBy(static n => n, StringComparer.Ordinal)) {
+			if (!CollidesWithStjWrapperPropertyName(typeName, valueTypeNames, allTypeNames)) {
+				continue;
+			}
+
+			var candidate = typeName + "Type";
+			var suffix = 2;
+			while (!usedOverrideNames.Add(candidate)) {
+				candidate = $"{typeName}Type{suffix++}";
+			}
+
+			overrides[$"global::{ns}.{typeName}"] = candidate;
+		}
+
+		var merged = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+		foreach (var root in rootTypes) {
+			merged[root] = overrides.TryGetValue(root, out var propName) ? propName : null;
+		}
+
+		// Ensure colliding transitive types also get an explicit TypeInfoPropertyName so STJ avoids SYSLIB1031.
+		foreach (var (fqn, propName) in overrides) {
+			merged[fqn] = propName;
+		}
+
+		var builder = ImmutableArray.CreateBuilder<JsonSerializableEntry>(merged.Count);
+		foreach (var (fqn, propName) in merged) {
+			builder.Add(new JsonSerializableEntry(fqn, propName));
+		}
+
+		return builder.ToImmutable();
+	}
+
+	private static bool CollidesWithStjWrapperPropertyName(
+		string typeName,
+		HashSet<string> valueTypeNames,
+		HashSet<string> allTypeNames) {
+		if (typeName.StartsWith("Nullable", StringComparison.Ordinal)
+			&& typeName.Length > 8
+			&& valueTypeNames.Contains(typeName[8..])) {
+			return true;
+		}
+
+		if (typeName.StartsWith("List", StringComparison.Ordinal)
+			&& typeName.Length > 4
+			&& allTypeNames.Contains(typeName[4..])) {
+			return true;
+		}
+
+		if (typeName.StartsWith("IReadOnlyList", StringComparison.Ordinal)
+			&& typeName.Length > 13
+			&& allTypeNames.Contains(typeName[13..])) {
+			return true;
+		}
+
+		if (typeName.StartsWith("DictionaryString", StringComparison.Ordinal)
+			&& typeName.Length > 16
+			&& allTypeNames.Contains(typeName[16..])) {
+			return true;
+		}
+
+		return false;
 	}
 
 	private static OpenApiGenerationResult CreateEmptyResult(List<OpenApiDiagnostic> diagnostics)

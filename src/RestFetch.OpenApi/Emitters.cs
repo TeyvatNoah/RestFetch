@@ -307,10 +307,16 @@ internal static class OpenApiCodeEmitter {
 			sb.Append("[global::System.Text.Json.Serialization.JsonSourceGenerationOptions(DefaultIgnoreCondition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]\n");
 		}
 
-		foreach (var typeName in spec.JsonSerializableTypes) {
+		foreach (var entry in spec.JsonSerializableTypes) {
 			sb.Append("[global::System.Text.Json.Serialization.JsonSerializable(typeof(");
-			sb.Append(typeName);
-			sb.Append("))]\n");
+			sb.Append(entry.TypeofTypeName);
+			if (!string.IsNullOrEmpty(entry.TypeInfoPropertyName)) {
+				sb.Append("), TypeInfoPropertyName = \"");
+				sb.Append(entry.TypeInfoPropertyName);
+				sb.Append("\")]\n");
+			} else {
+				sb.Append("))]\n");
+			}
 		}
 
 		sb.Append(spec.Accessibility);

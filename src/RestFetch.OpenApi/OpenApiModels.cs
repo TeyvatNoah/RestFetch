@@ -200,6 +200,10 @@ internal sealed record ApiGroupModel(
 	string? BaseAddress,
 	ImmutableArray<ApiMethodModel> Methods);
 
+internal sealed record JsonSerializableEntry(
+	string TypeofTypeName,
+	string? TypeInfoPropertyName = null);
+
 internal sealed record OpenApiSpecModel(
 	string Namespace,
 	string Accessibility,
@@ -210,5 +214,5 @@ internal sealed record OpenApiSpecModel(
 	ImmutableArray<EnumModel> Enums,
 	ImmutableArray<ObjectModel> Objects,
 	ImmutableArray<UnionModel> Unions,
-	ImmutableArray<string> JsonSerializableTypes,
+	ImmutableArray<JsonSerializableEntry> JsonSerializableTypes,
 	ImmutableArray<ApiGroupModel> ApiGroups);
