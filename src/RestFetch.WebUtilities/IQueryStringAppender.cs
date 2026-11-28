@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 
@@ -32,6 +33,32 @@ public ref struct QueryStringBuilderWriter: IQueryStringWriter {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void AppendRaw(char value) => _builder.Append(value);
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void AppendFormatted<T>(T value, bool urlEncode) {
+		if (value is ISpanFormattable formattable) {
+			Span<char> buf = stackalloc char[64];
+			if (formattable.TryFormat(buf, out var written, default, CultureInfo.InvariantCulture)) {
+				var span = buf[..written];
+				if (urlEncode) {
+					AppendEncoded(span);
+				} else {
+					_builder.Append(span);
+				}
+
+				return;
+			}
+		}
+
+		var str = Convert.ToString(value, CultureInfo.InvariantCulture);
+		if (!string.IsNullOrEmpty(str)) {
+			if (urlEncode) {
+				AppendEncoded(str.AsSpan());
+			} else {
+				_builder.Append(str);
+			}
+		}
+	}
 
 	public void AppendEncoded(scoped ReadOnlySpan<char> text) {
 		if (text.IsEmpty) {
