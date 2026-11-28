@@ -97,18 +97,18 @@ jobs:
           VERSION_SUFFIX: ${{ inputs.version_suffix }}
         run: |
           set -euo pipefail
-          EXTRA_ARGS=()
+          BASE_ARGS=(pack -c Release -p:RestoreLockedMode=false -o ./artifacts/nupkgs)
           if [ -n "$VERSION_SUFFIX" ]; then
-            EXTRA_ARGS+=(--version-suffix "$VERSION_SUFFIX")
+            BASE_ARGS+=(--version-suffix "$VERSION_SUFFIX")
           fi
 
           if [ "${{ matrix.pack_pointer }}" = "true" ]; then
             # On linux-x64: outer pack produces both the RID-agnostic pointer package
             # and the host-native linux-x64 AOT package; then pack the portable 'any' fallback.
-            dotnet pack -c Release -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
-            dotnet pack -c Release -r any -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet "${BASE_ARGS[@]}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet "${BASE_ARGS[@]}" -r any src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
           else
-            dotnet pack -c Release -r "${{ matrix.rid }}" -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet "${BASE_ARGS[@]}" -r "${{ matrix.rid }}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
           fi
 
           ls -lh ./artifacts/nupkgs
