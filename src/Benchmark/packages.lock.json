@@ -51,6 +51,15 @@
           "Microsoft.Net.Http.Headers": "11.0.0"
         }
       },
+      "Refit": {
+        "type": "Direct",
+        "requested": "[17.0.0, )",
+        "resolved": "17.0.0",
+        "contentHash": "16tmpvaihkeR/YGCDwEyhRzzsXQ11AsDNRsnl+oCjij6ZamSzDcJsUFi/4bqge9LAWI6krK6J7FLSEou6o4Xsw==",
+        "dependencies": {
+          "ReactiveUI.Primitives": "10.0.0"
+        }
+      },
       "SixTatami.Utilities": {
         "type": "Direct",
         "requested": "[1.0.3, )",
@@ -217,6 +226,28 @@
         "type": "Transitive",
         "resolved": "14.0.1",
         "contentHash": "CllI2zw44GpE95eN09GSDZIG5pEg1WYp5NYq7eOh7JkGcdcOh9WtwLXK+1KiqQLZ8NJoZSeKd57nSZObObrALA=="
+      },
+      "ReactiveUI.Disposables": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "Pxl07TtCvI+KLdOXhNA0q1OJs3os9mnXEIEeZL9VWMiVnVQ4jUXb8/YAtvuZfWqmnI90ri8JMVT8pzY0sENODw=="
+      },
+      "ReactiveUI.Primitives": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "8q/xWmbL6dTbNyc0BlqhKbt0XM0ekat8n4E2VF7IHPCVHnUUn6HbIC3FENS2b/+q4T7frq1OfIwTzD9Rg6WPSQ==",
+        "dependencies": {
+          "ReactiveUI.Disposables": "10.0.0",
+          "ReactiveUI.Primitives.Core": "10.0.0"
+        }
+      },
+      "ReactiveUI.Primitives.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "hx+N2FuqokmTDFdO6+jHnX9tt3BI+aNRWiQcxv8ADn4m4ls8KUuZRF0hLJGbHF0Vzz+QltcKc7URsKbgLL1mpA==",
+        "dependencies": {
+          "ReactiveUI.Disposables": "10.0.0"
+        }
       },
       "SixTatami.DataStructures": {
         "type": "Transitive",

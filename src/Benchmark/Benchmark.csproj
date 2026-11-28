@@ -72,5 +72,6 @@
 		<PackageReference Include="Microsoft.AspNetCore.Http" VersionOverride="2.3.14" />
 		<PackageReference Include="Microsoft.AspNetCore.Http.Extensions" VersionOverride="2.3.14" />
 		<PackageReference Include="Microsoft.AspNetCore.WebUtilities" VersionOverride="11.0.0" />
+		<PackageReference Include="Refit" />
 	</ItemGroup>
 </Project>
