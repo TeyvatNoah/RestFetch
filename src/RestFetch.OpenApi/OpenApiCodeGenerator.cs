@@ -106,6 +106,7 @@ public static class OpenApiCodeGenerator {
 			JsonContextName: jsonContextName,
 			IgnoreNullValuesWhenWriting: options.IgnoreNullValuesWhenWriting,
 			EmitXmlDocs: options.EmitXmlDocs,
+			ReturnApiResponse: options.ReturnApiResponse,
 			Enums: enums,
 			Objects: objects,
 			JsonSerializableTypes: jsonTypes,

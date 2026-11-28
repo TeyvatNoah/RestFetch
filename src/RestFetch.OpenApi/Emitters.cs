@@ -349,6 +349,20 @@ internal static class OpenApiCodeEmitter {
 		sb.Append("\tpublic partial ");
 		if (method.ReturnKind == ApiReturnKind.Void || method.ReturnTypeRef is null) {
 			sb.Append("global::System.Threading.Tasks.Task");
+		} else if (method.ReturnKind == ApiReturnKind.Sse) {
+			var sseInner = method.ReturnTypeRef.IsValueType
+				? method.ReturnTypeRef.CSharpTypeName
+				: method.ReturnTypeRef.RenderType(overrideNullable: true);
+			sb.Append("global::System.Collections.Generic.IAsyncEnumerable<global::RestFetch.WebUtilities.SseEvent<");
+			sb.Append(sseInner);
+			sb.Append(">>");
+		} else if (spec.ReturnApiResponse && method.ReturnKind is ApiReturnKind.Json or ApiReturnKind.Text) {
+			var wrappedInner = method.ReturnTypeRef.IsValueType
+				? method.ReturnTypeRef.CSharpTypeName
+				: method.ReturnTypeRef.RenderType(overrideNullable: true);
+			sb.Append("global::System.Threading.Tasks.Task<global::RestFetch.ApiResponse<");
+			sb.Append(wrappedInner);
+			sb.Append(">>");
 		} else {
 			sb.Append("global::System.Threading.Tasks.Task<");
 			sb.Append(method.ReturnTypeRef.RenderType(method.ReturnIsNullable));
@@ -426,6 +440,9 @@ internal static class OpenApiCodeEmitter {
 						break;
 					case ApiBodyKind.Binary:
 						sb.Append("[global::RestFetch.Body<global::RestFetch.RequestBodySerializer.OctetStream>]");
+						break;
+					case ApiBodyKind.Multipart:
+						sb.Append("[global::RestFetch.Body<global::RestFetch.RequestBodySerializer.MultipartFormData>]");
 						break;
 					default:
 						sb.Append("[global::RestFetch.Body]");

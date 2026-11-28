@@ -54,6 +54,7 @@ var pets = await client.ListPetsAsync(limit: 20);
 | `--no-tag-grouping` | 禁用按 Tag 分组，全部端点合并到单一默认 API 类 | 关闭 |
 | `--single-file` | 合并输出为单个 `.RestFetch.g.cs` 文件 | 关闭 |
 | `--immutable-collections` | 数组类型使用 `IReadOnlyList<T>` 替代 `List<T>` | 关闭 |
+| `--return-api-response` | 将 JSON/文本响应包装为 `Task<ApiResponse<T?>>`（暴露状态码与响应头） | 关闭 |
 | `--no-base-address` | 不从 `servers[0].url` 生成静态 `[BaseAddress]` | 关闭 |
 | `--no-xml-docs` | 不生成 XML 文档注释 | 关闭 |
 | `--include-nulls` | 不设置 `DefaultIgnoreCondition = WhenWritingNull` | 关闭 |

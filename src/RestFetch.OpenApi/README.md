@@ -8,10 +8,10 @@
 
 - **零外部 SDK 泄漏**：基于 `Microsoft.OpenApi` + `Microsoft.OpenApi.YamlReader` 解析 JSON/YAML，纯内存输出 `ImmutableArray<GeneratedSourceFile>`，无磁盘 I/O 副作用。
 - **Native AOT 原生友好**：
-  - DTO 生成为属性式 `sealed record`（含 `[JsonPropertyName]`、`required` 与可空注解、`[JsonExtensionData]`）。
+  - DTO 生成为属性式 `sealed record`（含 `[JsonPropertyName]`、`required` 与可空注解、`[JsonExtensionData]`），支持 `allOf` 组合展平、OpenAPI 3.1 `const` 与 `oneOf`/`anyOf`/`allOf` + `discriminator` 的 STJ AOT 多态（`[JsonPolymorphic]` / `[JsonDerivedType]`）。
   - 字符串枚举生成泛型 `[JsonConverter(typeof(JsonStringEnumConverter<TEnum>))]` 与 `[JsonStringEnumMemberName]`；整数枚举支持 `x-enumNames` / `x-enum-varnames`。
   - 自动汇总全部模型及顶层集合类型，生成 `sealed partial class <Prefix>JsonContext : JsonSerializerContext`。
-  - API 组生成为 `sealed partial class <Tag>Api : IRestFetchApi<TSelf>`，零同名重载、全限定类型名，直接交由 `RestFetch.SourceGenerator` 生成零开销请求实现。
+  - API 组生成为 `sealed partial class <Tag>Api : IRestFetchApi<TSelf>`，零同名重载、全限定类型名，原生支持 JSON、Form、`multipart/form-data`（`RestFetchFileInfo[]`）、二进制流、`text/event-stream` SSE 流（`IAsyncEnumerable<SseEvent<T?>>`）以及可选 `ApiResponse<T?>` 包装。
 - **确定性与可预测降级**：输出按名称与路径稳定排序（Git diff 友好）；遇到暂不支持的复杂特性输出结构化 `OpenApiDiagnostic`（`RFOPEN001`–`RFOPEN007`）并安全降级，保证生成结果始终可编译。
 
 ## 快速开始
@@ -64,6 +64,7 @@ foreach (var file in result.Files) {
 | `IgnoreNullValuesWhenWriting` | `true` | 在 `JsonSerializerContext` 上标注 `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` |
 | `IncludeUnusedSchemas` | `true` | 是否输出未直接被端点引用的 `components.schemas`（方便自定义错误模型复用） |
 | `UseImmutableCollections` | `false` | 数组 Schema 映射为 `IReadOnlyList<T>`（默认 `List<T>`） |
+| `ReturnApiResponse` | `false` | 将 JSON/文本响应包装为 `Task<ApiResponse<T?>>`（保留状态码与响应头；SSE 与 `Stream` 保持不变） |
 | `ClassAccessibility` | `"public"` | 生成类型可见性：`"public"` 或 `"internal"` |
 
 ## 诊断码

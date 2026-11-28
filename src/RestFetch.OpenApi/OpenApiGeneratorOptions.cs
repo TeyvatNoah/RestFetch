@@ -21,5 +21,7 @@ public sealed record OpenApiGeneratorOptions {
 
 	public bool UseImmutableCollections { get; init; }
 
+	public bool ReturnApiResponse { get; init; }
+
 	public string ClassAccessibility { get; init; } = "public";
 }

@@ -44,6 +44,7 @@ internal static class Program {
 		var groupByTag = true;
 		var singleFile = false;
 		var useImmutableCollections = false;
+		var returnApiResponse = false;
 		var emitBaseAddress = true;
 		var emitXmlDocs = true;
 		var ignoreNullValues = true;
@@ -63,6 +64,7 @@ internal static class Program {
 			{ "no-tag-grouping", "Group all operations into a single default API class", v => groupByTag = v is null },
 			{ "single-file", "Emit all generated types into a single .RestFetch.g.cs file", v => singleFile = v is not null },
 			{ "immutable-collections", "Emit IReadOnlyList<T> instead of List<T> for array schemas", v => useImmutableCollections = v is not null },
+			{ "return-api-response", "Wrap JSON/text responses in Task<ApiResponse<T?>> to expose status code and headers", v => returnApiResponse = v is not null },
 			{ "no-base-address", "Do not emit [BaseAddress] from servers[0].url", v => emitBaseAddress = v is null },
 			{ "no-xml-docs", "Do not emit XML documentation comments", v => emitXmlDocs = v is null },
 			{ "include-nulls", "Do not set DefaultIgnoreCondition = WhenWritingNull on JsonSerializerContext", v => ignoreNullValues = v is null },
@@ -91,6 +93,7 @@ internal static class Program {
 					GroupByTag = groupByTag,
 					SingleFile = singleFile,
 					UseImmutableCollections = useImmutableCollections,
+					ReturnApiResponse = returnApiResponse,
 					EmitBaseAddress = emitBaseAddress,
 					EmitXmlDocs = emitXmlDocs,
 					IgnoreNullValuesWhenWriting = ignoreNullValues,

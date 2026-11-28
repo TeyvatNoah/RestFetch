@@ -150,14 +150,16 @@ internal enum ApiBodyKind: byte {
 	Json,
 	Text,
 	Form,
-	Binary
+	Binary,
+	Multipart
 }
 
 internal enum ApiReturnKind: byte {
 	Void,
 	Json,
 	Text,
-	Stream
+	Stream,
+	Sse
 }
 
 internal sealed record ApiParamModel(
@@ -196,6 +198,7 @@ internal sealed record OpenApiSpecModel(
 	string JsonContextName,
 	bool IgnoreNullValuesWhenWriting,
 	bool EmitXmlDocs,
+	bool ReturnApiResponse,
 	ImmutableArray<EnumModel> Enums,
 	ImmutableArray<ObjectModel> Objects,
 	ImmutableArray<string> JsonSerializableTypes,

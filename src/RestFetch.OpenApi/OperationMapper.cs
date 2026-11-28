@@ -347,6 +347,13 @@ internal sealed class OperationMapper {
 			case ApiBodyKind.Binary:
 				typeRef = new TypeRef(TypeRefKind.Stream, "global::System.IO.Stream", IsValueType: false, IsNullable: !isRequired);
 				break;
+			case ApiBodyKind.Multipart:
+				typeRef = new TypeRef(
+					TypeRefKind.Array,
+					"global::RestFetch.RestFetchFileInfo[]",
+					IsValueType: false,
+					IsNullable: !isRequired);
+				break;
 			default:
 				return null;
 		}
@@ -425,6 +432,24 @@ internal sealed class OperationMapper {
 				case ApiReturnKind.Stream: {
 					var isNullable = hasEmptySuccess;
 					return (ApiReturnKind.Stream, new TypeRef(TypeRefKind.Stream, "global::System.IO.Stream", false, isNullable), isNullable, false);
+				}
+				case ApiReturnKind.Sse: {
+					var eventSchema = contentObj.ItemSchema ?? contentObj.Schema;
+					if (eventSchema is null) {
+						return (ApiReturnKind.Sse, new TypeRef(TypeRefKind.Primitive, "string", false, true), true, false);
+					}
+
+					var itemTypeRef = _schemas.ResolveSchema(eventSchema, methodStem + "Event", $"{location}.{code}.{mediaType}");
+					if (itemTypeRef.Kind == TypeRefKind.Primitive && itemTypeRef.CSharpTypeName == "string") {
+						return (ApiReturnKind.Sse, itemTypeRef.WithNullable(true), true, false);
+					}
+
+					var needsJsonContext = itemTypeRef.Kind != TypeRefKind.JsonNode;
+					if (needsJsonContext) {
+						_schemas.RegisterJsonType(itemTypeRef);
+					}
+
+					return (ApiReturnKind.Sse, itemTypeRef.WithNullable(!itemTypeRef.IsValueType), !itemTypeRef.IsValueType, needsJsonContext);
 				}
 			}
 		}
@@ -617,19 +642,25 @@ internal sealed class OperationMapper {
 		}
 
 		foreach (var (k, v) in content) {
-			if (string.Equals(k, "application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase)) {
+			if (IsMediaType(k, "multipart/form-data")) {
+				return (k, v, ApiBodyKind.Multipart);
+			}
+		}
+
+		foreach (var (k, v) in content) {
+			if (IsMediaType(k, "application/x-www-form-urlencoded")) {
 				return (k, v, ApiBodyKind.Form);
 			}
 		}
 
 		foreach (var (k, v) in content) {
-			if (k.StartsWith("text/", StringComparison.OrdinalIgnoreCase)) {
+			if (StripMediaTypeParams(k).StartsWith("text/", StringComparison.OrdinalIgnoreCase)) {
 				return (k, v, ApiBodyKind.Text);
 			}
 		}
 
 		foreach (var (k, v) in content) {
-			if (string.Equals(k, "application/octet-stream", StringComparison.OrdinalIgnoreCase)) {
+			if (IsMediaType(k, "application/octet-stream")) {
 				return (k, v, ApiBodyKind.Binary);
 			}
 		}
@@ -640,19 +671,26 @@ internal sealed class OperationMapper {
 	private static (string MediaType, IOpenApiMediaType Content, ApiReturnKind Kind)? SelectResponseMediaType(
 		IDictionary<string, IOpenApiMediaType> content) {
 		foreach (var (k, v) in content) {
+			if (IsMediaType(k, "text/event-stream")) {
+				return (k, v, ApiReturnKind.Sse);
+			}
+		}
+
+		foreach (var (k, v) in content) {
 			if (IsJsonMediaType(k)) return (k, v, ApiReturnKind.Json);
 		}
 
 		foreach (var (k, v) in content) {
-			if (k.StartsWith("text/", StringComparison.OrdinalIgnoreCase)) {
+			if (StripMediaTypeParams(k).StartsWith("text/", StringComparison.OrdinalIgnoreCase)) {
 				return (k, v, ApiReturnKind.Text);
 			}
 		}
 
 		foreach (var (k, v) in content) {
-			if (string.Equals(k, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
-				|| k.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-				|| string.Equals(k, "application/pdf", StringComparison.OrdinalIgnoreCase)) {
+			var bare = StripMediaTypeParams(k);
+			if (string.Equals(bare, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
+				|| bare.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(bare, "application/pdf", StringComparison.OrdinalIgnoreCase)) {
 				return (k, v, ApiReturnKind.Stream);
 			}
 		}
@@ -660,9 +698,16 @@ internal sealed class OperationMapper {
 		return null;
 	}
 
-	private static bool IsJsonMediaType(string mediaType) {
+	private static string StripMediaTypeParams(string mediaType) {
 		var semi = mediaType.IndexOf(';');
-		var bare = semi >= 0 ? mediaType[..semi].Trim() : mediaType.Trim();
+		return semi >= 0 ? mediaType[..semi].Trim() : mediaType.Trim();
+	}
+
+	private static bool IsMediaType(string mediaType, string expected)
+		=> string.Equals(StripMediaTypeParams(mediaType), expected, StringComparison.OrdinalIgnoreCase);
+
+	private static bool IsJsonMediaType(string mediaType) {
+		var bare = StripMediaTypeParams(mediaType);
 		return string.Equals(bare, "application/json", StringComparison.OrdinalIgnoreCase)
 			|| bare.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
 	}
