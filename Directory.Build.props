@@ -43,6 +43,9 @@
 
 		<!-- 源生成器生成文件目录 -->
 		<CompilerGeneratedFilesOutputPath>GeneratedFiles</CompilerGeneratedFilesOutputPath>
+
+		<!-- async2 -->
+		<Features>runtime-async=on</Features>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' or '$(Configuration)'=='Debug'">
@@ -82,6 +85,9 @@
 		<!-- Github Action中默认环境变量CI为true,也可以使用GITHUB_ACTIONS,也默认为true,不过CI更加可移植一些 -->
 		<Deterministic Condition="$(CI)=='true'">true</Deterministic>
 		<ContinuousIntegrationBuild Condition="$(CI)=='true'">true</ContinuousIntegrationBuild>
+
+		<!-- 生成文档 -->
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 	</PropertyGroup>
 
 	<!-- for sourcelink, .NET8以上sdk自带 -->

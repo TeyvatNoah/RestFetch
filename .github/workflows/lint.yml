@@ -57,6 +57,10 @@ jobs:
               - 'src/RestFetch.Extensions/**'
             Core:
               - 'src/RestFetch.Core/**'
+            OpenApi:
+              - 'src/RestFetch.OpenApi/**'
+            OpenApiCli:
+              - 'src/RestFetch.OpenApi.Cli/**'
 
       - name: Build WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true'
@@ -77,3 +81,11 @@ jobs:
       - name: Build Core
         if: steps.changes.outputs.Core == 'true'
         run: ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+
+      - name: Build OpenApi
+        if: steps.changes.outputs.OpenApi == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
+
+      - name: Build OpenApi
+        if: steps.changes.outputs.OpenApiCli == 'true'
+        run: ./build.sh -z 1 -c src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
