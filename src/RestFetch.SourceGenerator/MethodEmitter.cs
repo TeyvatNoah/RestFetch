@@ -232,7 +232,7 @@ internal static class MethodEmitter {
 		sb.AppendLine("\t\t\t} catch (global::System.Exception __ex) {");
 		sb.AppendLine("\t\t\t\t__failed = true;");
 		sb.AppendLine("\t\t\t\tvar __finalEx = __ex;");
-		sb.AppendLine("\t\t\t\tif (__ex is global::System.OperationCanceledException && !__streamCt.IsCancellationRequested && __hasTotalTimeout && global::System.Diagnostics.Stopwatch.GetTimestamp() >= __totalDeadline) {");
+		sb.AppendLine("\t\t\t\tif (__ex is global::System.OperationCanceledException && !__streamCt.IsCancellationRequested && __hasTotalTimeout && ((__totalCts is not null && __totalCts.IsCancellationRequested) || global::System.Diagnostics.Stopwatch.GetTimestamp() >= __totalDeadline)) {");
 		sb.AppendLine("\t\t\t\t\t__finalEx = new global::RestFetch.RestFetchTimeoutException(__context?.MethodName ?? " + methodLit + ", __context?.Id ?? default, __totalTimeout, isAttemptTimeout: false, __ex);");
 		sb.AppendLine("\t\t\t\t}");
 		EmitInvokeOnError(ref sb, m, "__finalEx", "__streamCt", "\t\t\t\t");
@@ -1025,7 +1025,7 @@ internal static class MethodEmitter {
 		sb.AppendLine("\t\t\tvar __finalEx = __ex;");
 		sb.Append("\t\t\tif (__ex is global::System.OperationCanceledException && !");
 		sb.Append(callerCt);
-		sb.AppendLine(".IsCancellationRequested && __hasTotalTimeout && global::System.Diagnostics.Stopwatch.GetTimestamp() >= __totalDeadline) {");
+		sb.AppendLine(".IsCancellationRequested && __hasTotalTimeout && ((__totalCts is not null && __totalCts.IsCancellationRequested) || global::System.Diagnostics.Stopwatch.GetTimestamp() >= __totalDeadline)) {");
 		sb.Append("\t\t\t\t__finalEx = new global::RestFetch.RestFetchTimeoutException(__context?.MethodName ?? ");
 		sb.Append(methodLit);
 		sb.AppendLine(", __context?.Id ?? default, __totalTimeout, isAttemptTimeout: false, __ex);");
