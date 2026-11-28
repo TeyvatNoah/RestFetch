@@ -50,9 +50,17 @@ internal static class ModelExtractor {
 			return null;
 		}
 
-		// 同一 partial 类型跨多个文件声明时, 仅由第一个声明触发提取, 避免重复 hintName
-		var firstDecl = typeSymbol.DeclaringSyntaxReferences.FirstOrDefault();
-		if (firstDecl is null || firstDecl.SyntaxTree != tds.SyntaxTree || firstDecl.Span != tds.Span) {
+		// 同一 partial 类型跨多个文件声明时, 仅由第一个带基类列表的候选声明触发提取,
+		// 避免用户手写无基类列表的 partial 扩展文件排在首位时导致整个 API 组被静默跳过
+		SyntaxReference? firstCandidateDecl = null;
+		foreach (var declRef in typeSymbol.DeclaringSyntaxReferences) {
+			if (declRef.GetSyntax(ct) is TypeDeclarationSyntax { BaseList.Types.Count: > 0 }) {
+				firstCandidateDecl = declRef;
+				break;
+			}
+		}
+
+		if (firstCandidateDecl is null || firstCandidateDecl.SyntaxTree != tds.SyntaxTree || firstCandidateDecl.Span != tds.Span) {
 			return null;
 		}
 
@@ -1345,13 +1353,16 @@ internal static class ModelExtractor {
 			}
 		}
 
+		var isNullableValueType = paramType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
 		return new BodyParamSpec(
 			ParamIndex: index,
 			ParamName: p.Name,
 			ParamTypeName: nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat),
 			JsonBodyInnerTypeName: jsonBodyInnerTypeName,
 			IsJsonBody: isJsonBody,
-			IsNullable: paramType.IsReferenceType || paramType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
+			IsNullable: paramType.IsReferenceType || isNullableValueType,
+			IsNullableValueType: isNullableValueType,
 			SerializerTypeName: serializerTypeName,
 			TransportBodyTypeName: transportBodyTypeName,
 			UseGenericSerializeMethod: useGenericSerialize,
@@ -1702,6 +1713,11 @@ internal static class ModelExtractor {
 	}
 
 	private static bool HasJsonPolymorphicOrConverterAttribute(ITypeSymbol type) {
+		// System.Text.Json.Nodes.JsonNode 及其派生类是 STJ 原生支持的抽象 JSON 节点类型
+		if (DerivesFrom(type, "System.Text.Json.Nodes.JsonNode")) {
+			return true;
+		}
+
 		foreach (var attr in type.GetAttributes()) {
 			var fullName = attr.AttributeClass?.ToDisplayString();
 			if (fullName is "System.Text.Json.Serialization.JsonPolymorphicAttribute"

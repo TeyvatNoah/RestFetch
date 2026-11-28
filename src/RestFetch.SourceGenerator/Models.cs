@@ -99,6 +99,7 @@ internal sealed record BodyParamSpec(
 	string? JsonBodyInnerTypeName,
 	bool IsJsonBody,
 	bool IsNullable,
+	bool IsNullableValueType,
 	string SerializerTypeName,
 	string TransportBodyTypeName,
 	bool UseGenericSerializeMethod,

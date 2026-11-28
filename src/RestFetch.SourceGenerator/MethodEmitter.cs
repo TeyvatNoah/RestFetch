@@ -631,7 +631,16 @@ internal static class MethodEmitter {
 			sb.AppendLine();
 
 			var bodyIndent = indent + "\t";
-			if (body.IsNullable) {
+			var bodyArgExpr = body.ParamName;
+			if (body.IsNullableValueType) {
+				// Use HasValue / .Value explicitly so C# 15 union? parameters never trigger union pattern-matching unwrapping.
+				sb.Append(bodyIndent);
+				sb.Append("if (");
+				sb.Append(body.ParamName);
+				sb.AppendLine(".HasValue) {");
+				bodyIndent += "\t";
+				bodyArgExpr = body.ParamName + ".Value";
+			} else if (body.IsNullable) {
 				sb.Append(bodyIndent);
 				sb.Append("if (");
 				sb.Append(body.ParamName);
@@ -653,7 +662,7 @@ internal static class MethodEmitter {
 				sb.Append('>');
 			}
 			sb.Append('(');
-			sb.Append(body.ParamName);
+			sb.Append(bodyArgExpr);
 			sb.Append(", ");
 			sb.Append(jsonCtxArg);
 			sb.Append(", __context, __attemptCt)");
