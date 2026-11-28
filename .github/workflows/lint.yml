@@ -86,6 +86,6 @@ jobs:
         if: steps.changes.outputs.OpenApi == 'true'
         run: ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
 
-      - name: Build OpenApi
+      - name: Build OpenApi.Cli
         if: steps.changes.outputs.OpenApiCli == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+        run: dotnet build -c Release --no-restore src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
