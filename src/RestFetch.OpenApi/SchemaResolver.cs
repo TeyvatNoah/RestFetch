@@ -33,6 +33,7 @@ internal sealed class SchemaResolver {
 	private readonly Dictionary<string, (string BaseKey, string DiscriminatorPropertyName)> _derivedToBase = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, ObjectModel> _objects = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, EnumModel> _enums = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, UnionModel> _unions = new(StringComparer.Ordinal);
 	private readonly SortedSet<string> _jsonSerializableTypes = new(StringComparer.Ordinal);
 
 	public SchemaResolver(
@@ -185,6 +186,7 @@ internal sealed class SchemaResolver {
 			case TypeRefKind.Primitive:
 			case TypeRefKind.NamedObject:
 			case TypeRefKind.NamedEnum:
+			case TypeRefKind.NamedUnion:
 			case TypeRefKind.Array:
 			case TypeRefKind.Dictionary:
 			case TypeRefKind.ByteArray:
@@ -233,8 +235,16 @@ internal sealed class SchemaResolver {
 		var fqn = FormatTypeFqn(typeName);
 		var schema = _document.Components!.Schemas![componentKey];
 
-		// 循环引用破环：先返回占位对象/枚举引用
+		// 循环引用破环：先返回占位对象/枚举/联合引用
 		if (!_resolvingComponents.Add(componentKey)) {
+			if (IsPotentialUnionSchema(schema, componentKey)) {
+				return new TypeRef(
+					TypeRefKind.NamedUnion,
+					fqn,
+					IsValueType: true,
+					IsNullable: HasNullType(schema));
+			}
+
 			var isEnum = schema.Enum is { Count: > 0 } && !IsObjectSchema(schema);
 			return new TypeRef(
 				isEnum ? TypeRefKind.NamedEnum : TypeRefKind.NamedObject,
@@ -414,6 +424,22 @@ internal sealed class SchemaResolver {
 				return isNullUnion || isNullable ? inner.WithNullable(true) : inner;
 			}
 
+			// C# 15 union: 无 discriminator 的 oneOf / anyOf 强类型联合
+			if (_options.UseCSharp15Unions) {
+				if (TryResolveCompositeUnion(schema, typeNameHint, location, isExplicitComponent, isNullable, out var unionRef, out var fallbackReason)) {
+					return unionRef!;
+				}
+
+				if (!string.IsNullOrEmpty(fallbackReason)) {
+					_diagnostics.Add(new(
+						OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
+						OpenApiDiagnosticSeverity.Warning,
+						location,
+						$"Composite schema (oneOf/anyOf without discriminator) could not be mapped to a C# 15 union ({fallbackReason}); falling back to JsonNode."));
+					return CreateJsonNodeRef(isNullable: isNullable);
+				}
+			}
+
 			_diagnostics.Add(new(
 				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
 				OpenApiDiagnosticSeverity.Warning,
@@ -463,8 +489,23 @@ internal sealed class SchemaResolver {
 
 		var coreType = GetCoreSchemaType(schema);
 
-		// OpenAPI 3.1 多类型联合 (如 type: ["string", "integer"]) -> 降级为 JsonNode + RFOPEN002
+		// OpenAPI 3.1 多类型联合 (如 type: ["string", "integer"]) -> 优先映射为 C# 15 union，冲突时降级 JsonNode + RFOPEN002
 		if (BitOperations.PopCount((uint)coreType) > 1) {
+			if (_options.UseCSharp15Unions) {
+				if (TryResolveMultiTypeUnion(schema, coreType, typeNameHint, location, isExplicitComponent, isNullable, out var multiUnionRef, out var multiFallbackReason)) {
+					return multiUnionRef!;
+				}
+
+				if (!string.IsNullOrEmpty(multiFallbackReason)) {
+					_diagnostics.Add(new(
+						OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
+						OpenApiDiagnosticSeverity.Warning,
+						location,
+						$"Multi-type schema '{coreType}' could not be mapped to a C# 15 union ({multiFallbackReason}); falling back to JsonNode."));
+					return CreateJsonNodeRef(isNullable: isNullable);
+				}
+			}
+
 			_diagnostics.Add(new(
 				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
 				OpenApiDiagnosticSeverity.Warning,
@@ -1009,6 +1050,370 @@ internal sealed class SchemaResolver {
 	public ImmutableArray<EnumModel> BuildEnums()
 		=> _enums.Values.OrderBy(static e => e.Name, StringComparer.Ordinal).ToImmutableArray();
 
+	public ImmutableArray<UnionModel> BuildUnions()
+		=> _unions.Values.OrderBy(static u => u.Name, StringComparer.Ordinal).ToImmutableArray();
+
 	public ImmutableArray<string> BuildJsonSerializableTypes()
 		=> _jsonSerializableTypes.ToImmutableArray();
+
+	private enum UnionJsonTokenKind: byte {
+		Unsupported,
+		String,
+		Number,
+		Boolean,
+		Array,
+		ConcreteObject,
+		Dictionary
+	}
+
+	private bool IsPotentialUnionSchema(IOpenApiSchema schema, string componentKey) {
+		if (!_options.UseCSharp15Unions || _polymorphicBases.ContainsKey(componentKey)) {
+			return false;
+		}
+
+		if ((schema.OneOf is { Count: > 1 } || schema.AnyOf is { Count: > 1 })
+			&& !TryUnwrapNullableUnion(schema, out _, out _)) {
+			return true;
+		}
+
+		return BitOperations.PopCount((uint)GetCoreSchemaType(schema)) > 1;
+	}
+
+	private bool TryResolveCompositeUnion(
+		IOpenApiSchema schema,
+		string typeNameHint,
+		string location,
+		bool isExplicitComponent,
+		bool outerNullable,
+		out TypeRef? unionRef,
+		out string? failureReason) {
+		unionRef = null;
+		failureReason = null;
+
+		var branches = schema.OneOf is { Count: > 0 } ? schema.OneOf : schema.AnyOf!;
+		var hasNullBranch = outerNullable;
+		var nonNullBranches = new List<IOpenApiSchema>(branches.Count);
+		foreach (var branch in branches) {
+			if (branch.Type == JsonSchemaType.Null) {
+				hasNullBranch = true;
+			} else {
+				nonNullBranches.Add(branch);
+			}
+		}
+
+		if (nonNullBranches.Count < 2) {
+			failureReason = "fewer than two non-null branches";
+			return false;
+		}
+
+		var caseTypes = ImmutableArray.CreateBuilder<TypeRef>(nonNullBranches.Count);
+		for (var i = 0; i < nonNullBranches.Count; ++i) {
+			var resolved = ResolveSchema(
+				nonNullBranches[i],
+				$"{typeNameHint}Option{i + 1}",
+				$"{location}[{i}]");
+			if (resolved.IsNullable) {
+				hasNullBranch = true;
+			}
+
+			caseTypes.Add(resolved.WithNullable(false));
+		}
+
+		return TryCreateUnionFromCases(
+			caseTypes.ToImmutable(),
+			schema.Description,
+			typeNameHint,
+			isExplicitComponent,
+			hasNullBranch,
+			out unionRef,
+			out failureReason);
+	}
+
+	private bool TryResolveMultiTypeUnion(
+		IOpenApiSchema schema,
+		JsonSchemaType coreType,
+		string typeNameHint,
+		string location,
+		bool isExplicitComponent,
+		bool outerNullable,
+		out TypeRef? unionRef,
+		out string? failureReason) {
+		unionRef = null;
+		failureReason = null;
+
+		if ((coreType & JsonSchemaType.Integer) != 0 && (coreType & JsonSchemaType.Number) != 0) {
+			failureReason = "integer and number both map to JSON Number token";
+			return false;
+		}
+
+		var caseTypes = ImmutableArray.CreateBuilder<TypeRef>();
+		if ((coreType & JsonSchemaType.String) != 0) {
+			caseTypes.Add(ResolvePrimitive(JsonSchemaType.String, schema.Format, isNullable: false, allowStreamBinary: false));
+		}
+
+		if ((coreType & JsonSchemaType.Integer) != 0) {
+			caseTypes.Add(ResolvePrimitive(JsonSchemaType.Integer, schema.Format, isNullable: false, allowStreamBinary: false));
+		}
+
+		if ((coreType & JsonSchemaType.Number) != 0) {
+			caseTypes.Add(ResolvePrimitive(JsonSchemaType.Number, schema.Format, isNullable: false, allowStreamBinary: false));
+		}
+
+		if ((coreType & JsonSchemaType.Boolean) != 0) {
+			caseTypes.Add(ResolvePrimitive(JsonSchemaType.Boolean, format: null, isNullable: false, allowStreamBinary: false));
+		}
+
+		if ((coreType & JsonSchemaType.Array) != 0) {
+			var elemRef = ResolveSchema(schema.Items, typeNameHint + "Item", location + ".items");
+			var elemTypeStr = elemRef.RenderType();
+			var elemTypeofStr = elemRef.RenderTypeForTypeof();
+			var colType = _options.UseImmutableCollections
+				? $"global::System.Collections.Generic.IReadOnlyList<{elemTypeStr}>"
+				: $"global::System.Collections.Generic.List<{elemTypeStr}>";
+			var typeofColType = _options.UseImmutableCollections
+				? $"global::System.Collections.Generic.IReadOnlyList<{elemTypeofStr}>"
+				: $"global::System.Collections.Generic.List<{elemTypeofStr}>";
+			caseTypes.Add(new TypeRef(TypeRefKind.Array, colType, IsValueType: false, IsNullable: false, ElementType: elemRef, TypeofTypeName: typeofColType));
+		}
+
+		if ((coreType & JsonSchemaType.Object) != 0) {
+			if (schema.Properties is { Count: > 0 }) {
+				var objName = _typeNames.Allocate(IdentifierHelper.MakeSafeTypeName(typeNameHint + "Object", "Model"));
+				BuildObjectCore(
+					objName: objName,
+					description: null,
+					properties: schema.Properties,
+					requiredSet: schema.Required,
+					location: location,
+					hasExtensionData: schema.AdditionalProperties is not null,
+					isAbstract: false,
+					baseTypeFqn: null,
+					discriminatorPropertyName: null,
+					derivedTypes: default,
+					reservedBaseMemberNames: null);
+				caseTypes.Add(new TypeRef(TypeRefKind.NamedObject, FormatTypeFqn(objName), IsValueType: false, IsNullable: false));
+			} else if (schema.AdditionalProperties is not null) {
+				var valRef = ResolveSchema(schema.AdditionalProperties, typeNameHint + "Value", location + ".additionalProperties");
+				var dictType = $"global::System.Collections.Generic.Dictionary<string, {valRef.RenderType()}>";
+				var typeofDictType = $"global::System.Collections.Generic.Dictionary<string, {valRef.RenderTypeForTypeof()}>";
+				caseTypes.Add(new TypeRef(TypeRefKind.Dictionary, dictType, IsValueType: false, IsNullable: false, ElementType: valRef, TypeofTypeName: typeofDictType));
+			} else {
+				caseTypes.Add(new TypeRef(
+					TypeRefKind.Dictionary,
+					"global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.Nodes.JsonNode?>",
+					IsValueType: false,
+					IsNullable: false,
+					TypeofTypeName: "global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.Nodes.JsonNode>"));
+			}
+		}
+
+		return TryCreateUnionFromCases(
+			caseTypes.ToImmutable(),
+			schema.Description,
+			typeNameHint,
+			isExplicitComponent,
+			outerNullable,
+			out unionRef,
+			out failureReason);
+	}
+
+	private bool TryCreateUnionFromCases(
+		ImmutableArray<TypeRef> caseTypes,
+		string? description,
+		string typeNameHint,
+		bool isExplicitComponent,
+		bool isNullable,
+		out TypeRef? unionRef,
+		out string? failureReason) {
+		unionRef = null;
+		if (!TryValidateUnionCases(caseTypes, out var needsStructuralClassifier, out failureReason)) {
+			return false;
+		}
+
+		var unionName = isExplicitComponent
+			? typeNameHint
+			: _typeNames.Allocate(IdentifierHelper.MakeSafeTypeName(typeNameHint, "Union"));
+
+		if (!_unions.ContainsKey(unionName)) {
+			_unions[unionName] = new UnionModel(
+				Name: unionName,
+				Description: description,
+				CaseTypes: caseTypes,
+				NeedsStructuralClassifier: needsStructuralClassifier);
+		}
+
+		var resolvedRef = new TypeRef(
+			TypeRefKind.NamedUnion,
+			FormatTypeFqn(unionName),
+			IsValueType: true,
+			IsNullable: isNullable);
+		RegisterJsonType(resolvedRef);
+		unionRef = resolvedRef;
+		return true;
+	}
+
+	private bool TryValidateUnionCases(
+		ImmutableArray<TypeRef> caseTypes,
+		out bool needsStructuralClassifier,
+		out string? failureReason) {
+		needsStructuralClassifier = false;
+		failureReason = null;
+
+		if (caseTypes.Length < 2) {
+			failureReason = "fewer than two union cases";
+			return false;
+		}
+
+		var seenTypes = new HashSet<string>(StringComparer.Ordinal);
+		var seenNonObjectTokens = new HashSet<UnionJsonTokenKind>();
+		var objectModels = new List<ObjectModel>();
+		var dictionaryCount = 0;
+
+		foreach (var caseType in caseTypes) {
+			var rendered = caseType.RenderType(overrideNullable: false);
+			if (!seenTypes.Add(rendered)) {
+				failureReason = $"duplicate C# case type '{rendered}'";
+				return false;
+			}
+
+			var tokenKind = ClassifyUnionCaseToken(caseType, out var objectModel);
+			switch (tokenKind) {
+				case UnionJsonTokenKind.Unsupported:
+					failureReason = $"case type '{rendered}' cannot be unambiguously classified in a C# 15 union";
+					return false;
+
+				case UnionJsonTokenKind.ConcreteObject:
+					objectModels.Add(objectModel!);
+					break;
+
+				case UnionJsonTokenKind.Dictionary:
+					++dictionaryCount;
+					break;
+
+				default:
+					if (!seenNonObjectTokens.Add(tokenKind)) {
+						failureReason = $"multiple cases serialize as JSON {tokenKind} token";
+						return false;
+					}
+					break;
+			}
+		}
+
+		var totalObjectCases = objectModels.Count + dictionaryCount;
+		if (totalObjectCases <= 1) {
+			return true;
+		}
+
+		if (dictionaryCount > 0) {
+			failureReason = "multiple JSON Object cases include an open dictionary type";
+			return false;
+		}
+
+		if (HasStructuralShadowing(objectModels, out var shadowed, out var shadower)) {
+			failureReason = $"object case '{shadowed}' is structurally shadowed by '{shadower}'";
+			return false;
+		}
+
+		needsStructuralClassifier = true;
+		return true;
+	}
+
+	private UnionJsonTokenKind ClassifyUnionCaseToken(TypeRef caseType, out ObjectModel? objectModel) {
+		objectModel = null;
+
+		switch (caseType.Kind) {
+			case TypeRefKind.Primitive:
+				return caseType.CSharpTypeName switch {
+					"string" or "global::System.Guid" or "global::System.DateTimeOffset"
+						or "global::System.DateOnly" or "global::System.TimeOnly" or "global::System.Uri" => UnionJsonTokenKind.String,
+					"int" or "long" or "float" or "double" or "decimal" => UnionJsonTokenKind.Number,
+					"bool" => UnionJsonTokenKind.Boolean,
+					_ => UnionJsonTokenKind.Unsupported
+				};
+
+			case TypeRefKind.ByteArray:
+				return UnionJsonTokenKind.String;
+
+			case TypeRefKind.Array:
+				return UnionJsonTokenKind.Array;
+
+			case TypeRefKind.Dictionary:
+				return UnionJsonTokenKind.Dictionary;
+
+			case TypeRefKind.NamedEnum: {
+				var shortName = ExtractShortName(caseType.CSharpTypeName);
+				if (_enums.TryGetValue(shortName, out var enumModel)) {
+					return enumModel.IsStringEnum ? UnionJsonTokenKind.String : UnionJsonTokenKind.Number;
+				}
+
+				return UnionJsonTokenKind.Unsupported;
+			}
+
+			case TypeRefKind.NamedObject: {
+				var shortName = ExtractShortName(caseType.CSharpTypeName);
+				if (_objects.TryGetValue(shortName, out var model) && !model.IsAbstract && !model.HasExtensionData) {
+					objectModel = model;
+					return UnionJsonTokenKind.ConcreteObject;
+				}
+
+				// Single polymorphic/extension-data object case is safe only if it's the sole Object token;
+				// modeling it as Dictionary enforces totalObjectCases <= 1.
+				if (_objects.TryGetValue(shortName, out _)) {
+					return UnionJsonTokenKind.Dictionary;
+				}
+
+				return UnionJsonTokenKind.Unsupported;
+			}
+
+			default:
+				return UnionJsonTokenKind.Unsupported;
+		}
+	}
+
+	private static bool HasStructuralShadowing(
+		List<ObjectModel> models,
+		out string shadowedName,
+		out string shadowerName) {
+		shadowedName = string.Empty;
+		shadowerName = string.Empty;
+
+		var propSets = new HashSet<string>[models.Count];
+		var requiredSets = new HashSet<string>[models.Count];
+		for (var i = 0; i < models.Count; ++i) {
+			var props = new HashSet<string>(StringComparer.Ordinal);
+			var reqs = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var p in models[i].Properties) {
+				props.Add(p.JsonName);
+				if (p.IsRequired) {
+					reqs.Add(p.JsonName);
+				}
+			}
+
+			propSets[i] = props;
+			requiredSets[i] = reqs;
+		}
+
+		// Mirrors System.Text.Json JsonUnionTypeStructuralClassifier.ValidatePocoObjectCases:
+		// case B shadows case A if Props(A) ⊆ Props(B) and Required(B) ⊆ Props(A).
+		for (var i = 0; i < models.Count; ++i) {
+			for (var j = 0; j < models.Count; ++j) {
+				if (i == j) {
+					continue;
+				}
+
+				if (propSets[i].IsSubsetOf(propSets[j]) && requiredSets[j].IsSubsetOf(propSets[i])) {
+					shadowedName = models[i].Name;
+					shadowerName = models[j].Name;
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static string ExtractShortName(string fqn) {
+		var dot = fqn.LastIndexOf('.');
+		return dot >= 0 ? fqn[(dot + 1)..] : fqn;
+	}
 }

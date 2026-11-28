@@ -14,7 +14,7 @@ internal static class OpenApiCodeEmitter {
 		}
 
 		var files = ImmutableArray.CreateBuilder<GeneratedSourceFile>(
-			spec.Enums.Length + spec.Objects.Length + spec.ApiGroups.Length + (spec.JsonSerializableTypes.Length > 0 ? 1 : 0));
+			spec.Enums.Length + spec.Objects.Length + spec.Unions.Length + spec.ApiGroups.Length + (spec.JsonSerializableTypes.Length > 0 ? 1 : 0));
 
 		foreach (var enumModel in spec.Enums) {
 			files.Add(new GeneratedSourceFile(
@@ -26,6 +26,12 @@ internal static class OpenApiCodeEmitter {
 			files.Add(new GeneratedSourceFile(
 				$"Models/{objModel.Name}.RestFetch.g.cs",
 				EmitObjectFile(spec, objModel)));
+		}
+
+		foreach (var unionModel in spec.Unions) {
+			files.Add(new GeneratedSourceFile(
+				$"Models/{unionModel.Name}.RestFetch.g.cs",
+				EmitUnionFile(spec, unionModel)));
 		}
 
 		if (spec.JsonSerializableTypes.Length > 0) {
@@ -59,6 +65,11 @@ internal static class OpenApiCodeEmitter {
 			foreach (var objModel in spec.Objects) {
 				sb.Append('\n');
 				AppendObject(ref sb, spec, objModel);
+			}
+
+			foreach (var unionModel in spec.Unions) {
+				sb.Append('\n');
+				AppendUnion(ref sb, spec, unionModel);
 			}
 
 			if (spec.JsonSerializableTypes.Length > 0) {
@@ -99,6 +110,20 @@ internal static class OpenApiCodeEmitter {
 			sb.Append(spec.Namespace);
 			sb.Append(";\n\n");
 			AppendObject(ref sb, spec, objModel);
+			return sb.ToString();
+		} finally {
+			sb.Dispose();
+		}
+	}
+
+	private static string EmitUnionFile(OpenApiSpecModel spec, UnionModel unionModel) {
+		var sb = ZString.CreateStringBuilder();
+		try {
+			sb.Append(FileHeader);
+			sb.Append("namespace ");
+			sb.Append(spec.Namespace);
+			sb.Append(";\n\n");
+			AppendUnion(ref sb, spec, unionModel);
 			return sb.ToString();
 		} finally {
 			sb.Dispose();
@@ -251,6 +276,30 @@ internal static class OpenApiCodeEmitter {
 		}
 
 		sb.Append("}\n");
+	}
+
+	private static void AppendUnion(ref Utf16ValueStringBuilder sb, OpenApiSpecModel spec, UnionModel unionModel) {
+		if (spec.EmitXmlDocs && !string.IsNullOrWhiteSpace(unionModel.Description)) {
+			AppendXmlSummary(ref sb, unionModel.Description, indent: "");
+		}
+
+		if (unionModel.NeedsStructuralClassifier) {
+			sb.Append("[global::System.Text.Json.Serialization.JsonUnion(TypeClassifier = typeof(global::System.Text.Json.Serialization.JsonUnionTypeStructuralClassifier))]\n");
+		}
+
+		sb.Append(spec.Accessibility);
+		sb.Append(" union ");
+		sb.Append(unionModel.Name);
+		sb.Append('(');
+		for (var i = 0; i < unionModel.CaseTypes.Length; ++i) {
+			if (i > 0) {
+				sb.Append(", ");
+			}
+
+			sb.Append(unionModel.CaseTypes[i].RenderType(overrideNullable: false));
+		}
+
+		sb.Append(");\n");
 	}
 
 	private static void AppendJsonContext(ref Utf16ValueStringBuilder sb, OpenApiSpecModel spec) {

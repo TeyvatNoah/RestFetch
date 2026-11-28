@@ -39,6 +39,9 @@ internal sealed record RfapiClientEntry {
 	[JsonPropertyName("immutableCollections")]
 	public bool? ImmutableCollections { get; init; }
 
+	[JsonPropertyName("useCSharp15Unions")]
+	public bool? UseCSharp15Unions { get; init; }
+
 	[JsonPropertyName("returnApiResponse")]
 	public bool? ReturnApiResponse { get; init; }
 

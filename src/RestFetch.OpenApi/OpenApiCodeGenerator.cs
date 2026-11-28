@@ -98,6 +98,7 @@ public static class OpenApiCodeGenerator {
 
 		var enums = schemaResolver.BuildEnums();
 		var objects = schemaResolver.BuildObjects();
+		var unions = schemaResolver.BuildUnions();
 		var jsonTypes = schemaResolver.BuildJsonSerializableTypes();
 
 		var specModel = new OpenApiSpecModel(
@@ -109,6 +110,7 @@ public static class OpenApiCodeGenerator {
 			ReturnApiResponse: options.ReturnApiResponse,
 			Enums: enums,
 			Objects: objects,
+			Unions: unions,
 			JsonSerializableTypes: jsonTypes,
 			ApiGroups: apiGroups);
 
@@ -124,7 +126,8 @@ public static class OpenApiCodeGenerator {
 			EnumCount: enums.Length,
 			ApiGroupCount: apiGroups.Length,
 			EndpointCount: endpointCount,
-			JsonSerializableTypeCount: jsonTypes.Length);
+			JsonSerializableTypeCount: jsonTypes.Length,
+			UnionCount: unions.Length);
 
 		return new OpenApiGenerationResult(
 			Files: files,

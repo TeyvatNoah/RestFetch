@@ -23,6 +23,8 @@ public sealed record OpenApiGeneratorOptions {
 
 	public bool UseImmutableCollections { get; init; }
 
+	public bool UseCSharp15Unions { get; init; } = true;
+
 	public bool ReturnApiResponse { get; init; }
 
 	public string ClassAccessibility { get; init; } = "public";

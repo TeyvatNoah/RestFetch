@@ -8,7 +8,7 @@
 
 - **零外部 SDK 泄漏**：基于 `Microsoft.OpenApi` + `Microsoft.OpenApi.YamlReader` 解析 JSON/YAML，纯内存输出 `ImmutableArray<GeneratedSourceFile>`，无磁盘 I/O 副作用。
 - **Native AOT 原生友好**：
-  - DTO 生成为属性式 `sealed record`（含 `[JsonPropertyName]`、`required` 与可空注解、`[JsonExtensionData]`），支持 `allOf` 组合展平、OpenAPI 3.1 `const` 与 `oneOf`/`anyOf`/`allOf` + `discriminator` 的 STJ AOT 多态（`[JsonPolymorphic]` / `[JsonDerivedType]`）。
+  - DTO 生成为属性式 `sealed record`（含 `[JsonPropertyName]`、`required` 与可空注解、`[JsonExtensionData]`），支持 `allOf` 组合展平、OpenAPI 3.1 `const`、`oneOf`/`anyOf`/`allOf` + `discriminator` 的 STJ AOT 多态（`[JsonPolymorphic]` / `[JsonDerivedType]`），以及无 `discriminator` 的 `oneOf`/`anyOf` 与 OpenAPI 3.1 多类型 Schema 自动映射为 **C# 15 `union`**（多对象分支自动附加 `JsonUnionTypeStructuralClassifier`）。
   - 字符串枚举生成泛型 `[JsonConverter(typeof(JsonStringEnumConverter<TEnum>))]` 与 `[JsonStringEnumMemberName]`；整数枚举支持 `x-enumNames` / `x-enum-varnames`。
   - 自动汇总全部模型及顶层集合类型，生成 `sealed partial class <Prefix>JsonContext : JsonSerializerContext`。
   - API 组生成为 `sealed partial class <Tag>Api : IRestFetchApi<TSelf>`，零同名重载、全限定类型名，原生支持 JSON、Form、`multipart/form-data`（`RestFetchFileInfo[]`）、二进制流、`text/event-stream` SSE 流（`IAsyncEnumerable<SseEvent<T?>>`）以及可选 `ApiResponse<T?>` 包装。
@@ -95,6 +95,7 @@ foreach (var file in result.Files) {
 | `IncludePaths` | `[]` | 仅保留命中 Glob 模式（支持 `*` 与 `?`，如 `/v1/pets*`）的路径；MSBuild 元数据支持 `;`/`,` 分隔 |
 | `ExcludePaths` | `[]` | 排除命中 Glob 模式的路径（优先级高于 `IncludePaths`）；MSBuild 元数据支持 `;`/`,` 分隔 |
 | `UseImmutableCollections` | `false` | 数组 Schema 映射为 `IReadOnlyList<T>`（默认 `List<T>`） |
+| `UseCSharp15Unions` | `true` | 将无 `discriminator` 的 `oneOf`/`anyOf` 与 OpenAPI 3.1 多类型联合映射为 C# 15 `union`（不可区分的分支自动回退 `JsonNode` + `RFOPEN002`） |
 | `ReturnApiResponse` | `false` | 将 JSON/文本响应包装为 `Task<ApiResponse<T?>>`（保留状态码与响应头；SSE 与 `Stream` 保持不变） |
 | `ClassAccessibility` | `"public"` | 生成类型可见性：`"public"` 或 `"internal"` |
 

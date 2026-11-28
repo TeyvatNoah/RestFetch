@@ -62,12 +62,14 @@ public sealed record OpenApiSpecSummary(
 	int EnumCount,
 	int ApiGroupCount,
 	int EndpointCount,
-	int JsonSerializableTypeCount);
+	int JsonSerializableTypeCount,
+	int UnionCount = 0);
 
 internal enum TypeRefKind: byte {
 	Primitive,
 	NamedObject,
 	NamedEnum,
+	NamedUnion,
 	Array,
 	Dictionary,
 	Stream,
@@ -138,6 +140,12 @@ internal sealed record ObjectModel(
 	string? DiscriminatorPropertyName = null,
 	ImmutableArray<PolymorphicSubtype> DerivedTypes = default);
 
+internal sealed record UnionModel(
+	string Name,
+	string? Description,
+	ImmutableArray<TypeRef> CaseTypes,
+	bool NeedsStructuralClassifier);
+
 internal enum ApiParamRole: byte {
 	Path,
 	Query,
@@ -201,5 +209,6 @@ internal sealed record OpenApiSpecModel(
 	bool ReturnApiResponse,
 	ImmutableArray<EnumModel> Enums,
 	ImmutableArray<ObjectModel> Objects,
+	ImmutableArray<UnionModel> Unions,
 	ImmutableArray<string> JsonSerializableTypes,
 	ImmutableArray<ApiGroupModel> ApiGroups);

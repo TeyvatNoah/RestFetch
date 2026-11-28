@@ -159,6 +159,7 @@ public sealed class RestFetchOpenApiGenerateTask: Microsoft.Build.Utilities.Task
 			IgnoreNullValuesWhenWriting = ParseBool(item.GetMetadata("IgnoreNullValuesWhenWriting"), defaultValue: true),
 			IncludeUnusedSchemas = ParseBool(item.GetMetadata("IncludeUnusedSchemas"), defaultValue: true),
 			UseImmutableCollections = ParseBool(item.GetMetadata("UseImmutableCollections"), defaultValue: false),
+			UseCSharp15Unions = ParseBool(item.GetMetadata("UseCSharp15Unions"), defaultValue: true),
 			ReturnApiResponse = ParseBool(item.GetMetadata("ReturnApiResponse"), defaultValue: false),
 			ClassAccessibility = string.IsNullOrWhiteSpace(accessibility) ? "public" : accessibility,
 			IncludeTags = ParseList(item.GetMetadata("IncludeTags")),

@@ -109,6 +109,7 @@ internal static class Program {
 		var groupByTag = true;
 		var singleFile = false;
 		var useImmutableCollections = false;
+		var useCSharp15Unions = true;
 		var returnApiResponse = false;
 		var emitBaseAddress = true;
 		var emitXmlDocs = true;
@@ -143,6 +144,7 @@ internal static class Program {
 			{ "no-tag-grouping", "Group all operations into a single default API class", v => groupByTag = v is null },
 			{ "single-file", "Emit all generated types into a single .RestFetch.g.cs file", v => singleFile = v is not null },
 			{ "immutable-collections", "Emit IReadOnlyList<T> instead of List<T> for array schemas", v => useImmutableCollections = v is not null },
+			{ "no-csharp15-unions", "Disable C# 15 union generation for untagged oneOf/anyOf and multi-type schemas (fall back to JsonNode)", v => useCSharp15Unions = v is null },
 			{ "return-api-response", "Wrap JSON/text responses in Task<ApiResponse<T?>> to expose status code and headers", v => returnApiResponse = v is not null },
 			{ "no-base-address", "Do not emit [BaseAddress] from servers[0].url", v => emitBaseAddress = v is null },
 			{ "no-xml-docs", "Do not emit XML documentation comments", v => emitXmlDocs = v is null },
@@ -190,6 +192,7 @@ internal static class Program {
 					GroupByTag = groupByTag,
 					SingleFile = singleFile,
 					UseImmutableCollections = useImmutableCollections,
+					UseCSharp15Unions = useCSharp15Unions,
 					ReturnApiResponse = returnApiResponse,
 					EmitBaseAddress = emitBaseAddress,
 					EmitXmlDocs = emitXmlDocs,
@@ -291,6 +294,7 @@ internal static class Program {
 				GroupByTag = entry.GroupByTag ?? true,
 				SingleFile = entry.SingleFile ?? false,
 				UseImmutableCollections = entry.ImmutableCollections ?? false,
+				UseCSharp15Unions = entry.UseCSharp15Unions ?? true,
 				ReturnApiResponse = entry.ReturnApiResponse ?? false,
 				EmitBaseAddress = entry.EmitBaseAddress ?? true,
 				EmitXmlDocs = entry.EmitXmlDocs ?? true,
@@ -532,7 +536,9 @@ internal static class Program {
 		Terminal.WriteMarkup("[bold green]Done[/] ");
 		Terminal.WriteLine(
 			$"{result.Files.Length} file(s) -> {outputDir} ({elapsedMs} ms) | "
-			+ $"Models: {s.ObjectCount}, Enums: {s.EnumCount}, APIs: {s.ApiGroupCount}, Endpoints: {s.EndpointCount}, JsonContextTypes: {s.JsonSerializableTypeCount}"
+			+ $"Models: {s.ObjectCount}, Enums: {s.EnumCount}"
+			+ (s.UnionCount > 0 ? $", Unions: {s.UnionCount}" : string.Empty)
+			+ $", APIs: {s.ApiGroupCount}, Endpoints: {s.EndpointCount}, JsonContextTypes: {s.JsonSerializableTypeCount}"
 			+ (cleanedCount > 0 ? $", Cleaned: {cleanedCount}" : string.Empty));
 	}
 

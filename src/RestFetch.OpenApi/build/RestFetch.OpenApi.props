@@ -15,6 +15,7 @@
       <IgnoreNullValuesWhenWriting>true</IgnoreNullValuesWhenWriting>
       <IncludeUnusedSchemas>true</IncludeUnusedSchemas>
       <UseImmutableCollections>false</UseImmutableCollections>
+      <UseCSharp15Unions>true</UseCSharp15Unions>
       <ReturnApiResponse>false</ReturnApiResponse>
       <ClassAccessibility>public</ClassAccessibility>
       <Strict>false</Strict>
