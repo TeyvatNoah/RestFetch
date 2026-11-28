@@ -1,0 +1,246 @@
+name: OpenAPI CLI Build & Pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_suffix:
+        description: 'Optional SemVer prerelease suffix (e.g. preview.1) for test packaging'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [next, main]
+    paths:
+      - 'src/RestFetch.OpenApi/**'
+      - 'src/RestFetch.OpenApi.Cli/**'
+      - 'src/RestFetch.Tests/OpenApi*.cs'
+      - 'Directory.Build.props'
+      - 'Directory.Build.targets'
+      - 'Directory.Packages.props'
+      - '.github/workflows/openapi-cli.yml'
+  pull_request:
+    branches: [next, main]
+    paths:
+      - 'src/RestFetch.OpenApi/**'
+      - 'src/RestFetch.OpenApi.Cli/**'
+      - 'src/RestFetch.Tests/OpenApi*.cs'
+      - 'Directory.Build.props'
+      - 'Directory.Build.targets'
+      - 'Directory.Packages.props'
+      - '.github/workflows/openapi-cli.yml'
+
+env:
+  CI: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (net11.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run Unit & E2E Tests
+        run: dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj
+
+  pack-cli:
+    name: Pack rfapi (${{ matrix.rid }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: macos-15
+            rid: osx-arm64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: ubuntu-latest
+            rid: linux-x64
+            pack_pointer: true
+            linux_aot_deps: true
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            pack_pointer: false
+            linux_aot_deps: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install Linux Native AOT Prerequisites
+        if: matrix.linux_aot_deps
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
+      - name: Pack Native AOT Tool Package
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ -n "$VERSION_SUFFIX" ]; then
+            EXTRA_ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
+
+          if [ "${{ matrix.pack_pointer }}" = "true" ]; then
+            # On linux-x64: outer pack produces both the RID-agnostic pointer package
+            # and the host-native linux-x64 AOT package; then pack the portable 'any' fallback.
+            dotnet pack -c Release -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet pack -c Release -r any -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          else
+            dotnet pack -c Release -r "${{ matrix.rid }}" -p:RestoreLockedMode=false "${EXTRA_ARGS[@]}" -o ./artifacts/nupkgs src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          fi
+
+          ls -lh ./artifacts/nupkgs
+
+      - name: Upload Tool Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: rfapi-nupkg-${{ matrix.rid }}
+          path: ./artifacts/nupkgs/*.nupkg
+          if-no-files-found: error
+
+  verify-tool-install:
+    name: Verify dotnet tool install (${{ matrix.rid }})
+    needs: pack-cli
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+    steps:
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All Tool Packages into Combined Local Feed
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-nupkg-*
+          merge-multiple: true
+          path: ./feed
+
+      - name: Verify Feed Completeness, Install & Run Native rfapi
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          echo "=== Combined local NuGet feed ==="
+          ls -lh ./feed
+
+          # Ensure pointer + any + all 4 native RID packages are present
+          for expected in \
+            "RestFetch.OpenApi.Cli.[0-9]*.nupkg" \
+            "RestFetch.OpenApi.Cli.any.*.nupkg" \
+            "RestFetch.OpenApi.Cli.win-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.osx-arm64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-arm64.*.nupkg"; do
+            if ! compgen -G "./feed/$expected" > /dev/null; then
+              echo "ERROR: Missing expected package matching $expected"
+              exit 1
+            fi
+          done
+
+          INSTALL_ARGS=(tool install RestFetch.OpenApi.Cli --add-source ./feed --tool-path ./tool)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            INSTALL_ARGS+=(--prerelease)
+          fi
+          dotnet "${INSTALL_ARGS[@]}"
+
+          # Verify dotnet resolved the native RID package (not 'any')
+          if ! compgen -G "./tool/.store/restfetch.openapi.cli/*/restfetch.openapi.cli.$TARGET_RID" > /dev/null; then
+            echo "ERROR: Expected native RID package restfetch.openapi.cli.$TARGET_RID in tool store"
+            find ./tool/.store -maxdepth 4
+            exit 1
+          fi
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            RFAPI="./tool/rfapi.cmd"
+          else
+            RFAPI="./tool/rfapi"
+          fi
+
+          echo "=== rfapi --version ==="
+          "$RFAPI" --version
+
+          echo "=== rfapi completion bash ==="
+          "$RFAPI" completion bash | head -n 5
+
+          echo "=== rfapi generate smoke test (OpenAPI 3.1 YAML) ==="
+          cat <<'EOF' > ./smoke.yaml
+          openapi: 3.1.0
+          info:
+            title: Smoke Store
+            version: 1.0.0
+          servers:
+            - url: https://api.smoke.example.com
+          paths:
+            /pets/{id}:
+              get:
+                operationId: getPet
+                parameters:
+                  - name: id
+                    in: path
+                    required: true
+                    schema:
+                      type: integer
+                      format: int64
+                responses:
+                  "200":
+                    description: OK
+                    content:
+                      application/json:
+                        schema:
+                          $ref: "#/components/schemas/Pet"
+          components:
+            schemas:
+              Pet:
+                type: object
+                required:
+                  - name
+                properties:
+                  name:
+                    type: string
+                  note:
+                    type:
+                      - string
+                      - "null"
+          EOF
+
+          "$RFAPI" generate -i ./smoke.yaml -o ./gen -n Smoke.Client --no-spinner
+          test -f ./gen/Models/Pet.RestFetch.g.cs
+          test -f ./gen/Apis/DefaultApi.RestFetch.g.cs
+          test -f ./gen/SmokeStoreJsonContext.RestFetch.g.cs
+          echo "Verified native rfapi ($TARGET_RID) successfully!"
