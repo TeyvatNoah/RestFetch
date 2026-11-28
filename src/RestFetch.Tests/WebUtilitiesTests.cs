@@ -56,6 +56,22 @@ public sealed class WebUtilitiesTests {
 		} finally {
 			writer2.Dispose();
 		}
+
+		// 验证 CJK 多字节字符(每 UTF-16 字符最多展开 9 字符)以及代理对 Emoji 的 Span 编码与解码闭环
+		var cjk = "中文测试🎉a&b=1";
+		var spanEncoded = UrlHelper.EncodeURIComponent(cjk.AsSpan());
+		Assert.Equal(UrlHelper.EncodeURIComponent(cjk), spanEncoded);
+		Assert.Equal(cjk, UrlHelper.DecodeURIComponent(spanEncoded));
+		Assert.Equal(cjk, UrlHelper.DecodeURIComponent(spanEncoded.AsSpan()));
+		Assert.Equal("100%ZZ%2", UrlHelper.DecodeURIComponent("100%ZZ%2"));
+
+		var writer3 = new QueryStringBuilderWriter();
+		try {
+			QueryStringSerializerHelper.Append<QueryString, string, QueryStringBuilderWriter>(ref writer3, "kw".AsSpan(), cjk);
+			Assert.Equal("kw=" + spanEncoded, writer3.ToString());
+		} finally {
+			writer3.Dispose();
+		}
 	}
 
 	[Fact]

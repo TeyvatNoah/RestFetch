@@ -65,7 +65,14 @@ public ref struct QueryStringBuilderWriter: IQueryStringWriter {
 			return;
 		}
 
-		var maxLen = text.Length * 3;
+		// SIMD 快速路径: 纯安全字符直接写入, 零编码开销
+		if (!text.ContainsAnyExcept(UrlHelper.UnreservedChars)) {
+			_builder.Append(text);
+			return;
+		}
+
+		// UTF-16 单码元 UTF-8 百分号编码最多展开为 9 字符(CJK 3 字节 -> %XX%YY%ZZ)
+		var maxLen = text.Length * 9;
 		if (maxLen <= 256) {
 			Span<char> stackBuf = stackalloc char[256];
 			var status = UrlEncoder.Default.Encode(text, stackBuf, out _, out var written);
