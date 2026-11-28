@@ -30,13 +30,9 @@
     <TransformOutOfDateOnly>True</TransformOutOfDateOnly> -->
 	</PropertyGroup>
 
-	<!-- Debug配置 -->
-	<PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
-		<!-- pdb文件位置和名称
-		<PdbFile>$(Exefile)</PdbFile> -->
-		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-		<CompilerGeneratedFilesOutputPath>GeneratedFiles</CompilerGeneratedFilesOutputPath>
-	</PropertyGroup>
+	<ItemGroup>
+		<Compile Remove="GeneratedFiles/**" />
+	</ItemGroup>
 
 	<!-- Release配置 -->
 	<PropertyGroup Condition="'$(Configuration)'=='RELEASE' Or '$(Configuration)'=='Release'">

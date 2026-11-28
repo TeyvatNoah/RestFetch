@@ -25,9 +25,42 @@ dotnet tool install -g RestFetch.OpenApi.Cli --prerelease
 # 从本地 YAML/JSON 生成多文件客户端（默认分 Models/、Apis/ 与 *JsonContext.RestFetch.g.cs）
 rfapi generate -i ./petstore.yaml -o ./Generated -n MyApp.Clients.Petstore --clean
 
-# 直接从远程 URL 生成单文件 internal 客户端
-rfapi generate -i https://petstore3.swagger.io/api/v3/openapi.json -o ./Generated -n MyApp.Petstore --single-file --accessibility internal
+# 直接从远程 URL 生成单文件 internal 客户端（支持自定义鉴权头与 ${ENV_VAR} 展开）
+rfapi generate -i https://api.example.com/openapi.json -H "Authorization: Bearer ${API_TOKEN}" -o ./Generated -n MyApp.Petstore --include-tag Pets --no-unused-schemas --single-file --accessibility internal
+
+# 初始化多客户端项目配置文件 rfapi.json，并一键按配置批量生成
+rfapi init
+rfapi generate
+# 或仅生成指定客户端
+rfapi generate --client petstore
 ```
+
+### `rfapi.json` 项目配置文件
+
+`rfapi init` 会在当前目录创建一份示例 `rfapi.json`（支持 JSONC 注释与尾逗号，相对 `input`/`output` 路径按配置文件所在目录解析，`headers` 支持 `${ENV_VAR}` 环境变量展开）：
+
+```jsonc
+{
+  "clients": [
+    {
+      "name": "petstore",
+      "input": "./openapi.yaml",
+      "output": "./Generated/Petstore",
+      "namespace": "MyApp.Clients.Petstore",
+      "includeTags": ["Pets"],
+      "excludePaths": ["/internal/*"],
+      "includeUnusedSchemas": false,
+      "clean": true,
+      "strict": false,
+      "headers": {
+        "Authorization": "Bearer ${API_TOKEN}"
+      }
+    }
+  ]
+}
+```
+
+当未传入 `-i|--input` 时，`rfapi generate` 会自动查找当前目录下的 `./rfapi.json`（也可通过 `-c|--config <path>` 指定路径），并支持通过 `--client <name>` 仅生成指定条目，以及用命令行 `-H|--header`、`--clean`、`--strict` 覆盖或追加。
 
 生成的 API 组均为 `sealed partial class`，你可以在同目录下编写手写扩展文件（如 `PetsApi.Custom.cs`），搭配 `--clean` 每次重新生成时**仅清理 `*.RestFetch.g.cs`**，不会误删任何手写代码。
 
@@ -41,16 +74,30 @@ using var client = RestFetchService.For<PetsApi>().Build();
 var pets = await client.ListPetsAsync(limit: 20);
 ```
 
+## `rfapi init` 参数说明
+
+| 参数 | 说明 | 默认值 |
+| --- | --- | --- |
+| `-o, --output <path>` | 生成配置文件的目标路径 | `./rfapi.json` |
+| `-f, --force` | 若目标文件已存在，强制覆盖 | 关闭 |
+
 ## `rfapi generate` 参数说明
 
 | 参数 | 说明 | 默认值 |
 | --- | --- | --- |
-| `-i, --input <path-or-url>` | **必填**，本地 `.json`/`.yaml`/`.yml` 路径或 `http(s)://` URL | — |
+| `-i, --input <path-or-url>` | 本地 `.json`/`.yaml`/`.yml` 路径或 `http(s)://` URL（省略时回退至 `-c` 或 `./rfapi.json`） | — |
+| `-c, --config <path>` | 指定 `rfapi.json` 配置文件路径 | `./rfapi.json`（自动探测） |
+| `--client <name>` | 使用配置文件时仅生成指定名称的客户端（可重复或逗号分隔） | 全部客户端 |
 | `-o, --output <dir>` | 生成文件输出目录 | `./Generated` |
 | `-n, --namespace <ns>` | 生成代码的 C# 命名空间 | `RestFetch.Generated` |
 | `--context-name <name>` | 自定义 `JsonSerializerContext` 类名 | 由 `info.title` 派生 |
 | `--default-group <name>` | 无 Tag 端点的默认分组名 | `Default` |
 | `--accessibility <mod>` | 生成类型可见性：`public` 或 `internal` | `public` |
+| `-H, --header <k:v>` | 拉取远程 URL 规范时附加的 HTTP 请求头（`Key: Value` 或 `Key=Value`，支持 `${ENV_VAR}`，可重复） | — |
+| `--include-tag <tag>` | 仅生成命中指定 Tag 的端点（可重复或逗号分隔，大小写不敏感） | 全部 |
+| `--exclude-tag <tag>` | 排除命中指定 Tag 的端点（优先级高于 `--include-tag`，可重复或逗号分隔） | 无 |
+| `--include-path <glob>` | 仅生成命中路径 Glob（支持 `*` 与 `?`）的端点（可重复或逗号分隔） | 全部 |
+| `--exclude-path <glob>` | 排除命中路径 Glob 的端点（优先级高于 `--include-path`，可重复或逗号分隔） | 无 |
 | `--no-tag-grouping` | 禁用按 Tag 分组，全部端点合并到单一默认 API 类 | 关闭 |
 | `--single-file` | 合并输出为单个 `.RestFetch.g.cs` 文件 | 关闭 |
 | `--immutable-collections` | 数组类型使用 `IReadOnlyList<T>` 替代 `List<T>` | 关闭 |
