@@ -375,6 +375,7 @@ rfapi generate -i ./openapi.yaml -o ./Generated -n MyApp.Clients --clean
 ```
 
 - 默认分目录输出 `Models/*.RestFetch.g.cs`（属性式 `sealed record` 与 AOT 安全枚举）、`*JsonContext.RestFetch.g.cs` 与 `Apis/*Api.RestFetch.g.cs`（`sealed partial class : IRestFetchApi<TSelf>`），`--clean` 仅清理 `*.RestFetch.g.cs`，保留手写 `partial` 扩展。
+- **MSBuild 增量集成**：在 `.csproj` 中引入 `<PackageReference Include="RestFetch.OpenApi" PrivateAssets="all" />` 并声明 `<RestFetchOpenApi Include="openapi.yaml" Namespace="MyApp.Clients" />`，即可在 `dotnet build` 编译前自动增量生成并无缝喂给 `RestFetch.SourceGenerator` 与 `System.Text.Json` 源生成。
 - 支持 `rfapi completion bash|zsh|fish|powershell` 自动补全；也可直接引用 [RestFetch.OpenApi](./src/RestFetch.OpenApi/README.md) 在代码中编程调用 `OpenApiCodeGenerator.Generate(...)`。详情见 [RestFetch.OpenApi.Cli 使用说明](./src/RestFetch.OpenApi.Cli/README.md)。
 
 ---

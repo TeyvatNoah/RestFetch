@@ -16,6 +16,30 @@
 
 ## 快速开始
 
+### 方式一：MSBuild 编译前置增量集成（推荐，无需手跑 CLI）
+
+在项目中安装 `RestFetch.Core` 与 `RestFetch.OpenApi`（`PrivateAssets="all"` 仅作构建期依赖，不污染运行时产物），并通过 `<RestFetchOpenApi>` 声明 OpenAPI 文件即可在 `dotnet build` 时自动增量生成并喂给 `RestFetch.SourceGenerator` 与 `System.Text.Json` 源生成：
+
+```xml
+<ItemGroup>
+  <PackageReference Include="RestFetch.Core" Version="0.2.16" />
+  <PackageReference Include="RestFetch.OpenApi" Version="0.1.0" PrivateAssets="all" />
+</ItemGroup>
+
+<ItemGroup>
+  <RestFetchOpenApi Include="petstore.yaml"
+                    Namespace="MyApp.Clients.Petstore"
+                    ReturnApiResponse="false"
+                    Strict="false" />
+</ItemGroup>
+```
+
+- 产物自动输出到 `$(IntermediateOutputPath)RestFetch.OpenApi/<OutputSubDir>/`，不污染源码树。
+- 严格支持增量构建（规范未改时跳过代码生成与 `CoreCompile`）、内容未变保留时间戳、`dotnet clean` 自动清理（`@FileWrites`）以及 Visual Studio Fast Up-to-Date Check（`UpToDateCheckInput`）。
+- 若同项目包含多个同名 OpenAPI 文件（如 `v1/openapi.yaml` 与 `v2/openapi.yaml`），请分别设置不同的 `OutputSubDir` 元数据；可通过 `<EnableRestFetchOpenApiGeneration>false</EnableRestFetchOpenApiGeneration>` 全局关闭。
+
+### 方式二：编程调用
+
 ```bash
 dotnet add package RestFetch.OpenApi
 ```
