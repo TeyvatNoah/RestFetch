@@ -62,13 +62,22 @@
 		<None Include="LICENSE" Pack="true" PackagePath="\"/>
 	</ItemGroup> -->
 
+	<Target Name="RemoveRoslynAnalyzerAuthoringRules" BeforeTargets="CoreCompile">
+		<ItemGroup>
+			<Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.CodeAnalysis.Analyzers' Or '%(Filename)' == 'Microsoft.CodeAnalysis.CSharp.Analyzers'" />
+		</ItemGroup>
+	</Target>
+
 	<ItemGroup>
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
 		<ProjectReference Include="../RestFetch.Extensions/RestFetch.Extensions.csproj" />
 		<ProjectReference Include="../RestFetch.OpenApi/RestFetch.OpenApi.csproj" />
+		<ProjectReference Include="../RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj" />
+		<ProjectReference Include="../RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
 		<PackageReference Include="Microsoft.NET.Test.Sdk" />
 		<PackageReference Include="xunit" />
 		<PackageReference Include="xunit.runner.visualstudio" />

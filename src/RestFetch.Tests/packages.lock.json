@@ -2,6 +2,16 @@
   "version": 2,
   "dependencies": {
     "net11.0": {
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "r1DrKQ/L0xTw03wJrLr36AMQNslyaeEKBFyFmQcOKa8HX3YvmhY//JEUafb6IR/m0gmaUVCfBTWitKJRNb7YAA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.Common": "[5.6.0]"
+        }
+      },
       "Microsoft.NET.Test.Sdk": {
         "type": "Direct",
         "requested": "[17.12.0, )",
@@ -28,6 +38,19 @@
         "requested": "[3.1.1, )",
         "resolved": "3.1.1",
         "contentHash": "gNu2zhnuwjq5vQlU4S7yK/lfaKZDLmtcu+vTjnhfTlMAUYn+Hmgu8IIX0UCwWepYkk+Szx03DHx1bDnc9Fd+9w=="
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.3.0",
+        "contentHash": "KuLhbZwB0L8JikL86AE5VWEp3RLNjIcp+j8yz9EJ/UBgRz4+qDEjHg/tluRFbpYpD/e37BqaaNFbQ0vqawBwWQ=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "5.6.0",
+        "contentHash": "eWYNB5e92PSdkQ0xcmy2aLtrvBXNydnVi0Hj/VjaAely6XBqA3By+ClGAJaj4d16pzQmrXPLLK9RDVuS1Ec9xQ==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0"
+        }
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -101,6 +124,19 @@
         "resolved": "2.1.5",
         "contentHash": "1pNSpfXxNAgCQ9sacKKpEWO2DxTefoLEjw0v1nWMvyJScUWacoHvjXr4LfcUkhm0qYgNYripFFiUeEzW4tdXIQ=="
       },
+      "Wcwidth": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "PMU8u3pGf9nUkee39KMrB8qqId7u7kyGWaZpOh9E4Mal3xChq+relS/hHQOicGAswyzi7F5DjXjac0mTnRBX8Q=="
+      },
+      "XenoAtom.Ansi": {
+        "type": "Transitive",
+        "resolved": "1.7.1",
+        "contentHash": "TXxP5wKT4kMJBEG72crUoMPPntykmZhCizq2LNO21gk/GgGBxzcKA+CoewJNKe/qfncS3Zkd4ss4VbHsdE5BKA==",
+        "dependencies": {
+          "Wcwidth": "4.0.1"
+        }
+      },
       "xunit.abstractions": {
         "type": "Transitive",
         "resolved": "2.0.3",
@@ -172,6 +208,15 @@
           "ZString": "[2.6.0, )"
         }
       },
+      "restfetch.openapi.cli": {
+        "type": "Project",
+        "dependencies": {
+          "Kurukuru": "[1.5.0, )",
+          "RestFetch.OpenApi": "[0.1.0, )",
+          "XenoAtom.CommandLine": "[2.1.0, )",
+          "XenoAtom.Terminal": "[2.5.0, )"
+        }
+      },
       "restfetch.sourcegenerator": {
         "type": "Project"
       },
@@ -180,6 +225,12 @@
         "dependencies": {
           "ZString": "[2.6.0, )"
         }
+      },
+      "Kurukuru": {
+        "type": "CentralTransitive",
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "/mCJHiueKRNXJUuLAROczDudjNplmjZcmAywW6UPqxGIYOxs4oBpyYkmoqbXRhV7ePfBbVz3Dpx1sFdHvH++0A=="
       },
       "Microsoft.Extensions.Http": {
         "type": "CentralTransitive",
@@ -212,6 +263,21 @@
         "requested": "[8.9.0, )",
         "resolved": "8.9.0",
         "contentHash": "Imm3q+XvH+8fiOdCkp+GggDQuxN3e4VznbRxODjjJxCurmAIfUEO4dKcPx8RCwocTkvP6Udw2DyXtC+45tu3jA=="
+      },
+      "XenoAtom.CommandLine": {
+        "type": "CentralTransitive",
+        "requested": "[2.1.0, )",
+        "resolved": "2.1.0",
+        "contentHash": "/A3Sn+n8ld+vAFmWJniCcqRlPM0e+bF9yxb+NAfIM2Fun1XEVXWKpsZXXjYBn2XkNvcTvl6waerEFmRn6odmGg=="
+      },
+      "XenoAtom.Terminal": {
+        "type": "CentralTransitive",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "Y4Ty4VLsz5G52ovVdI9IDzLVg0hC3Qp/3YPaDg0CjQxbWSMnl4Fpy9NRucMPM7okjwZFqcxyQ3WiTbfeQP+PWg==",
+        "dependencies": {
+          "XenoAtom.Ansi": "1.7.1"
+        }
       },
       "ZString": {
         "type": "CentralTransitive",

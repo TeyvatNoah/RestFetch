@@ -99,6 +99,9 @@
 		<None Include="LICENSE" Pack="true" PackagePath="\" />
 	</ItemGroup>
 	<ItemGroup>
+		<InternalsVisibleTo Include="RestFetch.Tests" />
+	</ItemGroup>
+	<ItemGroup>
 		<ProjectReference Include="../RestFetch.OpenApi/RestFetch.OpenApi.csproj" />
 		<PackageReference Include="XenoAtom.CommandLine" />
 		<PackageReference Include="XenoAtom.Terminal" />

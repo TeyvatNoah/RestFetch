@@ -14,9 +14,12 @@ internal static class Program {
 	private const string ToolVersion = "0.1.0";
 	private const string GeneratedFilePattern = "*.RestFetch.g.cs";
 
-	public static async Task<int> Main(string[] args) {
+	public static Task<int> Main(string[] args)
+		=> RunAsync(args, runConfig: null);
+
+	internal static async Task<int> RunAsync(string[] args, CommandRunConfig? runConfig = null) {
 		var app = CreateCommandApp();
-		return await app.RunAsync(args).ConfigureAwait(false);
+		return await app.RunAsync(args, runConfig).ConfigureAwait(false);
 	}
 
 	private static CommandApp CreateCommandApp() {
