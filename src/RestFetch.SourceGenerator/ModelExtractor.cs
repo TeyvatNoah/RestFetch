@@ -1329,7 +1329,10 @@ internal static class ModelExtractor {
 			} else if (IsFormCollectionType(nonNullParamType)) {
 				serializerTypeName = "global::RestFetch.RequestBodySerializer.Form";
 			} else {
-				if (nonNullParamType.SpecialType == SpecialType.System_Object || (nonNullParamType.TypeKind == TypeKind.Class && nonNullParamType.IsAbstract)) {
+				if (nonNullParamType.SpecialType == SpecialType.System_Object
+					|| (nonNullParamType.TypeKind == TypeKind.Class
+						&& nonNullParamType.IsAbstract
+						&& !HasJsonPolymorphicOrConverterAttribute(nonNullParamType))) {
 					diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter" }.ToImmutableArray().AsEquatableArray()));
 					return null;
 				}
@@ -1696,6 +1699,19 @@ internal static class ModelExtractor {
 		return new RetrySpec(
 			maxAttempts, delay, maxDelay, useJitter, backoffExpr, ignore,
 			allowUnsafeMethod, allowUnsafeBody, predicateTypeName, onRetryTypeName);
+	}
+
+	private static bool HasJsonPolymorphicOrConverterAttribute(ITypeSymbol type) {
+		foreach (var attr in type.GetAttributes()) {
+			var fullName = attr.AttributeClass?.ToDisplayString();
+			if (fullName is "System.Text.Json.Serialization.JsonPolymorphicAttribute"
+				or "System.Text.Json.Serialization.JsonDerivedTypeAttribute"
+				or "System.Text.Json.Serialization.JsonConverterAttribute") {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static TimeoutSpec ParseTimeoutAttribute(AttributeData attr) {
