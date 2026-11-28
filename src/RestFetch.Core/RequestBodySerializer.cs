@@ -12,7 +12,7 @@ using Cysharp.Text;
 namespace RestFetch;
 
 public static class RequestBodySerializer {
-	private static MediaTypeHeaderValue CreateJsonMediaType() => new("application/json") { CharSet = "utf-8" };
+	private static MediaTypeHeaderValue CreateJsonMediaType() => new("application/json", "utf-8");
 
 	private static JsonSerializerOptions ResolveEffectiveOptions(ApiContext context, JsonSerializerContext? jsonContext) {
 		var userOptions = JsonOptionsCache.ExtractSerializerOptions(context.Options);

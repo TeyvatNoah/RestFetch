@@ -62,13 +62,21 @@ public static class ResponseBodyDeserializer {
 				return Task.FromResult<TResponseBody?>(default);
 			}
 
-			var mediaType = resp.Content.Headers.ContentType?.MediaType;
+			var contentType = resp.Content.Headers.ContentType;
+			var mediaType = contentType?.MediaType;
 			if (!IsJsonMediaType(mediaType)) {
 				ThrowHelper.ThrowNotSupportedContentType(mediaType);
 			}
 
 			var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
 			if (effectiveOptions.TryGetTypeInfo<TResponseBody>(out var typeInfo)) {
+				var charSet = contentType?.CharSet;
+				if (charSet is null
+					|| string.Equals(charSet, "utf-8", StringComparison.OrdinalIgnoreCase)
+					|| string.Equals(charSet, "\"utf-8\"", StringComparison.OrdinalIgnoreCase)) {
+					return ReadUtf8Async(resp.Content, typeInfo, cancellationToken);
+				}
+
 				return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
 			}
 
@@ -77,6 +85,18 @@ public static class ResponseBodyDeserializer {
 			}
 
 			return ReadWithReflection<TResponseBody>(resp, effectiveOptions, cancellationToken);
+		}
+
+		private static async Task<TResponseBody?> ReadUtf8Async<TResponseBody>(
+			HttpContent content,
+			System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponseBody> typeInfo,
+			CancellationToken cancellationToken) {
+			var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			try {
+				return await JsonSerializer.DeserializeAsync(stream, typeInfo, cancellationToken).ConfigureAwait(false);
+			} finally {
+				await stream.DisposeAsync().ConfigureAwait(false);
+			}
 		}
 
 		[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
@@ -98,10 +118,7 @@ public static class ResponseBodyDeserializer {
 				return Task.FromResult<string?>(string.Empty);
 			}
 
-			return ReadStringAsync(resp, cancellationToken);
-
-			static async Task<string?> ReadStringAsync(HttpResponseMessage r, CancellationToken ct)
-				=> await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+			return resp.Content.ReadAsStringAsync(cancellationToken)!;
 		}
 	}
 
@@ -329,14 +346,43 @@ public static class ResponseBodyDeserializer {
 			}
 		}
 
-		public static async IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
+		public static IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
 			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
-			[EnumeratorCancellation] CancellationToken cancellationToken) {
+			CancellationToken cancellationToken) {
 			EnsureEventStream(resp);
 			var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
-			var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			var streamTask = resp.Content.ReadAsStreamAsync(cancellationToken);
+			if (streamTask.IsCompletedSuccessfully) {
+				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
+					return SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(
+						streamTask.Result,
+						new(typeInfo),
+						leaveOpen: false,
+						cancellationToken);
+				}
+
+				if (!JsonSerializer.IsReflectionEnabledByDefault) {
+					streamTask.Result.Dispose();
+					ThrowHelper.ThrowAotReflectionUnavailable(typeof(T));
+				}
+
+				return SseEventParser.ParseEventsAsync<T?, JsonOptionsSseDataMapper<T>>(
+					streamTask.Result,
+					new(effectiveOptions),
+					leaveOpen: false,
+					cancellationToken);
+			}
+
+			return ParseSseEventJsonSlowAsync<T>(streamTask, effectiveOptions, cancellationToken);
+		}
+
+		private static async IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJsonSlowAsync<T>(
+			Task<System.IO.Stream> streamTask,
+			JsonSerializerOptions effectiveOptions,
+			[EnumeratorCancellation] CancellationToken cancellationToken) {
+			var stream = await streamTask.ConfigureAwait(false);
 			try {
 				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
 					await foreach (var item in SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(stream, new(typeInfo), cancellationToken).ConfigureAwait(false)) {

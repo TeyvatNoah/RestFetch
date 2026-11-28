@@ -74,17 +74,18 @@ public sealed class HttpClientProxy: IHttpClientProxy {
 
 		if (context.Headers is { Count: > 0 } headers) {
 			foreach (var header in headers) {
-				if (header.IsOverride) {
-					msg.Headers.Remove(header.Key);
-					msg.Content?.Headers.Remove(header.Key);
-				}
-
 				if (msg.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
 					continue;
 				}
 
-				if (msg.Content is not null && msg.Content.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
-					continue;
+				if (msg.Content is not null) {
+					if (header.IsOverride) {
+						msg.Content.Headers.Remove(header.Key);
+					}
+
+					if (msg.Content.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
+						continue;
+					}
 				}
 
 				ThrowHelper.ThrowHeaderException(header.Key, header.Value);

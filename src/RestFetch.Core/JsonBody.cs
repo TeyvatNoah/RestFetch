@@ -20,18 +20,18 @@ public sealed class JsonBody<T>(T value): IDisposable {
 			return _buffer.AsMemory(0, _written);
 		}
 
-		var writer = new PooledBufferWriter();
+		var state = JsonBodyThreadState.Acquire();
 		try {
-			using (var jsonWriter = new Utf8JsonWriter(writer)) {
-				JsonSerializer.Serialize(jsonWriter, _value, jsonTypeInfo);
-			}
-
-			_buffer = writer.Detach(out _written);
+			JsonSerializer.Serialize(state.JsonWriter, _value, jsonTypeInfo);
+			state.JsonWriter.Flush();
+			_buffer = state.BufferWriter.Detach(out _written);
 			_serialized = true;
 			return _buffer.AsMemory(0, _written);
 		} catch {
-			writer.Dispose();
+			state.BufferWriter.ResetAndReturn();
 			throw;
+		} finally {
+			state.Release();
 		}
 	}
 
@@ -54,18 +54,18 @@ public sealed class JsonBody<T>(T value): IDisposable {
 	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
 	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
 	private ReadOnlyMemory<byte> CreateWithReflection(JsonSerializerOptions options) {
-		var writer = new PooledBufferWriter();
+		var state = JsonBodyThreadState.Acquire();
 		try {
-			using (var jsonWriter = new Utf8JsonWriter(writer)) {
-				JsonSerializer.Serialize(jsonWriter, _value, options);
-			}
-
-			_buffer = writer.Detach(out _written);
+			JsonSerializer.Serialize(state.JsonWriter, _value, options);
+			state.JsonWriter.Flush();
+			_buffer = state.BufferWriter.Detach(out _written);
 			_serialized = true;
 			return _buffer.AsMemory(0, _written);
 		} catch {
-			writer.Dispose();
+			state.BufferWriter.ResetAndReturn();
 			throw;
+		} finally {
+			state.Release();
 		}
 	}
 
@@ -75,8 +75,63 @@ public sealed class JsonBody<T>(T value): IDisposable {
 			ArrayPool<byte>.Shared.Return(buf);
 		}
 	}
+}
 
-	private sealed class PooledBufferWriter: IBufferWriter<byte>, IDisposable {
+internal sealed class JsonBodyThreadState: IDisposable {
+	[ThreadStatic]
+	private static JsonBodyThreadState? t_cached;
+
+	public readonly PooledBufferWriter BufferWriter;
+	public readonly Utf8JsonWriter JsonWriter;
+	private bool _inUse;
+	private readonly bool _isPooled;
+
+	private JsonBodyThreadState(bool isPooled) {
+		_isPooled = isPooled;
+		BufferWriter = new PooledBufferWriter();
+		JsonWriter = new Utf8JsonWriter(BufferWriter);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static JsonBodyThreadState Acquire() {
+		var state = t_cached;
+		if (state is null) {
+			state = new JsonBodyThreadState(isPooled: true);
+			t_cached = state;
+		}
+
+		if (state._inUse) {
+			return new JsonBodyThreadState(isPooled: false) { _inUse = true };
+		}
+
+		state._inUse = true;
+		state.JsonWriter.Reset(state.BufferWriter);
+		return state;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void Release() {
+		if (_isPooled) {
+			JsonWriter.Reset(NullBufferWriter.Instance);
+			_inUse = false;
+		} else {
+			Dispose();
+		}
+	}
+
+	public void Dispose() {
+		BufferWriter.ResetAndReturn();
+		JsonWriter.Dispose();
+	}
+
+	private sealed class NullBufferWriter: IBufferWriter<byte> {
+		public static readonly NullBufferWriter Instance = new();
+		public void Advance(int count) { }
+		public Memory<byte> GetMemory(int sizeHint = 0) => Memory<byte>.Empty;
+		public Span<byte> GetSpan(int sizeHint = 0) => Span<byte>.Empty;
+	}
+
+	internal sealed class PooledBufferWriter: IBufferWriter<byte> {
 		private byte[]? _buffer;
 		private int _index;
 
@@ -100,6 +155,15 @@ public sealed class JsonBody<T>(T value): IDisposable {
 			return buf;
 		}
 
+		public void ResetAndReturn() {
+			var buf = _buffer;
+			_buffer = null;
+			_index = 0;
+			if (buf is not null) {
+				ArrayPool<byte>.Shared.Return(buf);
+			}
+		}
+
 		private void EnsureCapacity(int sizeHint) {
 			if (sizeHint <= 0) {
 				sizeHint = 256;
@@ -121,14 +185,6 @@ public sealed class JsonBody<T>(T value): IDisposable {
 			Buffer.BlockCopy(_buffer, 0, nextBuffer, 0, _index);
 			ArrayPool<byte>.Shared.Return(_buffer);
 			_buffer = nextBuffer;
-		}
-
-		public void Dispose() {
-			var buf = _buffer;
-			if (buf is not null) {
-				_buffer = null;
-				ArrayPool<byte>.Shared.Return(buf);
-			}
 		}
 	}
 }
