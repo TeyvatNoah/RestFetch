@@ -405,9 +405,9 @@ public sealed class AdvancedApiTests {
 		var proxy = new TrackingProxy(async (ctx, _, ct) => {
 			var c = Interlocked.Increment(ref calls);
 			if (ctx.Url.EndsWith("/slow", StringComparison.Ordinal) && c == 1) {
-				await Task.Delay(500, ct).ConfigureAwait(false);
+				await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
 			} else if (ctx.Url.EndsWith("/slow-total", StringComparison.Ordinal)) {
-				await Task.Delay(500, ct).ConfigureAwait(false);
+				await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
 			}
 			return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("fast") };
 		});
