@@ -374,8 +374,8 @@ public sealed class OpenApiGeneratorTests {
 			              "application/json": {
 			                "schema": {
 			                  "oneOf": [
-			                    { "type": "string" },
-			                    { "type": "integer" }
+			                    { "type": "integer" },
+			                    { "type": "number" }
 			                  ]
 			                }
 			              }

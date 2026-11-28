@@ -1,0 +1,438 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+using RestFetch.OpenApi;
+using RestFetch.OpenApi.Cli;
+using RestFetch.SourceGenerator;
+
+using Xunit;
+
+namespace RestFetch.Tests;
+
+public sealed class OpenApiUnionTests {
+	private const string UnionSpecYaml = """
+		openapi: 3.1.0
+		info:
+		  title: Union Showcase
+		  version: 1.0.0
+		servers:
+		  - url: https://api.union.example.com
+		paths:
+		  /v1/items:
+		    post:
+		      tags: [Items]
+		      operationId: submitUnion
+		      requestBody:
+		        required: true
+		        content:
+		          application/json:
+		            schema:
+		              $ref: "#/components/schemas/ScalarOrPet"
+		      responses:
+		        "200":
+		          description: OK
+		          content:
+		            application/json:
+		              schema:
+		                $ref: "#/components/schemas/PetOrError"
+		  /v1/multi:
+		    get:
+		      tags: [Items]
+		      operationId: getMultiType
+		      responses:
+		        "200":
+		          description: OK
+		          content:
+		            application/json:
+		              schema:
+		                $ref: "#/components/schemas/MultiFieldHost"
+		components:
+		  schemas:
+		    Pet:
+		      type: object
+		      required: [name]
+		      properties:
+		        name:
+		          type: string
+		    ApiError:
+		      type: object
+		      required: [code, message]
+		      properties:
+		        code:
+		          type: integer
+		        message:
+		          type: string
+		    BaseRecord:
+		      type: object
+		      required: [id]
+		      properties:
+		        id:
+		          type: integer
+		    ExtendedRecord:
+		      type: object
+		      required: [id, extra]
+		      properties:
+		        id:
+		          type: integer
+		        extra:
+		          type: string
+		    ScalarOrPet:
+		      description: Heterogeneous union across scalar and object tokens
+		      oneOf:
+		        - type: string
+		        - type: integer
+		        - type: boolean
+		        - $ref: "#/components/schemas/Pet"
+		    PetOrError:
+		      description: Multi-object union disambiguated structurally
+		      oneOf:
+		        - $ref: "#/components/schemas/Pet"
+		        - $ref: "#/components/schemas/ApiError"
+		    SubsetWithRequiredUnion:
+		      anyOf:
+		        - $ref: "#/components/schemas/BaseRecord"
+		        - $ref: "#/components/schemas/ExtendedRecord"
+		    NullableScalarUnion:
+		      oneOf:
+		        - type: string
+		        - type: integer
+		        - type: "null"
+		    MultiFieldHost:
+		      type: object
+		      required: [idOrName]
+		      properties:
+		        idOrName:
+		          type:
+		            - string
+		            - integer
+		        tagsOrSingle:
+		          type:
+		            - string
+		            - array
+		            - "null"
+		          items:
+		            type: string
+		        nullableRef:
+		          $ref: "#/components/schemas/NullableScalarUnion"
+		""";
+
+	private const string AmbiguousUnionSpecYaml = """
+		openapi: 3.1.0
+		info:
+		  title: Ambiguous Unions
+		  version: 1.0.0
+		servers:
+		  - url: https://api.ambiguous.example.com
+		paths:
+		  /check:
+		    get:
+		      tags: [Check]
+		      operationId: check
+		      responses:
+		        "200":
+		          description: OK
+		          content:
+		            application/json:
+		              schema:
+		                $ref: "#/components/schemas/Host"
+		components:
+		  schemas:
+		    SameA:
+		      type: object
+		      required: [id]
+		      properties:
+		        id:
+		          type: string
+		    SameB:
+		      type: object
+		      required: [id]
+		      properties:
+		        id:
+		          type: string
+		    WeakBase:
+		      type: object
+		      required: [id]
+		      properties:
+		        id:
+		          type: string
+		    WeakExt:
+		      type: object
+		      required: [id]
+		      properties:
+		        id:
+		          type: string
+		        optionalExtra:
+		          type: string
+		    OpenObj:
+		      type: object
+		      properties:
+		        title:
+		          type: string
+		      additionalProperties:
+		        type: string
+		    DistinctObj:
+		      type: object
+		      required: [code]
+		      properties:
+		        code:
+		          type: integer
+		    Host:
+		      type: object
+		      properties:
+		        intOrDouble:
+		          oneOf:
+		            - type: integer
+		            - type: number
+		        strOrUuid:
+		          oneOf:
+		            - type: string
+		            - type: string
+		              format: uuid
+		        twoArrays:
+		          oneOf:
+		            - type: array
+		              items:
+		                type: string
+		            - type: array
+		              items:
+		                type: integer
+		        identicalObjects:
+		          oneOf:
+		            - $ref: "#/components/schemas/SameA"
+		            - $ref: "#/components/schemas/SameB"
+		        shadowedSubset:
+		          oneOf:
+		            - $ref: "#/components/schemas/WeakBase"
+		            - $ref: "#/components/schemas/WeakExt"
+		        openWithConcrete:
+		          oneOf:
+		            - $ref: "#/components/schemas/OpenObj"
+		            - $ref: "#/components/schemas/DistinctObj"
+		        multiIntNumber:
+		          type:
+		            - integer
+		            - number
+		""";
+
+	[Fact]
+	public void GenerateMapsUntaggedUnionsAndMultiTypeSchemasToCSharp15Unions() {
+		var result = OpenApiCodeGenerator.Generate(UnionSpecYaml, new OpenApiGeneratorOptions {
+			Namespace = "UnionDemo"
+		});
+
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+		Assert.DoesNotContain(result.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode);
+		Assert.True(result.Summary.UnionCount >= 6);
+
+		// 1. Heterogeneous scalar + single object -> plain C# 15 union (no structural classifier needed)
+		var scalarOrPet = Assert.Single(result.Files, f => f.RelativePath == "Models/ScalarOrPet.RestFetch.g.cs");
+		Assert.DoesNotContain("JsonUnionTypeStructuralClassifier", scalarOrPet.Content);
+		Assert.Contains("public union ScalarOrPet(string, int, bool, global::UnionDemo.Pet);", scalarOrPet.Content);
+
+		// 2. Multi-object disjoint union -> [JsonUnion(TypeClassifier = typeof(JsonUnionTypeStructuralClassifier))]
+		var petOrError = Assert.Single(result.Files, f => f.RelativePath == "Models/PetOrError.RestFetch.g.cs");
+		Assert.Contains("[global::System.Text.Json.Serialization.JsonUnion(TypeClassifier = typeof(global::System.Text.Json.Serialization.JsonUnionTypeStructuralClassifier))]", petOrError.Content);
+		Assert.Contains("public union PetOrError(global::UnionDemo.Pet, global::UnionDemo.ApiError);", petOrError.Content);
+
+		// 3. Subset object with stricter required property -> valid structural classifier union
+		var subsetUnion = Assert.Single(result.Files, f => f.RelativePath == "Models/SubsetWithRequiredUnion.RestFetch.g.cs");
+		Assert.Contains("JsonUnionTypeStructuralClassifier", subsetUnion.Content);
+		Assert.Contains("public union SubsetWithRequiredUnion(global::UnionDemo.BaseRecord, global::UnionDemo.ExtendedRecord);", subsetUnion.Content);
+
+		// 4. OpenAPI 3.1 multi-type property (["string", "integer"] and ["string", "array", "null"])
+		var host = Assert.Single(result.Files, f => f.RelativePath == "Models/MultiFieldHost.RestFetch.g.cs");
+		Assert.Contains("public required global::UnionDemo.MultiFieldHostIdOrName IdOrName { get; init; }", host.Content);
+		Assert.Contains("public global::UnionDemo.MultiFieldHostTagsOrSingle? TagsOrSingle { get; init; }", host.Content);
+		Assert.Contains("public global::UnionDemo.NullableScalarUnion? NullableRef { get; init; }", host.Content);
+
+		var multiIdOrName = Assert.Single(result.Files, f => f.RelativePath == "Models/MultiFieldHostIdOrName.RestFetch.g.cs");
+		Assert.Contains("public union MultiFieldHostIdOrName(string, int);", multiIdOrName.Content);
+
+		var multiTagsOrSingle = Assert.Single(result.Files, f => f.RelativePath == "Models/MultiFieldHostTagsOrSingle.RestFetch.g.cs");
+		Assert.Contains("public union MultiFieldHostTagsOrSingle(string, global::System.Collections.Generic.List<string>);", multiTagsOrSingle.Content);
+
+		// 5. Unions are registered in JsonSerializerContext
+		var ctx = Assert.Single(result.Files, f => f.RelativePath.EndsWith("JsonContext.RestFetch.g.cs", StringComparison.Ordinal));
+		Assert.Contains("typeof(global::UnionDemo.ScalarOrPet)", ctx.Content);
+		Assert.Contains("typeof(global::UnionDemo.PetOrError)", ctx.Content);
+	}
+
+	[Fact]
+	public void GenerateFallsBackToJsonNodeWithRFOPEN002ForAmbiguousOrShadowedUnions() {
+		var result = OpenApiCodeGenerator.Generate(AmbiguousUnionSpecYaml, new OpenApiGeneratorOptions {
+			Namespace = "AmbiguousDemo"
+		});
+
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+		Assert.Equal(0, result.Summary.UnionCount);
+
+		var fallbackDiags = result.Diagnostics
+			.Where(d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode)
+			.ToList();
+		Assert.Equal(7, fallbackDiags.Count);
+
+		var host = Assert.Single(result.Files, f => f.RelativePath == "Models/Host.RestFetch.g.cs");
+		Assert.Contains("JsonNode? IntOrDouble", host.Content);
+		Assert.Contains("JsonNode? StrOrUuid", host.Content);
+		Assert.Contains("JsonNode? TwoArrays", host.Content);
+		Assert.Contains("JsonNode? IdenticalObjects", host.Content);
+		Assert.Contains("JsonNode? ShadowedSubset", host.Content);
+		Assert.Contains("JsonNode? OpenWithConcrete", host.Content);
+		Assert.Contains("JsonNode? MultiIntNumber", host.Content);
+	}
+
+	[Fact]
+	public async Task UseCSharp15UnionsFalseAndCliFlagDisableUnionGeneration() {
+		var disabled = OpenApiCodeGenerator.Generate(UnionSpecYaml, new OpenApiGeneratorOptions {
+			Namespace = "LegacyDemo",
+			UseCSharp15Unions = false
+		});
+
+		Assert.False(disabled.HasErrors);
+		Assert.Equal(0, disabled.Summary.UnionCount);
+		Assert.Contains(disabled.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode);
+
+		// Verify CLI --no-csharp15-unions flag
+		var tempRoot = Path.Combine(Path.GetTempPath(), "rfapi-nounion-" + Guid.NewGuid().ToString("N"));
+		try {
+			Directory.CreateDirectory(tempRoot);
+			var specPath = Path.Combine(tempRoot, "union.yaml");
+			var outDir = Path.Combine(tempRoot, "out");
+			await File.WriteAllTextAsync(specPath, UnionSpecYaml, Encoding.UTF8);
+
+			var exit = await Program.RunAsync([
+				"generate",
+				"-i", specPath,
+				"-o", outDir,
+				"--no-csharp15-unions",
+				"--no-spinner"
+			]);
+
+			Assert.Equal(0, exit);
+			Assert.False(File.Exists(Path.Combine(outDir, "Models", "ScalarOrPet.RestFetch.g.cs")));
+			Assert.False(File.Exists(Path.Combine(outDir, "Models", "PetOrError.RestFetch.g.cs")));
+		} finally {
+			if (Directory.Exists(tempRoot)) {
+				Directory.Delete(tempRoot, recursive: true);
+			}
+		}
+	}
+
+	[Fact]
+	public void GeneratedCSharp15UnionsCompileCleanlyWithRestFetchSourceGenerator() {
+		var options = new OpenApiGeneratorOptions {
+			Namespace = "E2E.Unions"
+		};
+		var result = OpenApiCodeGenerator.Generate(UnionSpecYaml, options);
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+
+		var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+		var trees = result.Files
+			.Select(f => CSharpSyntaxTree.ParseText(f.Content, parseOptions, path: f.RelativePath))
+			.ToList();
+		trees.Add(CSharpSyntaxTree.ParseText("global using System;", parseOptions, path: "GlobalUsings.g.cs"));
+
+		// Minimal stub for STJ-generated half of UnionShowcaseJsonContext
+		const string StjStub = """
+			#nullable enable
+			namespace E2E.Unions;
+			public sealed partial class UnionShowcaseJsonContext {
+				public static UnionShowcaseJsonContext Default { get; } = new();
+				public UnionShowcaseJsonContext() : base(null) { }
+				protected override global::System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+				public override global::System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(global::System.Type type) => null;
+			}
+			""";
+		trees.Add(CSharpSyntaxTree.ParseText(StjStub, parseOptions, path: "UnionShowcaseJsonContext.StjStub.g.cs"));
+
+		var compilation = CSharpCompilation.Create(
+			assemblyName: "RestFetch.OpenApi.UnionE2E",
+			syntaxTrees: trees,
+			references: CollectMetadataReferences(),
+			options: new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				nullableContextOptions: NullableContextOptions.Enable));
+
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			generators: [new RestFetchSourceGenerator().AsSourceGenerator()],
+			parseOptions: parseOptions);
+		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
+
+		Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+
+		var diagnostics = outputCompilation.GetDiagnostics()
+			.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+			.ToList();
+		Assert.True(
+			diagnostics.Count == 0,
+			$"Expected 0 warnings/errors compiling C# 15 union OpenAPI output with RestFetchSourceGenerator, got {diagnostics.Count}:{Environment.NewLine}"
+			+ string.Join(Environment.NewLine, diagnostics));
+	}
+
+	[Fact]
+	public void GeneratedUnionPatternRoundTripsViaSourceGeneratedSystemTextJson() {
+		// Heterogeneous union round-trip (no classifier needed)
+		var sJson = JsonSerializer.Serialize<TestScalarOrPet>("hello", TestUnionJsonContext.Default.TestScalarOrPet);
+		var iJson = JsonSerializer.Serialize<TestScalarOrPet>(42, TestUnionJsonContext.Default.TestScalarOrPet);
+		var pJson = JsonSerializer.Serialize<TestScalarOrPet>(new TestUnionPet { Name = "Milo" }, TestUnionJsonContext.Default.TestScalarOrPet);
+
+		Assert.Equal("\"hello\"", sJson);
+		Assert.Equal("42", iJson);
+		Assert.Equal("{\"name\":\"Milo\"}", pJson);
+
+		var sBack = JsonSerializer.Deserialize(sJson, TestUnionJsonContext.Default.TestScalarOrPet);
+		var iBack = JsonSerializer.Deserialize(iJson, TestUnionJsonContext.Default.TestScalarOrPet);
+		var pBack = JsonSerializer.Deserialize(pJson, TestUnionJsonContext.Default.TestScalarOrPet);
+
+		Assert.Equal("hello", Assert.IsType<string>(sBack.Value));
+		Assert.Equal(42, Assert.IsType<int>(iBack.Value));
+		Assert.Equal("Milo", Assert.IsType<TestUnionPet>(pBack.Value).Name);
+
+		// Multi-object union disambiguated by JsonUnionTypeStructuralClassifier
+		var petBack = JsonSerializer.Deserialize("{\"name\":\"Rex\"}", TestUnionJsonContext.Default.TestPetOrError);
+		var errBack = JsonSerializer.Deserialize("{\"code\":404,\"message\":\"Not Found\"}", TestUnionJsonContext.Default.TestPetOrError);
+
+		Assert.Equal("Rex", Assert.IsType<TestUnionPet>(petBack.Value).Name);
+		var err = Assert.IsType<TestUnionError>(errBack.Value);
+		Assert.Equal(404, err.Code);
+		Assert.Equal("Not Found", err.Message);
+	}
+
+	private static List<MetadataReference> CollectMetadataReferences() {
+		var refs = new List<MetadataReference>();
+		var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
+		if (!string.IsNullOrEmpty(trusted)) {
+			foreach (var path in trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
+				refs.Add(MetadataReference.CreateFromFile(path));
+			}
+		}
+
+		return refs;
+	}
+}
+
+public sealed record TestUnionPet {
+	[JsonPropertyName("name")]
+	public required string Name { get; init; }
+}
+
+public sealed record TestUnionError {
+	[JsonPropertyName("code")]
+	public required int Code { get; init; }
+
+	[JsonPropertyName("message")]
+	public required string Message { get; init; }
+}
+
+public union TestScalarOrPet(string, int, bool, TestUnionPet);
+
+[JsonUnion(TypeClassifier = typeof(JsonUnionTypeStructuralClassifier))]
+public union TestPetOrError(TestUnionPet, TestUnionError);
+
+[JsonSerializable(typeof(TestScalarOrPet))]
+[JsonSerializable(typeof(TestPetOrError))]
+internal sealed partial class TestUnionJsonContext: JsonSerializerContext;
