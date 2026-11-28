@@ -9,6 +9,18 @@ using Microsoft.OpenApi;
 namespace RestFetch.OpenApi;
 
 internal sealed class SchemaResolver {
+	private sealed record PolymorphicDerivedEntry(string ComponentKey, string DiscriminatorValue);
+
+	private sealed record PolymorphicBaseInfo(
+		string DiscriminatorPropertyName,
+		ImmutableArray<PolymorphicDerivedEntry> Derived);
+
+	private sealed record FlattenedObjectSpec(
+		Dictionary<string, IOpenApiSchema> Properties,
+		HashSet<string> Required,
+		bool HasExtensionData,
+		string? Description);
+
 	private readonly OpenApiDocument _document;
 	private readonly OpenApiGeneratorOptions _options;
 	private readonly UniqueNameAllocator _typeNames;
@@ -17,6 +29,8 @@ internal sealed class SchemaResolver {
 	private readonly Dictionary<string, string> _componentSchemaNames = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, TypeRef> _componentTypeRefs = new(StringComparer.Ordinal);
 	private readonly HashSet<string> _resolvingComponents = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, PolymorphicBaseInfo> _polymorphicBases = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, (string BaseKey, string DiscriminatorPropertyName)> _derivedToBase = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, ObjectModel> _objects = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, EnumModel> _enums = new(StringComparer.Ordinal);
 	private readonly SortedSet<string> _jsonSerializableTypes = new(StringComparer.Ordinal);
@@ -44,6 +58,111 @@ internal sealed class SchemaResolver {
 			var desired = IdentifierHelper.MakeSafeTypeName(key);
 			var allocated = _typeNames.Allocate(desired);
 			_componentSchemaNames[key] = allocated;
+		}
+	}
+
+	/// <summary>
+	/// 预扫描 components.schemas 中的 discriminator 多态层级（oneOf/anyOf 或 allOf 继承），
+	/// 以便子类无论解析先后都能正确继承抽象基 record 并剔除冲突的判别属性。
+	/// </summary>
+	public void DiscoverPolymorphicHierarchies() {
+		if (_document.Components?.Schemas is not { Count: > 0 } schemas) {
+			return;
+		}
+
+		foreach (var baseKey in schemas.Keys.OrderBy(static k => k, StringComparer.Ordinal)) {
+			var schema = schemas[baseKey];
+			var disc = schema.Discriminator;
+			if (disc is null || string.IsNullOrWhiteSpace(disc.PropertyName)) {
+				continue;
+			}
+
+			var propName = disc.PropertyName;
+			var subToWire = new Dictionary<string, string>(StringComparer.Ordinal);
+			var hasUnion = schema.OneOf is { Count: > 0 } || schema.AnyOf is { Count: > 0 };
+
+			// 1. 显式 discriminator.mapping
+			if (disc.Mapping is { Count: > 0 }) {
+				foreach (var (wireValue, targetRef) in disc.Mapping.OrderBy(static kv => kv.Key, StringComparer.Ordinal)) {
+					var subKey = targetRef.Reference.Id;
+					if (!string.IsNullOrEmpty(subKey)
+						&& !string.Equals(subKey, baseKey, StringComparison.Ordinal)
+						&& schemas.ContainsKey(subKey)
+						&& !subToWire.ContainsKey(subKey)) {
+						subToWire[subKey] = wireValue;
+					}
+				}
+			}
+
+			// 2. oneOf / anyOf 分支检查与隐式映射
+			if (hasUnion) {
+				var branches = schema.OneOf is { Count: > 0 } ? schema.OneOf : schema.AnyOf!;
+				var allBranchesValid = true;
+				foreach (var branch in branches) {
+					if (branch.Type == JsonSchemaType.Null) {
+						continue;
+					}
+
+					if (branch is not OpenApiSchemaReference { Reference.Id: { Length: > 0 } subKey }
+						|| string.Equals(subKey, baseKey, StringComparison.Ordinal)
+						|| !schemas.TryGetValue(subKey, out var subSchema)
+						|| !IsObjectOrAllOfObject(subSchema)) {
+						allBranchesValid = false;
+						break;
+					}
+
+					if (!subToWire.ContainsKey(subKey)) {
+						subToWire[subKey] = TryExtractDiscriminatorValueFromSubtype(subSchema, propName) ?? subKey;
+					}
+				}
+
+				if (!allBranchesValid) {
+					continue;
+				}
+			} else {
+				// 3. OpenAPI 3.0 经典 allOf 继承模式: 其他组件通过 allOf 引用此 baseKey
+				foreach (var candidateKey in schemas.Keys.OrderBy(static k => k, StringComparer.Ordinal)) {
+					if (string.Equals(candidateKey, baseKey, StringComparison.Ordinal)) {
+						continue;
+					}
+
+					var candidateSchema = schemas[candidateKey];
+					if (HasDirectAllOfRefTo(candidateSchema, baseKey) && !subToWire.ContainsKey(candidateKey)) {
+						subToWire[candidateKey] = TryExtractDiscriminatorValueFromSubtype(candidateSchema, propName) ?? candidateKey;
+					}
+				}
+			}
+
+			if (subToWire.Count == 0) {
+				continue;
+			}
+
+			// 校验单继承约束与对象兼容性
+			var validHierarchy = true;
+			foreach (var subKey in subToWire.Keys) {
+				if (_derivedToBase.ContainsKey(subKey)
+					|| _polymorphicBases.ContainsKey(subKey)
+					|| !schemas.TryGetValue(subKey, out var subSchema)
+					|| !IsObjectOrAllOfObject(subSchema)) {
+					validHierarchy = false;
+					break;
+				}
+			}
+
+			if (!validHierarchy) {
+				continue;
+			}
+
+			var derived = subToWire
+				.OrderBy(static kv => kv.Value, StringComparer.Ordinal)
+				.ThenBy(static kv => kv.Key, StringComparer.Ordinal)
+				.Select(static kv => new PolymorphicDerivedEntry(kv.Key, kv.Value))
+				.ToImmutableArray();
+
+			_polymorphicBases[baseKey] = new PolymorphicBaseInfo(propName, derived);
+			foreach (var entry in derived) {
+				_derivedToBase[entry.ComponentKey] = (baseKey, propName);
+			}
 		}
 	}
 
@@ -125,7 +244,15 @@ internal sealed class SchemaResolver {
 		}
 
 		try {
-			var resolved = ResolveNamedOrInline(schema, typeName, $"components.schemas.{componentKey}", isExplicitComponent: true);
+			TypeRef resolved;
+			if (_polymorphicBases.TryGetValue(componentKey, out var polyBase)) {
+				resolved = ResolvePolymorphicBaseComponent(componentKey, typeName, schema, polyBase);
+			} else if (_derivedToBase.TryGetValue(componentKey, out var derivedInfo)) {
+				resolved = ResolvePolymorphicDerivedComponent(componentKey, typeName, schema, derivedInfo.BaseKey, derivedInfo.DiscriminatorPropertyName);
+			} else {
+				resolved = ResolveNamedOrInline(schema, typeName, $"components.schemas.{componentKey}", isExplicitComponent: true);
+			}
+
 			_componentTypeRefs[componentKey] = resolved;
 			return resolved;
 		} finally {
@@ -133,32 +260,141 @@ internal sealed class SchemaResolver {
 		}
 	}
 
-	private TypeRef ResolveInlineSchema(IOpenApiSchema schema, string suggestedName, string location, bool allowStreamBinary) {
-		// 单项 allOf 包装 $ref (OpenAPI 3.0 常见给 $ref 附加 description/nullable 的写法)
-		if (schema.AllOf is { Count: 1 } singleAllOf
-			&& (schema.Properties is null || schema.Properties.Count == 0)
-			&& schema.OneOf is not { Count: > 0 }
-			&& schema.AnyOf is not { Count: > 0 }) {
-			var inner = ResolveSchema(singleAllOf[0], suggestedName, location, allowStreamBinary);
-			return HasNullType(schema) ? inner.WithNullable(true) : inner;
+	private TypeRef ResolvePolymorphicBaseComponent(
+		string baseKey,
+		string typeName,
+		IOpenApiSchema schema,
+		PolymorphicBaseInfo polyBase) {
+		var fqn = FormatTypeFqn(typeName);
+		var location = $"components.schemas.{baseKey}";
+		var isNullable = HasNullType(schema)
+			|| (schema.OneOf is { Count: > 0 } oneOf && oneOf.Any(static b => b.Type == JsonSchemaType.Null))
+			|| (schema.AnyOf is { Count: > 0 } anyOf && anyOf.Any(static b => b.Type == JsonSchemaType.Null));
+
+		var derivedRefs = ImmutableArray.CreateBuilder<PolymorphicSubtype>(polyBase.Derived.Length);
+		foreach (var entry in polyBase.Derived) {
+			var subTypeName = _componentSchemaNames[entry.ComponentKey];
+			derivedRefs.Add(new PolymorphicSubtype(FormatTypeFqn(subTypeName), entry.DiscriminatorValue));
 		}
 
-		// 复杂组合 Schema -> Phase 1 降级为 JsonNode + RFOPEN002 警告
-		if (schema.AllOf is { Count: > 0 } || schema.OneOf is { Count: > 0 } || schema.AnyOf is { Count: > 0 }) {
-			// 特例：OpenAPI 3.1 中用 anyOf/oneOf: [T, { type: null }] 表达可空单类型
-			if (TryUnwrapNullableUnion(schema, out var unwrapped, out var isNullUnion)) {
-				var inner = ResolveSchema(unwrapped, suggestedName, location, allowStreamBinary);
-				return isNullUnion ? inner.WithNullable(true) : inner;
+		// 基类自身的属性（若为 allOf/object 则收集属性，同时剔除 discriminator 属性以防 STJ 运行时冲突）
+		FlattenedObjectSpec? baseSpec = null;
+		if (schema.AllOf is { Count: > 0 }) {
+			TryFlattenAllOfObject(schema, skipComponentKey: null, out baseSpec);
+		}
+
+		var props = baseSpec?.Properties ?? (schema.Properties is not null
+			? new Dictionary<string, IOpenApiSchema>(schema.Properties, StringComparer.Ordinal)
+			: new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal));
+		var reqSet = baseSpec?.Required ?? (schema.Required is not null
+			? new HashSet<string>(schema.Required, StringComparer.Ordinal)
+			: new HashSet<string>(StringComparer.Ordinal));
+		var hasExtData = baseSpec?.HasExtensionData ?? (schema.AdditionalProperties is not null);
+
+		// 剔除与 [JsonPolymorphic(TypeDiscriminatorPropertyName = ...)] 冲突的判别属性
+		props.Remove(polyBase.DiscriminatorPropertyName);
+
+		BuildObjectCore(
+			objName: typeName,
+			description: schema.Description ?? baseSpec?.Description,
+			properties: props,
+			requiredSet: reqSet,
+			location: location,
+			hasExtensionData: hasExtData,
+			isAbstract: true,
+			baseTypeFqn: null,
+			discriminatorPropertyName: polyBase.DiscriminatorPropertyName,
+			derivedTypes: derivedRefs.ToImmutable(),
+			reservedBaseMemberNames: null);
+
+		var baseTypeRef = new TypeRef(TypeRefKind.NamedObject, fqn, IsValueType: false, IsNullable: isNullable);
+		_componentTypeRefs[baseKey] = baseTypeRef;
+		RegisterJsonType(baseTypeRef);
+
+		// 确保所有派生子类也已解析并注册至 JsonSerializerContext
+		foreach (var entry in polyBase.Derived) {
+			var subRef = ResolveComponentSchema(entry.ComponentKey);
+			RegisterJsonType(subRef);
+		}
+
+		return baseTypeRef;
+	}
+
+	private TypeRef ResolvePolymorphicDerivedComponent(
+		string subKey,
+		string typeName,
+		IOpenApiSchema schema,
+		string baseKey,
+		string discriminatorPropertyName) {
+		var fqn = FormatTypeFqn(typeName);
+		var location = $"components.schemas.{subKey}";
+
+		// 先确保基类已解析，以便过滤已声明的基类属性并防止 C# CS0108 隐藏警告
+		var baseTypeName = _componentSchemaNames[baseKey];
+		if (!_objects.ContainsKey(baseTypeName)) {
+			ResolveComponentSchema(baseKey);
+		}
+
+		HashSet<string>? baseJsonNames = null;
+		HashSet<string>? baseCSharpNames = null;
+		if (_objects.TryGetValue(baseTypeName, out var baseModel)) {
+			baseJsonNames = new HashSet<string>(StringComparer.Ordinal);
+			baseCSharpNames = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var bp in baseModel.Properties) {
+				baseJsonNames.Add(bp.JsonName);
+				baseCSharpNames.Add(bp.CSharpName);
 			}
-
-			_diagnostics.Add(new(
-				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
-				OpenApiDiagnosticSeverity.Warning,
-				location,
-				"Composite schema (allOf/oneOf/anyOf) is not statically mapped in Phase 1; falling back to JsonNode."));
-			return CreateJsonNodeRef(isNullable: HasNullType(schema));
 		}
 
+		FlattenedObjectSpec? flattened;
+		if (schema.AllOf is { Count: > 0 }) {
+			if (!TryFlattenAllOfObject(schema, skipComponentKey: baseKey, out flattened)) {
+				flattened = new FlattenedObjectSpec(
+					schema.Properties is not null
+						? new Dictionary<string, IOpenApiSchema>(schema.Properties, StringComparer.Ordinal)
+						: new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal),
+					schema.Required is not null
+						? new HashSet<string>(schema.Required, StringComparer.Ordinal)
+						: new HashSet<string>(StringComparer.Ordinal),
+					schema.AdditionalProperties is not null,
+					schema.Description);
+			}
+		} else {
+			flattened = new FlattenedObjectSpec(
+				schema.Properties is not null
+					? new Dictionary<string, IOpenApiSchema>(schema.Properties, StringComparer.Ordinal)
+					: new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal),
+				schema.Required is not null
+					? new HashSet<string>(schema.Required, StringComparer.Ordinal)
+					: new HashSet<string>(StringComparer.Ordinal),
+				schema.AdditionalProperties is not null,
+				schema.Description);
+		}
+
+		flattened!.Properties.Remove(discriminatorPropertyName);
+		if (baseJsonNames is not null) {
+			foreach (var existing in baseJsonNames) {
+				flattened.Properties.Remove(existing);
+			}
+		}
+
+		BuildObjectCore(
+			objName: typeName,
+			description: schema.Description ?? flattened.Description,
+			properties: flattened.Properties,
+			requiredSet: flattened.Required,
+			location: location,
+			hasExtensionData: flattened.HasExtensionData,
+			isAbstract: false,
+			baseTypeFqn: FormatTypeFqn(baseTypeName),
+			discriminatorPropertyName: null,
+			derivedTypes: default,
+			reservedBaseMemberNames: baseCSharpNames);
+
+		return new TypeRef(TypeRefKind.NamedObject, fqn, IsValueType: false, IsNullable: HasNullType(schema));
+	}
+
+	private TypeRef ResolveInlineSchema(IOpenApiSchema schema, string suggestedName, string location, bool allowStreamBinary) {
 		return ResolveNamedOrInline(schema, suggestedName, location, isExplicitComponent: false, allowStreamBinary);
 	}
 
@@ -169,6 +405,62 @@ internal sealed class SchemaResolver {
 		bool isExplicitComponent,
 		bool allowStreamBinary = false) {
 		var isNullable = HasNullType(schema);
+
+		// 0. 组合 Schema 处理 (allOf / oneOf / anyOf)
+		if (schema.OneOf is { Count: > 0 } || schema.AnyOf is { Count: > 0 }) {
+			// OpenAPI 3.1: anyOf/oneOf: [T, { type: null }] 可空联合解包
+			if (TryUnwrapNullableUnion(schema, out var unwrapped, out var isNullUnion)) {
+				var inner = ResolveSchema(unwrapped, typeNameHint, location, allowStreamBinary);
+				return isNullUnion || isNullable ? inner.WithNullable(true) : inner;
+			}
+
+			_diagnostics.Add(new(
+				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
+				OpenApiDiagnosticSeverity.Warning,
+				location,
+				"Composite schema (oneOf/anyOf without mappable discriminator) is not statically mapped; falling back to JsonNode."));
+			return CreateJsonNodeRef(isNullable: isNullable);
+		}
+
+		if (schema.AllOf is { Count: > 0 } allOfList) {
+			// 单个 allOf 包装 $ref（无额外自身属性且非显式组件）直接透传目标类型
+			if (!isExplicitComponent
+				&& allOfList.Count == 1
+				&& (schema.Properties is null || schema.Properties.Count == 0)
+				&& schema.AdditionalProperties is null) {
+				var inner = ResolveSchema(allOfList[0], typeNameHint, location, allowStreamBinary);
+				return isNullable ? inner.WithNullable(true) : inner;
+			}
+
+			// Phase 2A: 展平对象 allOf 组合为单一 sealed record
+			if (TryFlattenAllOfObject(schema, skipComponentKey: null, out var flattened)
+				&& (isExplicitComponent || flattened!.Properties.Count > 0 || flattened.HasExtensionData)) {
+				var objName = isExplicitComponent
+					? typeNameHint
+					: _typeNames.Allocate(IdentifierHelper.MakeSafeTypeName(typeNameHint, "Model"));
+				BuildObjectCore(
+					objName: objName,
+					description: schema.Description ?? flattened!.Description,
+					properties: flattened!.Properties,
+					requiredSet: flattened.Required,
+					location: location,
+					hasExtensionData: flattened.HasExtensionData,
+					isAbstract: false,
+					baseTypeFqn: null,
+					discriminatorPropertyName: null,
+					derivedTypes: default,
+					reservedBaseMemberNames: null);
+				return new TypeRef(TypeRefKind.NamedObject, FormatTypeFqn(objName), IsValueType: false, IsNullable: isNullable);
+			}
+
+			_diagnostics.Add(new(
+				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
+				OpenApiDiagnosticSeverity.Warning,
+				location,
+				"Composite allOf schema contains non-object or unresolvable branches; falling back to JsonNode."));
+			return CreateJsonNodeRef(isNullable: isNullable);
+		}
+
 		var coreType = GetCoreSchemaType(schema);
 
 		// OpenAPI 3.1 多类型联合 (如 type: ["string", "integer"]) -> 降级为 JsonNode + RFOPEN002
@@ -177,7 +469,7 @@ internal sealed class SchemaResolver {
 				OpenApiDiagnosticCodes.SchemaFallbackToJsonNode,
 				OpenApiDiagnosticSeverity.Warning,
 				location,
-				$"Multi-type schema '{coreType}' is not statically mapped in Phase 1; falling back to JsonNode."));
+				$"Multi-type schema '{coreType}' is not statically mapped; falling back to JsonNode."));
 			return CreateJsonNodeRef(isNullable: isNullable);
 		}
 
@@ -232,11 +524,27 @@ internal sealed class SchemaResolver {
 			var objName = isExplicitComponent
 				? typeNameHint
 				: _typeNames.Allocate(IdentifierHelper.MakeSafeTypeName(typeNameHint, "Model"));
-			BuildObject(objName, schema, location, hasExtensionData: hasExplicitAdditionalProps);
+			BuildObjectCore(
+				objName: objName,
+				description: schema.Description,
+				properties: schema.Properties,
+				requiredSet: schema.Required,
+				location: location,
+				hasExtensionData: hasExplicitAdditionalProps,
+				isAbstract: false,
+				baseTypeFqn: null,
+				discriminatorPropertyName: null,
+				derivedTypes: default,
+				reservedBaseMemberNames: null);
 			return new TypeRef(TypeRefKind.NamedObject, FormatTypeFqn(objName), IsValueType: false, IsNullable: isNullable);
 		}
 
-		// 4. 标量与 format 映射
+		// 4. OpenAPI 3.1 const 单值类型推断（无显式 type 时）
+		if (coreType == 0 && !string.IsNullOrEmpty(schema.Const)) {
+			return InferConstPrimitive(schema.Const, isNullable);
+		}
+
+		// 5. 标量与 format 映射
 		return ResolvePrimitive(coreType, schema.Format, isNullable, allowStreamBinary);
 	}
 
@@ -287,21 +595,37 @@ internal sealed class SchemaResolver {
 			Members: members.ToImmutable());
 	}
 
-	private void BuildObject(string objName, IOpenApiSchema schema, string location, bool hasExtensionData) {
+	private void BuildObjectCore(
+		string objName,
+		string? description,
+		IDictionary<string, IOpenApiSchema>? properties,
+		ISet<string>? requiredSet,
+		string location,
+		bool hasExtensionData,
+		bool isAbstract,
+		string? baseTypeFqn,
+		string? discriminatorPropertyName,
+		ImmutableArray<PolymorphicSubtype> derivedTypes,
+		HashSet<string>? reservedBaseMemberNames) {
 		if (_objects.ContainsKey(objName)) {
 			return;
 		}
 
-		var requiredSet = schema.Required;
 		var propNameAllocator = new UniqueNameAllocator();
 		if (hasExtensionData) {
 			propNameAllocator.TryReserveExact("ExtensionData");
 		}
 
+		if (reservedBaseMemberNames is not null) {
+			foreach (var basePropName in reservedBaseMemberNames) {
+				propNameAllocator.TryReserveExact(basePropName);
+			}
+		}
+
 		var props = ImmutableArray.CreateBuilder<PropertyModel>();
-		if (schema.Properties is { Count: > 0 } schemaProps) {
-			foreach (var propKey in schemaProps.Keys.OrderBy(static k => k, StringComparer.Ordinal)) {
-				var propSchema = schemaProps[propKey];
+		if (properties is { Count: > 0 }) {
+			foreach (var propKey in properties.Keys.OrderBy(static k => k, StringComparer.Ordinal)) {
+				var propSchema = properties[propKey];
 				var propLocation = $"{location}.properties.{propKey}";
 				var suggestedSubName = objName + IdentifierHelper.ToPascalCase(propKey, "Prop");
 				var propTypeRef = ResolveSchema(propSchema, suggestedSubName, propLocation);
@@ -325,7 +649,8 @@ internal sealed class SchemaResolver {
 				}
 
 				var csName = propNameAllocator.Allocate(IdentifierHelper.MakeSafeMemberName(propKey, objName, "Property"));
-				var defaultDesc = propSchema.Default?.ToJsonString();
+				var defaultDesc = propSchema.Default?.ToJsonString()
+					?? (!string.IsNullOrEmpty(propSchema.Const) ? $"\"{propSchema.Const}\" (const)" : null);
 
 				props.Add(new PropertyModel(
 					CSharpName: csName,
@@ -341,10 +666,195 @@ internal sealed class SchemaResolver {
 		}
 
 		_objects[objName] = new ObjectModel(
-			objName,
-			schema.Description,
-			props.ToImmutable(),
-			hasExtensionData);
+			Name: objName,
+			Description: description,
+			Properties: props.ToImmutable(),
+			HasExtensionData: hasExtensionData,
+			IsAbstract: isAbstract,
+			BaseTypeFqn: baseTypeFqn,
+			DiscriminatorPropertyName: discriminatorPropertyName,
+			DerivedTypes: derivedTypes);
+	}
+
+	private bool TryFlattenAllOfObject(IOpenApiSchema root, string? skipComponentKey, out FlattenedObjectSpec? spec) {
+		var properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal);
+		var required = new HashSet<string>(StringComparer.Ordinal);
+		var visited = new HashSet<string>(StringComparer.Ordinal);
+		var hasExtensionData = false;
+		string? description = root.Description;
+
+		if (!CollectAllOfRecursive(root, skipComponentKey, visited, properties, required, ref hasExtensionData, ref description)) {
+			spec = null;
+			return false;
+		}
+
+		spec = new FlattenedObjectSpec(properties, required, hasExtensionData, description);
+		return true;
+	}
+
+	private bool CollectAllOfRecursive(
+		IOpenApiSchema schema,
+		string? skipComponentKey,
+		HashSet<string> visitedRefs,
+		Dictionary<string, IOpenApiSchema> properties,
+		HashSet<string> required,
+		ref bool hasExtensionData,
+		ref string? description) {
+		if (schema is OpenApiSchemaReference schemaRef) {
+			var refId = schemaRef.Reference.Id;
+			if (!string.IsNullOrEmpty(refId)) {
+				if (string.Equals(refId, skipComponentKey, StringComparison.Ordinal)) {
+					return true;
+				}
+
+				if (!visitedRefs.Add(refId)) {
+					return true;
+				}
+
+				if (_document.Components?.Schemas is not null && _document.Components.Schemas.TryGetValue(refId, out var compSchema)) {
+					return CollectAllOfRecursive(compSchema, skipComponentKey, visitedRefs, properties, required, ref hasExtensionData, ref description);
+				}
+			}
+
+			if (schemaRef.Target is not null) {
+				return CollectAllOfRecursive(schemaRef.Target, skipComponentKey, visitedRefs, properties, required, ref hasExtensionData, ref description);
+			}
+
+			return false;
+		}
+
+		if (schema.OneOf is { Count: > 0 } || schema.AnyOf is { Count: > 0 }) {
+			return false;
+		}
+
+		var core = GetCoreSchemaType(schema);
+		if (core != 0 && core != JsonSchemaType.Object) {
+			return false;
+		}
+
+		if (string.IsNullOrWhiteSpace(description) && !string.IsNullOrWhiteSpace(schema.Description)) {
+			description = schema.Description;
+		}
+
+		if (schema.AllOf is { Count: > 0 } allOf) {
+			foreach (var branch in allOf) {
+				if (!CollectAllOfRecursive(branch, skipComponentKey, visitedRefs, properties, required, ref hasExtensionData, ref description)) {
+					return false;
+				}
+			}
+		}
+
+		if (schema.Properties is { Count: > 0 } ownProps) {
+			foreach (var (k, v) in ownProps) {
+				properties[k] = v;
+			}
+		}
+
+		if (schema.Required is { Count: > 0 } ownReq) {
+			foreach (var r in ownReq) {
+				required.Add(r);
+			}
+		}
+
+		if (schema.AdditionalProperties is not null) {
+			hasExtensionData = true;
+		}
+
+		return true;
+	}
+
+	private bool IsObjectOrAllOfObject(IOpenApiSchema schema) {
+		if (schema.OneOf is { Count: > 0 } || schema.AnyOf is { Count: > 0 }) {
+			return false;
+		}
+
+		if (schema.Enum is { Count: > 0 }) {
+			return false;
+		}
+
+		if (IsObjectSchema(schema)) {
+			return true;
+		}
+
+		if (schema.AllOf is { Count: > 0 }) {
+			return TryFlattenAllOfObject(schema, skipComponentKey: null, out _);
+		}
+
+		return false;
+	}
+
+	private static bool HasDirectAllOfRefTo(IOpenApiSchema schema, string targetKey) {
+		if (schema.AllOf is not { Count: > 0 } allOf) {
+			return false;
+		}
+
+		foreach (var branch in allOf) {
+			if (branch is OpenApiSchemaReference { Reference.Id: { Length: > 0 } id }
+				&& string.Equals(id, targetKey, StringComparison.Ordinal)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static string? TryExtractDiscriminatorValueFromSubtype(IOpenApiSchema subSchema, string discriminatorPropName) {
+		if (TryReadConstOrSingleEnum(subSchema.Properties, discriminatorPropName, out var found)) {
+			return found;
+		}
+
+		if (subSchema.AllOf is { Count: > 0 } allOf) {
+			foreach (var branch in allOf) {
+				if (branch is not OpenApiSchemaReference
+					&& TryReadConstOrSingleEnum(branch.Properties, discriminatorPropName, out found)) {
+					return found;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	private static bool TryReadConstOrSingleEnum(
+		IDictionary<string, IOpenApiSchema>? properties,
+		string propName,
+		out string? value) {
+		value = null;
+		if (properties is null || !properties.TryGetValue(propName, out var propSchema)) {
+			return false;
+		}
+
+		if (!string.IsNullOrEmpty(propSchema.Const)) {
+			value = propSchema.Const;
+			return true;
+		}
+
+		if (propSchema.Enum is { Count: 1 } singleEnum
+			&& singleEnum[0] is JsonValue jv
+			&& jv.TryGetValue<string>(out var enumStr)
+			&& !string.IsNullOrEmpty(enumStr)) {
+			value = enumStr;
+			return true;
+		}
+
+		return false;
+	}
+
+	private static TypeRef InferConstPrimitive(string constValue, bool isNullable) {
+		if (string.Equals(constValue, "true", StringComparison.OrdinalIgnoreCase)
+			|| string.Equals(constValue, "false", StringComparison.OrdinalIgnoreCase)) {
+			return new(TypeRefKind.Primitive, "bool", IsValueType: true, isNullable);
+		}
+
+		if (int.TryParse(constValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) {
+			return new(TypeRefKind.Primitive, "int", IsValueType: true, isNullable);
+		}
+
+		if (long.TryParse(constValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) {
+			return new(TypeRefKind.Primitive, "long", IsValueType: true, isNullable);
+		}
+
+		return new(TypeRefKind.Primitive, "string", IsValueType: false, isNullable);
 	}
 
 	private static TypeRef ResolvePrimitive(JsonSchemaType coreType, string? format, bool isNullable, bool allowStreamBinary) {

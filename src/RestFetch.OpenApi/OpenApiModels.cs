@@ -124,11 +124,19 @@ internal sealed record PropertyModel(
 	string? DefaultDescription,
 	string? Description);
 
+internal sealed record PolymorphicSubtype(
+	string CSharpTypeFqn,
+	string DiscriminatorValue);
+
 internal sealed record ObjectModel(
 	string Name,
 	string? Description,
 	ImmutableArray<PropertyModel> Properties,
-	bool HasExtensionData);
+	bool HasExtensionData,
+	bool IsAbstract = false,
+	string? BaseTypeFqn = null,
+	string? DiscriminatorPropertyName = null,
+	ImmutableArray<PolymorphicSubtype> DerivedTypes = default);
 
 internal enum ApiParamRole: byte {
 	Path,

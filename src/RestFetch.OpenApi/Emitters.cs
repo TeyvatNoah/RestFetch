@@ -186,9 +186,28 @@ internal static class OpenApiCodeEmitter {
 			AppendXmlSummary(ref sb, objModel.Description, indent: "");
 		}
 
+		if (objModel.IsAbstract && !string.IsNullOrEmpty(objModel.DiscriminatorPropertyName)) {
+			sb.Append("[global::System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = \"");
+			AppendEscapedCSharpString(ref sb, objModel.DiscriminatorPropertyName);
+			sb.Append("\")]\n");
+			if (!objModel.DerivedTypes.IsDefaultOrEmpty) {
+				foreach (var derived in objModel.DerivedTypes) {
+					sb.Append("[global::System.Text.Json.Serialization.JsonDerivedType(typeof(");
+					sb.Append(derived.CSharpTypeFqn);
+					sb.Append("), \"");
+					AppendEscapedCSharpString(ref sb, derived.DiscriminatorValue);
+					sb.Append("\")]\n");
+				}
+			}
+		}
+
 		sb.Append(spec.Accessibility);
-		sb.Append(" sealed record ");
+		sb.Append(objModel.IsAbstract ? " abstract record " : " sealed record ");
 		sb.Append(objModel.Name);
+		if (!string.IsNullOrEmpty(objModel.BaseTypeFqn)) {
+			sb.Append(": ");
+			sb.Append(objModel.BaseTypeFqn);
+		}
 
 		if (objModel.Properties.Length == 0 && !objModel.HasExtensionData) {
 			sb.Append(";\n");

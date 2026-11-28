@@ -81,8 +81,9 @@ public static class OpenApiCodeGenerator {
 		var typeNames = new UniqueNameAllocator();
 		var schemaResolver = new SchemaResolver(document, options, typeNames, diagnostics);
 
-		// Q14 优先级 1: components.schemas 命名优先保留
+		// Q14 优先级 1: components.schemas 命名优先保留 + 多态层级预扫描
 		schemaResolver.ReserveComponentSchemaNames();
+		schemaResolver.DiscoverPolymorphicHierarchies();
 
 		// Q14 优先级 2 + Q11: JsonSerializerContext 命名
 		var desiredContextName = ResolveDesiredJsonContextName(document, options);
