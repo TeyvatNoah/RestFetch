@@ -76,6 +76,11 @@
 		<!-- for icon -->
 		<!-- <None Include="images\icon.png" Pack="true" PackagePath="\"/> -->
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi.YamlReader" />
+    <PackageReference Include="ZString" />
+  </ItemGroup>
 	<!-- 给nuget pack收集源生成器的dll及其依赖项dll并打包到analyzers/dotnet/cs -->
 	<!-- <Target Name="_PackSourceGeneratorDlls">
 		<ItemGroup>

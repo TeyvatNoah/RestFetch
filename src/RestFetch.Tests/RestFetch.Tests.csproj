@@ -65,6 +65,7 @@
 	<ItemGroup>
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
 		<ProjectReference Include="../RestFetch.Extensions/RestFetch.Extensions.csproj" />
+		<ProjectReference Include="../RestFetch.OpenApi/RestFetch.OpenApi.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

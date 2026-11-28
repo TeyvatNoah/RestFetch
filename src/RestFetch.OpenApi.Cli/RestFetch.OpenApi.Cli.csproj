@@ -10,6 +10,9 @@
 		<ToolCommandName>rfapi</ToolCommandName>
 		<PackageId>RestFetch.OpenApi.Cli</PackageId>
 		<Description>RestFetch OpenAPI CLI</Description>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<PackageLicenseFile>LICENSE</PackageLicenseFile>
+		<RuntimeIdentifiers>win-x64;osx-arm64;linux-x64;linux-arm64;any</RuntimeIdentifiers>
 
 		<!-- <TargetFrameworks>net10.0;netstandard2.1;</TargetFrameworks> -->
 		<OutputType>Exe</OutputType>
@@ -43,36 +46,16 @@
 		<PlatformTarget Condition="'$(Arch)'=='arm'">ARM</PlatformTarget>
 		<PlatformTarget Condition="'$(Arch)'=='arm64'">ARM64</PlatformTarget>
 		<!-- RID -->
-		<RuntimeIdentifier>$(RID)</RuntimeIdentifier>
-		<!-- <RuntimeIdentifiers>win-x64;linux;linux-x64;linux-musl-x64;linux-arm;linux-arm64;linux-musl-arm64;osx-arm64</RuntimeIdentifiers> -->
+		<RuntimeIdentifier Condition="'$(RID)' != ''">$(RID)</RuntimeIdentifier>
 
-		<!-- 生成调试信息 -->
-		<!-- pdb文件位置和名称 -->
-		<!-- <PdbFile>$(Exefile)</PdbFile> -->
-
-		<!-- 单文件和selfcontained -->
-		<!-- <PublishSelfContained>true</PublishSelfContained>
-		<PublishSingleFile>true</PublishSingleFile> -->
-
-		<!-- R2R,和AOT互斥,建议JIT下启用 -->
-		<!-- <PublishReadyToRun>true</PublishReadyToRun>
-		<PublishReadyToRunComposite>true</PublishReadyToRunComposite>
-		<PublishReadyToRunEmitSymbols>true</PublishReadyToRunEmitSymbols> -->
-
-		<!-- AOT -->
-		<PublishAot>true</PublishAot>
+		<!-- AOT (仅在指定非 any 的原生 RID 时启用，避免跨 OS 打包 any 便携包时触发 ILC) -->
+		<PublishAot Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'any'">true</PublishAot>
 		<OptimizationPreference>speed</OptimizationPreference>
 		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 
-		<!-- JIT & PGO -->
-		<!-- <TieredPGO>true</TieredPGO>
-		<TieredCompilation>true</TieredCompilation>
-		<TieredCompilationQuickJit>true</TieredCompilationQuickJit>
-		<TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops> -->
-
 		<!-- trim -->
-		<PublishTrimmed>true</PublishTrimmed>
+		<PublishTrimmed Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'any'">true</PublishTrimmed>
 		<TrimMode>full</TrimMode>
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
@@ -84,6 +67,7 @@
 		<DebuggerSupport>true</DebuggerSupport>
 		<!-- 裁剪分析 -->
 		<EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+		<IsAotCompatible>true</IsAotCompatible>
 
 		<!-- runtime -->
 		<!-- GC -->
@@ -110,8 +94,14 @@
 			<DependentUpon>file.tt</DependentUpon>
 		</Compile>
 	</ItemGroup> -->
-	<!-- <ItemGroup>
-		<None Include="README.md" Pack="true" PackagePath="\"/>
-		<None Include="LICENSE" Pack="true" PackagePath="\"/>
-	</ItemGroup> -->
+	<ItemGroup>
+		<None Include="README.md" Pack="true" PackagePath="\" />
+		<None Include="LICENSE" Pack="true" PackagePath="\" />
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="../RestFetch.OpenApi/RestFetch.OpenApi.csproj" />
+		<PackageReference Include="XenoAtom.CommandLine" />
+		<PackageReference Include="XenoAtom.Terminal" />
+		<PackageReference Include="Kurukuru" />
+	</ItemGroup>
 </Project>
