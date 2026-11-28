@@ -365,11 +365,24 @@ services.AddRestFetchApi<IUsersContract, UsersApi>("https://api.example.com");
 - 为所有涉及 JSON 序列化/反序列化的方法显式提供 `[Body(JsonContext = typeof(...))]` 与 `[Response(JsonContext = typeof(...))]`（未提供时源生成器会发出 `RestFetch0100` Info 提示）。
 - 当 `JsonSerializerIsReflectionEnabledByDefault=false`（Native AOT 默认配置）且遗漏 `JsonContext` 时，运行时会立即抛出带有明确修复指引的 `InvalidOperationException`，避免隐晦裁剪崩溃。
 
+### 11. 从 OpenAPI 3.0 / 3.1 生成客户端（`rfapi` / `RestFetch.OpenApi`）
+
+无需手写 DTO、`JsonSerializerContext` 与 API 声明，使用官方 Native AOT 工具 `rfapi` 直接从 OpenAPI JSON/YAML 生成零反射 RestFetch 客户端：
+
+```bash
+dotnet tool install -g RestFetch.OpenApi.Cli
+rfapi generate -i ./openapi.yaml -o ./Generated -n MyApp.Clients --clean
+```
+
+- 默认分目录输出 `Models/*.RestFetch.g.cs`（属性式 `sealed record` 与 AOT 安全枚举）、`*JsonContext.RestFetch.g.cs` 与 `Apis/*Api.RestFetch.g.cs`（`sealed partial class : IRestFetchApi<TSelf>`），`--clean` 仅清理 `*.RestFetch.g.cs`，保留手写 `partial` 扩展。
+- 支持 `rfapi completion bash|zsh|fish|powershell` 自动补全；也可直接引用 [RestFetch.OpenApi](./src/RestFetch.OpenApi/README.md) 在代码中编程调用 `OpenApiCodeGenerator.Generate(...)`。详情见 [RestFetch.OpenApi.Cli 使用说明](./src/RestFetch.OpenApi.Cli/README.md)。
+
 ---
 
 ## 文档与参考
 
 - **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、`RestFetch.WebUtilities` 与编译期诊断码
+- **[OpenAPI 代码生成引擎（RestFetch.OpenApi）](./src/RestFetch.OpenApi/README.md)** 与 **[CLI 工具（rfapi）](./src/RestFetch.OpenApi.Cli/README.md)**
 - **[HTTP 请求库设计文档](./docs/HTTP请求库设计文档.md)** — 完整架构设计与执行契约
 - **[架构决策记录（ADR）](./docs/adr/)** 与 **[领域术语表](./GLOSSARY.md)**
 - **[性能基准测试报告](./docs/Benchmark-Report.md)** — 对标 Refit 17.0.0 纯源生成器与裸 `HttpClient` 的 6 路径实测

@@ -1,2 +1,79 @@
-# cs-lib-template
-csharp lib template
+# RestFetch.OpenApi
+
+**RestFetch.OpenApi** 是 [RestFetch](https://github.com/TeyvatNoah/RestFetch) 的 OpenAPI 3.0 / 3.1（兼容 Swagger 2.0）编译前置代码生成引擎。它将 JSON/YAML OpenAPI 契约纯内存转换为 100% 兼容 `RestFetch.SourceGenerator`、`System.Text.Json` 源生成与 **Native AOT 零反射** 的 C# 源码。
+
+> 如果你希望直接在命令行生成代码，请安装配套的 Native AOT 工具包 **[RestFetch.OpenApi.Cli](https://www.nuget.org/packages/RestFetch.OpenApi.Cli)**（命令名 `rfapi`）。
+
+## 特性
+
+- **零外部 SDK 泄漏**：基于 `Microsoft.OpenApi` + `Microsoft.OpenApi.YamlReader` 解析 JSON/YAML，纯内存输出 `ImmutableArray<GeneratedSourceFile>`，无磁盘 I/O 副作用。
+- **Native AOT 原生友好**：
+  - DTO 生成为属性式 `sealed record`（含 `[JsonPropertyName]`、`required` 与可空注解、`[JsonExtensionData]`）。
+  - 字符串枚举生成泛型 `[JsonConverter(typeof(JsonStringEnumConverter<TEnum>))]` 与 `[JsonStringEnumMemberName]`；整数枚举支持 `x-enumNames` / `x-enum-varnames`。
+  - 自动汇总全部模型及顶层集合类型，生成 `sealed partial class <Prefix>JsonContext : JsonSerializerContext`。
+  - API 组生成为 `sealed partial class <Tag>Api : IRestFetchApi<TSelf>`，零同名重载、全限定类型名，直接交由 `RestFetch.SourceGenerator` 生成零开销请求实现。
+- **确定性与可预测降级**：输出按名称与路径稳定排序（Git diff 友好）；遇到暂不支持的复杂特性输出结构化 `OpenApiDiagnostic`（`RFOPEN001`–`RFOPEN007`）并安全降级，保证生成结果始终可编译。
+
+## 快速开始
+
+```bash
+dotnet add package RestFetch.OpenApi
+```
+
+```csharp
+using RestFetch.OpenApi;
+
+var spec = await File.ReadAllTextAsync("petstore.yaml");
+
+var result = OpenApiCodeGenerator.Generate(spec, new OpenApiGeneratorOptions {
+	Namespace = "MyApp.Clients.Petstore",
+	SingleFile = false,
+	GroupByTag = true,
+	EmitBaseAddress = true,
+	EmitXmlDocs = true,
+	IgnoreNullValuesWhenWriting = true,
+	IncludeUnusedSchemas = true,
+	UseImmutableCollections = false,
+	ClassAccessibility = "public"
+});
+
+if (result.HasErrors) {
+	foreach (var d in result.Diagnostics) {
+		Console.Error.WriteLine($"[{d.Code}] ({d.Location}): {d.Message}");
+	}
+	return;
+}
+
+foreach (var file in result.Files) {
+	Console.WriteLine($"=== {file.RelativePath} ===");
+	Console.WriteLine(file.Content);
+}
+```
+
+## `OpenApiGeneratorOptions` 配置项
+
+| 属性 | 默认值 | 说明 |
+| --- | --- | --- |
+| `Namespace` | `"RestFetch.Generated"` | 所有生成的 DTO、枚举、`JsonSerializerContext` 与 API 组的统一命名空间 |
+| `JsonContextName` | `null` | 自定义 `JsonSerializerContext` 类名；默认由 `info.title` 派生（回退 `OpenApiJsonContext`） |
+| `DefaultGroupName` | `"Default"` | 无 Tag 操作或关闭 Tag 分组时的默认 API 组名（生成 `<Name>Api`） |
+| `GroupByTag` | `true` | 是否按首个 Tag 拆分 API 组；`false` 时全部合并至单一默认组 |
+| `SingleFile` | `false` | `false` 按目录拆分 `Models/`、`Apis/` 与 `JsonContext`；`true` 合并输出为单个 `.RestFetch.g.cs` |
+| `EmitBaseAddress` | `true` | 从 `servers[0].url` 展开并生成静态 `[BaseAddress]`（相对路径自动拼入各方法路由） |
+| `EmitXmlDocs` | `true` | 从 `summary` / `description` / `default` / `readOnly` / `writeOnly` 生成 XML 文档注释 |
+| `IgnoreNullValuesWhenWriting` | `true` | 在 `JsonSerializerContext` 上标注 `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` |
+| `IncludeUnusedSchemas` | `true` | 是否输出未直接被端点引用的 `components.schemas`（方便自定义错误模型复用） |
+| `UseImmutableCollections` | `false` | 数组 Schema 映射为 `IReadOnlyList<T>`（默认 `List<T>`） |
+| `ClassAccessibility` | `"public"` | 生成类型可见性：`"public"` 或 `"internal"` |
+
+## 诊断码
+
+| 诊断码 | 默认级别 | 说明 |
+| --- | --- | --- |
+| `RFOPEN001` | `Error` | OpenAPI 文档语法/格式解析错误（中止输出，不返回任何文件） |
+| `RFOPEN002` | `Warning` | 复杂组合 Schema、多类型联合或未解析 `$ref` 降级为 `JsonNode` |
+| `RFOPEN003` | `Warning` | 暂不支持的请求/响应媒体类型（跳过请求体或响应回退为 `Task<string>`） |
+| `RFOPEN004` | `Warning` | 深层嵌套或无结构对象型 Query 参数跳过（单层对象 Query 会自动展平） |
+| `RFOPEN005` | `Warning` | `in: cookie` 参数跳过（RestFetch 默认禁用隐式 Cookie 容器） |
+| `RFOPEN006` | `Info` | 缺失 `servers` 或模板变量无默认值，省略静态 `[BaseAddress]` |
+| `RFOPEN007` | `Warning` | 不支持的非标准 HTTP 动词已跳过 |
