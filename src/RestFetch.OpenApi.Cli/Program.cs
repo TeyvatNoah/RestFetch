@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 
 using Kurukuru;
@@ -11,8 +12,19 @@ using XenoAtom.Terminal;
 namespace RestFetch.OpenApi.Cli;
 
 internal static class Program {
-	private const string ToolVersion = "0.1.0";
 	private const string GeneratedFilePattern = "*.RestFetch.g.cs";
+	private static readonly string s_toolVersion = ResolveToolVersion();
+
+	private static string ResolveToolVersion() {
+		var info = typeof(Program).Assembly
+			.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+		if (!string.IsNullOrWhiteSpace(info)) {
+			var plusIdx = info.IndexOf('+');
+			return plusIdx > 0 ? info[..plusIdx] : info;
+		}
+
+		return typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+	}
 
 	public static Task<int> Main(string[] args)
 		=> RunAsync(args, runConfig: null);
@@ -91,7 +103,7 @@ internal static class Program {
 
 		return new CommandApp("rfapi", "Generate AOT-friendly RestFetch clients and DTOs from OpenAPI 3.0/3.1 specifications") {
 			new CommandUsage(),
-			new VersionOption(ToolVersion),
+			new VersionOption(s_toolVersion),
 			new HelpOption(),
 			generateCommand,
 			new CompletionCommands()
