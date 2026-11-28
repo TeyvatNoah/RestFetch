@@ -1,397 +1,377 @@
 # RestFetch
 
-RestFetch is a C# HTTP client library that uses a source generator to turn annotated API definitions into request clients at compile time. It aims to keep API declarations concise while providing control over request and response processing.
+**RestFetch** 是一个基于 C# Roslyn 增量源生成器的声明式 HTTP 客户端库，专为 **Native AOT**、**IL 裁剪（Full Trimming）** 以及**低/零额外堆分配热路径**设计。
 
-## Highlights
+通过在 `partial class` 或 `partial interface` 上使用特性声明请求契约，RestFetch 在编译期生成强类型、静态分发、无运行时反射的 HTTP 客户端代码，并彻底解耦底层传输实现（默认内置 `HttpClientProxy`，同时支持替换为任意自定义传输层）。
 
-- Compile-time generated clients, designed to work well with trimming and Native AOT.
-- Attribute-based definitions for HTTP methods, paths, query strings, headers, metadata, and request bodies.
-- Customizable serializers, deserializers, transport proxies, and lifecycle hooks.
-- Method- and API-group-level retry and timeout configuration.
-- Support for `Task<T>`, `ValueTask<T>`, raw responses, streams, JSON, and server-sent events.
-- Optional `IHttpClientFactory` integration.
+## 核心特性
 
-## Installation
+- **编译期源生成 & Native AOT 零反射**：编译期生成全部请求构造、参数编码、序列化/反序列化与 Hook 调度代码，通过 `PublishAot=true` + `TrimMode=full` + `JsonSerializerIsReflectionEnabledByDefault=false` 全裁剪验证。
+- **极致热路径性能**：静态泛型分发 + `ZString` / `IQueryStringAppender<T>` 零分配 Query 拼接 + `HeaderCollection` 静态前缀 Copy-on-Write + 硬件 SIMD 向量化 SSE 解析。在 `.NET 11` 实测中，相比 **Refit 17.0.0 纯源生成器模式**，各核心 HTTP 路径**延迟降低 28%–49%、托管堆分配减少 16%–68%**（详见 [性能基准测试报告](./docs/Benchmark-Report.md) 与 [URL 编解码基准报告](./docs/UrlCodec-Benchmark-Report.md)）。
+- **底层传输完全解耦**：通过 `IHttpClientProxy<TSelf, TResponse>` 与 `IHttpClientProxyService<TResponse>` 抽象，不强绑定 BCL `HttpClient` 或 `HttpResponseMessage`，可自由接入 `SocketsHttpHandler`、`IHttpClientFactory` 或原生 FFI 传输层。
+- **细粒度生命周期与资源托管**：提供 `[BeforeSend]`、`[AfterResponse]`、`[ExceptionFactory]`、`[OnSuccess]`、`[OnError]`、`[OnSseEventError]` 等静态 Hook，并通过分作用域同步 `ResourceManager` 保证正常/重试/异常路径下零资源泄漏。
+- **内置 Polly v8 弹性管道**：同时支持编译期特性与运行时 Fluent 配置的 `[Retry]` 与 `[Timeout]`（区分单次 `AttemptTimeout` 与全局 `TotalTimeout`），内建非幂等方法/不可重放请求体防线、`Retry-After` 响应头解析与剩余预算剪枝。
+- **一等流式与 SSE 支持**：原生支持 `Stream`、`IAsyncEnumerable<T>`（JSON 数组流 / SSE）、`SseEvent<T>`、`SseItem<T>` 与 `IObservable<T>`，支持逐事件错误隔离。
 
-Install the core package:
+---
+
+## 安装
+
+安装核心包（聚合了运行时、公共契约、源生成器与 `RestFetch.WebUtilities`）：
 
 ```shell
 dotnet add package RestFetch.Core
 ```
 
-For dependency-injection integration with `IHttpClientFactory`, also install:
+如需在 ASP.NET Core / Generic Host 中集成依赖注入与 `IHttpClientFactory`：
 
 ```shell
 dotnet add package RestFetch.Extensions
 ```
 
-The repository currently targets `net11.0`; use a .NET SDK and target framework compatible with the package version you install. The core package provides the runtime API and source-generator integration.
+如仅需独立使用高性能 QueryString 序列化器与零拷贝 `PipeReader` SSE 解析器：
 
-## Quick start
+```shell
+dotnet add package RestFetch.WebUtilities
+```
 
-Declare a `partial` API class that implements `IRestFetchApi<TSelf>`. Mark each request method with an HTTP method attribute and declare how its parameters map to the request:
+> 当前仓库面向 `.NET 11`（`net11.0`），源生成器面向 `netstandard2.0`。
+
+---
+
+## 快速开始
+
+### 1. 使用 `partial class` 声明 API（推荐）
+
+声明一个 `sealed partial class` 并实现 `IRestFetchApi<TSelf>`；在 Native AOT 环境下搭配 `System.Text.Json` 源生成上下文 `JsonSerializerContext`：
 
 ```csharp
+using System.Text.Json.Serialization;
 using RestFetch;
 
-public sealed record User(int Id, string Name);
+public sealed record User(int Id, int Age, string Name);
+
+[JsonSerializable(typeof(User))]
+public sealed partial class AppJsonContext: JsonSerializerContext;
 
 [BaseAddress("https://api.example.com")]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Get("/users/{id}")]
-    public partial Task<User?> GetUser(
-        [Param] int id,
-        [Query("include")] string? include,
-        CancellationToken cancellationToken);
+[Header("Accept", "application/json")]
+public sealed partial class UsersApi: IRestFetchApi<UsersApi> {
+	[Get("/users/{id}")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial Task<User?> GetUser(
+		[Param] int id,
+		[Query("include")] string? include = null,
+		CancellationToken cancellationToken = default);
+
+	[Post("/users")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial Task<User> CreateUser(
+		[Body(JsonContext = typeof(AppJsonContext))] User user,
+		CancellationToken cancellationToken = default);
 }
 ```
 
-Create and build the generated client, then call it like an ordinary asynchronous C# method:
+创建并构建客户端实例（**必须在首次发起请求前调用 `.Build()` 冻结配置**）：
 
 ```csharp
 using var api = RestFetchService.For<UsersApi>().Build();
 
-User? user = await api.GetUser(42, "profile", CancellationToken.None);
+var user = await api.GetUser(42, include: "profile");
+var created = await api.CreateUser(new User(7, 28, "Ada"));
 ```
 
-`BaseAddress` can also be supplied at runtime with `RestFetchService.For<UsersApi>(baseAddress)`. A method-level `[BaseAddress]` takes precedence over the runtime value, which in turn takes precedence over the type-level value.
+也可以在运行时覆盖基地址，或传入自定义代理：
 
-An API can also be declared as an interface. The generator creates an `Impl` type; use that generated type when creating the client:
+```csharp
+using var api = RestFetchService.For<UsersApi>("https://staging.example.com").Build();
+```
+
+### 2. 使用 `partial interface` 声明 API（支持接口继承）
+
+声明 `partial interface` 并实现 `IRestFetchApi<IUsersApi.Impl>`，源生成器会在接口内部生成嵌套实现类 `Impl`，支持继承基接口上的 `[BaseAddress]`、`[Header]`、Hook 与 HTTP 方法：
 
 ```csharp
 [BaseAddress("https://api.example.com")]
-public partial interface IUsersApi : IRestFetchApi<IUsersApi.Impl>
-{
-    [Get("/users/{id}")]
-    Task<User?> GetUser([Param] int id);
+[Header("X-App", "RestFetch")]
+public partial interface IBaseApi {
+	[Get("/health")]
+	Task<string> HealthAsync();
+}
+
+[Header("X-Module", "Users")]
+public partial interface IUsersApi: IBaseApi, IRestFetchApi<IUsersApi.Impl> {
+	[Get("/users/{id}")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	Task<User?> GetUserAsync([Param] int id, CancellationToken cancellationToken = default);
 }
 
 using var api = RestFetchService.For<IUsersApi.Impl>().Build();
+var health = await api.HealthAsync();
+var user = await api.GetUserAsync(42);
 ```
 
-## Map parameters to the request
+---
 
-RestFetch separates the main parts of an HTTP request into attributes:
+## 基本功能用法
 
-```csharp
-[Header("Accept", "application/json")]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Get("/users/{id}")]
-    public partial Task<User?> GetUser(
-        [Param] int id,
-        [Query("include")] string? include,
-        [Header("Authorization")] string authorization,
-        [Metadata("traceId")] string traceId,
-        CancellationToken cancellationToken);
+### 1. HTTP 方法与基地址
 
-    [Post("/users")]
-    public partial Task<User?> Create([Body] User user);
-}
-```
+支持全部标准 HTTP 动词特性：`[Get]`、`[Post]`、`[Put]`、`[Patch]`、`[Delete]`、`[Head]`、`[Options]`、`[Connect]`、`[Trace]`。
 
-- `[Param]` fills a `{placeholder}` in the path. By default, the parameter name must match; `[Param("userId")]` specifies an alias. Values are URL-encoded unless `UrlEncode = false`.
-- `[Query]` creates query-string values. It uses the C# parameter name as the key; use `[Query("q")]` to provide another key. `ValueOnly = true` omits the key.
-- `[Header]` supports a named `string` header or a collection of header key/value pairs. Type- and method-level headers are static.
-- `[Metadata]` stores request-scoped values for hooks; metadata is not sent as an HTTP header.
-- `[Body]` marks the request body. Built-in serializers are selected for common types, with JSON as the fallback.
-- `CancellationToken` is accepted without an attribute.
+- 路径支持相对路径（如 `"/users/{id}"`）或完整绝对 URL（如 `"https://other.example.com/ping"`，此时忽略 `BaseAddress`）。
+- 基地址生效优先级：**方法级 `[BaseAddress]` > 运行时 `Client.BaseAddress` > 类型级 `[BaseAddress]`**。
 
-An argument can have only one RestFetch parameter attribute. A method can have only one `[Body]` parameter.
+### 2. 参数映射：`[Param]`、`[Query]`、`[Header]`、`[Metadata]`、`[Body]`
 
-## Customize serialization
-
-Choose a built-in body serializer with `[Body<TSerializer>]`:
-
-```csharp
-[Post("/users")]
-public partial Task<User?> CreateBuffered(
-    [Body<RequestBodySerializer.JsonBuffered>] User user);
-```
-
-For a custom body format, implement `IRequestBodySerializer<TBody, TContent>` and select it on the parameter:
-
-```csharp
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
-public sealed class CreateUserSerializer
-    : IRequestBodySerializer<User, HttpContent>
-{
-    public static ValueTask<HttpContent> Serialize(
-        User? value,
-        JsonSerializerContext? jsonContext,
-        ApiContext context,
-        CancellationToken cancellationToken)
-    {
-        var json = JsonSerializer.Serialize(value);
-        HttpContent content = new StringContent(
-            json,
-            Encoding.UTF8,
-            "application/json");
-        return ValueTask.FromResult(content);
-    }
-}
-
-[Post("/users")]
-public partial Task<User?> Create(
-    [Body<CreateUserSerializer>] User user);
-```
-
-### Buffer JSON for retries with `JsonBody<T>`
-
-Use `JsonBody<T>` when a request may be retried and you want to avoid serializing the same object on every attempt. It is also accepted by the ordinary `[Body]` attribute:
+请求方法的每个参数都必须显式标注角色特性，**只有 `CancellationToken` 允许免注解**；同一参数允许叠加多个角色特性（例如 `[Param][Metadata("uid")] int id`）：
 
 ```csharp
 [BaseAddress("https://api.example.com")]
-[Retry(4)]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Put("/users/{id}")]
-    public partial Task<User?> UpdateUser(
-        [Param] int id,
-        [Body] JsonBody<User> user);
-}
-
-using var api = RestFetchService.For<UsersApi>().Build();
-var update = new User(42, "Ada");
-User? saved = await api.UpdateUser(update.Id, update);
-```
-
-`JsonBody<T>` implicitly converts from `T`, so the call can pass a `User` directly. The JSON is buffered on the first attempt and reused by retries. The request method takes ownership of a `JsonBody<T>` argument by default and disposes it when the request finishes; do not wrap it in `using` or reuse an explicit wrapper after passing it to a request. For explicit construction, `new JsonBody<User>(update, initialCapacity: 32 * 1024)` lets you set the initial buffer capacity. You can also set `[Body(JsonContext = typeof(UserJsonContext))]` to use source-generated JSON metadata.
-
-Implement `IParamSerializer<TValue, TResult>` or `IParamEncodeSerializer<TValue, TResult>` for path values. Implement `IQueryStringSerializer<TValue>` for value-only query serialization or `IAliasQueryStringSerializer<TValue>` when the serializer also needs the query key.
-
-## Choose and customize response deserialization
-
-The return type selects a built-in response deserializer:
-
-```csharp
-[Get("/users/{id}")]
-public partial Task<User?> GetUser([Param] int id);
-
-[Get("/users/{id}")]
-public partial Task<ApiResponse<User?>> GetUserWithStatus([Param] int id);
-
-[Get("/users/{id}")]
-public partial Task<HttpResponseMessage> GetRawResponse([Param] int id);
-```
-
-Built-in response types include JSON objects, `string`, `Stream`, `JsonNode`, `JsonDocument`, `HttpResponseMessage`, `ApiResponse<T>`, and `IAsyncEnumerable<T>`. Use a nullable result such as `Task<User?>` when an empty response is possible. The caller must dispose returned streams, raw responses, and `JsonDocument` instances.
-
-To supply a custom response parser, implement `IResponseBodyDeserializer<TResponse, TResult>`:
-
-```csharp
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
-public sealed class PlainTextDeserializer
-    : IResponseBodyDeserializer<HttpResponseMessage, string>
-{
-    public static async Task<string?> Parse(
-        HttpResponseMessage response,
-        ApiContext context,
-        JsonSerializerContext? jsonContext,
-        CancellationToken cancellationToken)
-    {
-        return await response.Content
-            .ReadAsStringAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-}
-
-[Response<PlainTextDeserializer>]
-[Get("/status")]
-public partial Task<string?> GetStatus();
-```
-
-The open-generic `IResponseBodyDeserializer<TResponse>` form is available when one parser supports multiple result types. For a streaming response, implement `IResponseAsyncEnumerableDeserializer<TResponse>` or its result-specific form; those parsers yield `SseEventResult<T>` values so per-event failures can be handled without conflating them with request-level failures.
-
-For System.Text.Json source generation, pass a `JsonSerializerContext` through `JsonContext`:
-
-```csharp
-using System.Text.Json.Serialization;
-
-[JsonSerializable(typeof(User))]
-internal sealed partial class ApiJsonContext : JsonSerializerContext { }
-
-[Post("/users")]
-public partial Task<User?> Create(
-    [Body(JsonContext = typeof(ApiJsonContext))] User user);
-
-[Get("/users/{id}")]
-[Response(JsonContext = typeof(ApiJsonContext))]
-public partial Task<User?> GetUser([Param] int id);
-```
-
-## Add request and response hooks
-
-Hooks are static implementations of the hook interfaces. They can be attached at API-group or method scope; method-level configuration overrides group-level configuration where both apply.
-
-```csharp
-[BeforeSend<RequestHooks>]
-[AfterResponse<RequestHooks>]
-[OnSuccess<RequestHooks>]
-[OnError<RequestHooks>]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Get("/users/{id}")]
-    public partial Task<User?> GetUser([Param] int id);
-}
-
-public sealed class RequestHooks :
-    IBeforeSendHook,
-    IAfterResponseHook,
-    IOnSuccess,
-    IOnError
-{
-    public static Task BeforeSend(
-        HttpContent? body,
-        ApiContext context,
-        ResourceManager resourceManager,
-        CancellationToken token)
-    {
-        Console.WriteLine($"Sending {context.MethodName}: {context.Url}");
-        return Task.CompletedTask;
-    }
-
-    public static Task AfterResponse(
-        HttpResponseMessage response,
-        ApiContext context,
-        ResourceManager resourceManager,
-        CancellationToken token)
-    {
-        Console.WriteLine((int)response.StatusCode);
-        return Task.CompletedTask;
-    }
-
-    public static Task OnSuccess<T>(
-        T? body,
-        ApiContext context,
-        CancellationToken token)
-    {
-        Console.WriteLine($"Completed {context.MethodName}");
-        return Task.CompletedTask;
-    }
-
-    public static Task OnError(
-        Exception? error,
-        ApiContext context,
-        CancellationToken token)
-    {
-        Console.Error.WriteLine(error);
-        return Task.CompletedTask;
-    }
+public sealed partial class OrdersApi: IRestFetchApi<OrdersApi> {
+	[Get("/tenants/{tenant}/orders/{order.Id}?status=open")]
+	[Header("X-Client", "restfetch")]
+	[Metadata("scope", "orders")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial Task<User?> QueryOrders(
+		[Param("tenant")] string tenantSlug,
+		[Param(UrlEncode = false)] OrderRef order,
+		[Query] int page,
+		[Query("tag")] string[]? tags,
+		[Header("Authorization")] string bearerToken,
+		[Metadata("traceId")] string traceId,
+		CancellationToken cancellationToken = default);
 }
 ```
 
-Use `[ExceptionFactory<T>]` to map a response to an exception. Return `null` to continue without throwing; the default factory throws `RestFetchApiException` for unsuccessful status codes. Use `[OnSseEventError<T>]` to decide whether to skip a failed SSE event (`true`) or stop and route the exception to request-level error handling (`false`).
+- **`[Param]`**：替换路径模板中的 `{placeholder}`；支持指定别名 `[Param("tenant")]`、嵌套属性路径 `{order.Id}`，默认自动 URL 编码（可通过 `UrlEncode = false` 关闭）。
+- **`[Query]`**：默认使用参数名作为键，可通过 `[Query("q")]` 指定别名；支持标量、数组、`IEnumerable<T>`、`IEnumerable<KeyValuePair<string, T>>`、`QueryString`、`FastQueryString`；`ValueOnly = true` 可仅输出值片段；静态路径中已有的 `?fixed=1` 会自动用 `&` 衔接动态参数。
+- **`[Header]`**：
+  - 类型级 / 方法级为静态请求头，方法级覆盖类型级同名头，传 `null`（`[Header("X-Key", null)]`）可显式取消继承的静态头。
+  - 参数级支持 `[Header("X-Token")] string? token`、`MediaTypeHeaderValue` 或无参 `[Header] IEnumerable<KeyValuePair<string, string>>? headers`。
+- **`[Metadata]`**：写入 `ApiContext.Metadata` 供 Hook / 代理使用（**不会作为 HTTP Header 发送**）；在默认 `HttpClientProxy` 中同步写入 `HttpRequestMessage.Options`。
 
-`[IdGenerator<T>]` selects a custom `IRequestIdGenerator`. Hooks receive the request's `ApiContext`; register disposable intermediate resources with the `ResourceManager` argument when they must live until request cleanup.
+### 3. 请求体 `[Body]`、重试复用 `JsonBody<T>` 与文件上传
 
-## Response streams and SSE
-
-`IAsyncEnumerable<T>` can represent a JSON array or a server-sent event stream; the response `Content-Type` determines which built-in parser is used. To receive SSE metadata as well as `data`, use `RestFetch.WebUtilities.SseEvent<T>`:
+每个请求方法最多声明一个 `[Body]` 参数。使用默认 `[Body]` 时，源生成器会根据参数类型自动路由到对应的内置转换器，也可通过 `[Body<TSerializer>]` 显式指定：
 
 ```csharp
+[BaseAddress("https://api.example.com")]
+public sealed partial class ContentApi: IRestFetchApi<ContentApi> {
+	// 默认路由为 RequestBodySerializer.Json (流式 JsonContent)
+	[Post("/users")]
+	public partial Task<User?> CreateUser([Body(JsonContext = typeof(AppJsonContext))] User user);
+
+	// 显式指定内存缓冲 JSON 序列化 (带 Content-Length)
+	[Post("/users/buffered")]
+	public partial Task<User?> CreateBuffered(
+		[Body<RequestBodySerializer.JsonBuffered>(JsonContext = typeof(AppJsonContext))] User user);
+
+	// JsonBody<T>: 首次发送时延迟序列化到 ArrayPool<byte>, 重试时直接复用缓冲且自动归还
+	[Put("/users/{id}")]
+	[Retry(3)]
+	public partial Task<User?> UpdateUser(
+		[Param] int id,
+		[Body(JsonContext = typeof(AppJsonContext))] JsonBody<User> user);
+
+	// 表单提交 (application/x-www-form-urlencoded)
+	[Post("/oauth/token")]
+	public partial Task<string> ExchangeToken(
+		[Body<RequestBodySerializer.Form>] Dictionary<string, string?> form);
+
+	// 异步可重放流工厂 (支持重试时每次重新打开 Stream)
+	[Post("/blobs")]
+	[Retry(2, AllowUnsafeHttpMethod = true)]
+	public partial Task<string> UploadStream([Body] IStreamFactory streamFactory);
+
+	// Multipart 文件上传 (RestFetchFileInfo 为 FileInfo 附加表单字段名与文件名)
+	[Post("/files")]
+	public partial Task<string> UploadFile(
+		[Body<RequestBodySerializer.MultipartFormData>] RestFetchFileInfo file);
+}
+```
+
+> **`JsonBody<T>` 所有权提示**：`JsonBody<T>` 支持从 `T` 隐式转换（可直接传入 `await api.UpdateUser(1, user)`），且请求方法默认接管其所有权并在请求结束时归还池化缓冲区，**切勿在外部再用 `using` 包裹或跨请求复用同一个 `JsonBody<T>` 实例**。
+
+### 4. 响应类型与反序列化
+
+RestFetch 根据方法返回类型自动选择内置反序列化器（支持 `Task`、`ValueTask`、`Task<T>`、`ValueTask<T>`、`IAsyncEnumerable<T>`、`IObservable<T>`）：
+
+| 返回载荷类型 | 行为说明 |
+|---|---|
+| `Task` / `ValueTask` | 不反序列化响应体，自动校验状态码并释放响应 |
+| `string` | 读取纯文本响应体（204/空体返回 `""`） |
+| `T`（自定义 POCO/Record） | 按 `application/json` / `*+json` 反序列化；**非空返回类型若遇 `204` 或 `null` 抛出 `ReturnTypeException`**（可用 `Task<T?>` 或 `[Response(SkipNullableCheck = true)]` 放行） |
+| `JsonNode` / `JsonDocument` | 解析为 DOM（**`JsonDocument` 由调用方负责 `Dispose`**） |
+| `Stream` | 返回 `ResponseStream`（调用方释放流时自动一并释放底层 `HttpResponseMessage`） |
+| `HttpResponseMessage` | 返回原始响应对象，**自动跳过 `IExceptionFactory`**，由调用方负责释放 |
+| `ApiResponse<T>` | 返回包含 `StatusCode`、`ReasonPhrase`、`Url`、`Content` 与只读 `Headers` 快照的包装对象（底层响应在返回前即释放） |
+
+如需允许非 2xx 状态码进入正常反序列化流程，可在类或方法上标注 `[AllowAnyStatusCode]`；如需自定义解析器，可实现 `IResponseBodyDeserializer<TResponse, TResult>` 并通过 `[Response<TDeserializer>]` 挂载。
+
+### 5. SSE 流式响应与 `IObservable<T>`
+
+返回 `IAsyncEnumerable<T>` 时为**冷流（延迟执行）且单次消费**（二次迭代抛出 `InvalidOperationException`），并在迭代完成、提前 `break` 或异常退出时自动释放底层响应与流：
+
+```csharp
+using System.Net.ServerSentEvents;
 using RestFetch.WebUtilities;
 
-[Get("/events")]
-public partial IAsyncEnumerable<SseEvent<Notification>> Watch(
-    [Query] int userId,
-    CancellationToken cancellationToken);
-```
-
-The request begins when enumeration starts. `SseEvent<T>` exposes `Id`, `Event`, `Retry`, and `Data`; the .NET `SseItem<T>` type is also supported.
-
-## Configure retry and timeout
-
-Compile-time settings can be placed on the API group or an individual method:
-
-```csharp
-[Retry(4)]
 [BaseAddress("https://api.example.com")]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Get("/users/{id}")]
-    [Timeout(AttemptTimeout = 2, TotalTimeout = 10)]
-    public partial Task<User?> GetUser([Param] int id);
+public sealed partial class StreamApi: IRestFetchApi<StreamApi> {
+	// 自动按 Content-Type 路由: text/event-stream 走 SSE, application/json 走 JSON 数组流
+	[Get("/chat/completions")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial IAsyncEnumerable<User?> StreamTokens(CancellationToken cancellationToken = default);
+
+	// 携带完整 SSE 元数据 (Id / Event / Retry / Data), 并自定义单条解析失败时的处理策略
+	[Get("/events")]
+	[OnSseEventError<MySseErrorHandler>]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial IAsyncEnumerable<SseEvent<User?>> WatchEvents(CancellationToken cancellationToken = default);
+
+	// 响应式推流包装 (Subscribe 时发起请求, Dispose 订阅即取消请求)
+	[Get("/events")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial IObservable<User?> ObserveEvents();
 }
 ```
 
-Runtime options are configured before `Build()`:
+- `SseEvent<T>`、`SseEvent`（纯字符串数据）和 BCL `SseItem<T>` 均开箱即用。
+- `IOnSseEventError.OnSseEventError(...)` 返回 `true` 时跳过损坏事件继续消费（默认行为），返回 `false` 时中止流并转交 `IOnError`。
+
+### 6. 生命周期 Hook
+
+所有 Hook 均为无状态 `static abstract` 接口实现（零实例分配、零虚调用），可挂载在类/接口或方法级（方法级覆盖类型级）：
 
 ```csharp
-using var api = RestFetchService.For<UsersApi>()
-    .AddRetry(new RetryOptions<HttpResponseMessage>(MaxRetryAttempts: 5))
-    .AddTimeout(new TimeoutOptions(AttemptTimeout: 3, TotalTimeout: 15))
-    .Build();
-```
+public sealed class AuthAndLoggingHooks: IBeforeSendHookAny, IAfterResponseHook, IOnSuccess, IOnError {
+	public static Task BeforeSend<TBody>(TBody? body, ApiContext context, ResourceManager rm, CancellationToken ct) {
+		context.EnsureHeaders().Set("X-Request-Id", context.Id.ToString());
+		return Task.CompletedTask;
+	}
 
-The default retry predicate handles HTTP 408, 429, 500, 502, 503, and 504 responses, plus selected transport and timeout failures. It rejects `POST`, `PATCH`, and `CONNECT` unless `AllowUnsafeHttpMethod` is enabled. It also checks body replayability: use `JsonBody<T>` or `IStreamFactory` for replayable content. A non-seekable `Stream` remains unsafe even when `AllowUnsafeRequestBody` is enabled. Method-level runtime configuration is available through `AddRetryFor` and `AddTimeoutFor`.
+	public static Task AfterResponse(HttpResponseMessage resp, ApiContext context, ResourceManager rm, CancellationToken ct) {
+		Console.WriteLine($"[{context.Id}] {(int)resp.StatusCode} {context.Url}");
+		return Task.CompletedTask;
+	}
 
-Use `OnRetry` to observe each retry attempt:
+	public static Task OnSuccess<TBody>(TBody? body, ApiContext context, CancellationToken ct)
+		=> Task.CompletedTask;
 
-```csharp
-using Polly.Retry;
-
-[Retry(4, OnRetry = typeof(RetryLogger))]
-public sealed partial class UsersApi : IRestFetchApi<UsersApi>
-{
-    [Get("/users/{id}")]
-    public partial Task<User?> GetUser([Param] int id);
+	public static Task OnError(Exception? ex, ApiContext context, CancellationToken ct) {
+		Console.Error.WriteLine($"[{context.Id}] {ex?.Message}");
+		return Task.CompletedTask;
+	}
 }
 
-public sealed class RetryLogger : IOnRetry
-{
-    public static ValueTask OnRetry(
-        OnRetryArguments<HttpResponseMessage> arguments)
-    {
-        if (arguments.Context.Properties.TryGetValue(
-                UsersApi.ApiContextKey,
-                out var context))
-        {
-            Console.WriteLine(context.MethodName);
-        }
-
-        return ValueTask.CompletedTask;
-    }
+[BaseAddress("https://api.example.com")]
+[BeforeSend<AuthAndLoggingHooks>]
+[AfterResponse<AuthAndLoggingHooks>]
+[OnSuccess<AuthAndLoggingHooks>]
+[OnError<AuthAndLoggingHooks>]
+public sealed partial class MonitoredApi: IRestFetchApi<MonitoredApi> {
+	[Get("/ping")]
+	public partial Task<string> Ping();
 }
 ```
 
-## Use another HTTP transport
+- 在重试场景下，`BeforeSend` 与 `AfterResponse` 在**每次尝试**都会执行，且每次重试开始前会自动回滚上一次尝试对 `context.Url` 和 `context.Headers` 的修改（例如重算签名时间戳不会重复追加参数）。
+- `BeforeSend` / `AfterResponse` 中创建的临时 `IDisposable` 可调用 `resourceManager.TakeOwnership(...)` 托管给当前尝试作用域自动释放。
 
-Configure the built-in proxy with a custom handler:
+### 7. 重试与超时（Polly v8）
+
+可在编译期通过 `[Retry]` / `[Timeout]` 声明，也可在运行期 `.Build()` 前覆盖或精细调整：
 
 ```csharp
-var handler = new SocketsHttpHandler
-{
-    AutomaticDecompression = DecompressionMethods.All
+[BaseAddress("https://api.example.com")]
+[Retry(MaxRetryAttempts = 3, Delay = 0.5, MaxDelay = 5, UseJitter = true, BackoffType = Polly.DelayBackoffType.Exponential)]
+[Timeout(AttemptTimeout = 2, TotalTimeout = 10)]
+public sealed partial class ResilientApi: IRestFetchApi<ResilientApi> {
+	[Get("/users/{id}")]
+	public partial Task<User?> GetUser([Param] int id, CancellationToken ct = default);
+
+	// 对非幂等 POST 显式放行重试, 并使用可重放的 JsonBody<T>
+	[Post("/users")]
+	[Retry(2, Delay = 0.2, AllowUnsafeHttpMethod = true)]
+	public partial Task<User?> CreateUser([Body(JsonContext = typeof(AppJsonContext))] JsonBody<User> user);
+
+	// 局部关闭继承的重试策略
+	[Get("/fast-fail")]
+	[Retry(Ignore = true)]
+	public partial Task<string> FastFail();
+}
+```
+
+运行时覆盖配置（`Add*For(nameof(...))` 可定向覆盖单个方法，也支持传入原生 Polly `RetryStrategyOptions<T>` / `TimeoutStrategyOptions` / `ResiliencePipeline<T>`）：
+
+```csharp
+using var api = RestFetchService.For<ResilientApi>()
+	.AddRetryFor(nameof(ResilientApi.GetUser), new RetryOptions<HttpResponseMessage>(MaxRetryAttempts: 5, Delay: 0.2))
+	.AddTimeout(new TimeoutOptions(AttemptTimeout: 3, TotalTimeout: 15))
+	.Build();
+```
+
+内置默认安全与调度保障：
+- **默认拒绝非幂等动词**（`POST` / `PATCH` / `CONNECT`）与**不可重放请求体**（`Stream` 永不允许；`HttpContent`/`HttpRequestMessage` 需 `AllowUnsafeRequestBody = true`），违规则前置抛出 `RestFetchRetryException`。
+- **尊重服务端 `Retry-After` 响应头**：当 `Retry-After > MaxDelay` 或 `TotalTimeout` 剩余预算不足以等待退避时间时，立即放弃重试并将响应交由 `IExceptionFactory`。
+- **零配置零开销**：未配置重试/Polly 超时的方法走直连快速路径，完全不触碰 Polly 管道与 `ResilienceContextPool`。
+
+### 8. 配置 `HttpClientProxy` 与自定义传输层
+
+通过 `HttpClientProxyOptions`（C# 15 `union`）配置自定义 `HttpMessageHandler`、`Func<HttpClient>` 及全局 `SerializerOptions` / `DeserializerOptions`：
+
+```csharp
+var handler = new SocketsHttpHandler {
+	PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+	AutomaticDecompression = System.Net.DecompressionMethods.All
 };
 
-using var proxy = new HttpClientProxy(handler)
-{
-    BaseAddress = "https://api.example.com"
+var options = new HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions(handler) {
+	SharedHandler = false,
+	CompletionOption = HttpCompletionOption.ResponseHeadersRead,
+	DeserializerOptions = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
 };
+
+using var proxy = new HttpClientProxy(options) { BaseAddress = "https://api.example.com" };
+// 传入外部 proxy 时默认 sharedClient = true, api.Dispose() 不会释放外部 proxy
 using var api = RestFetchService.For<UsersApi>(proxy).Build();
 ```
 
-To replace `HttpClient`, implement `IHttpClientProxy<TSelf, TResponse>` and apply `[HttpClientProxy<TProxy>]` to the API group. The response type is part of `IRestFetchApi<TSelf, TResponse>`, so custom transports can use a response type other than `HttpResponseMessage`.
+如需完全替换底层传输（包括使用非 `HttpResponseMessage` 的自定义响应类型），实现 `IHttpClientProxy<TMyProxy, TMyResponse>` 并在 API 组上标注 `[HttpClientProxy<TMyProxy>]` 即可。
 
-When passing an `IHttpClientProxyService<TResponse>` to `RestFetchService.For`, the API treats it as shared and does not dispose it. Dispose an externally created proxy separately, as in the example.
-
-For ASP.NET Core dependency injection, add `RestFetch.Extensions`:
+### 9. 依赖注入（`RestFetch.Extensions`）
 
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
 using RestFetch.Extensions;
 
-services.AddRestFetchApi<UsersApi>("https://api.example.com");
+// 直接注册 partial class API 组 (自动关联命名 IHttpClientFactory 并调用 Build())
+services.AddRestFetchApi<UsersApi>(
+	baseAddress: "https://api.example.com",
+	configure: (api, proxy) => {
+		api.AddTimeout(new TimeoutOptions(AttemptTimeout: 5, TotalTimeout: 20));
+	})
+	.ConfigureHttpClient(client => client.DefaultRequestHeaders.Add("X-Env", "prod"));
+
+// 如需按纯契约接口注入 (注意: TApi 不能继承含 static abstract 的 IRestFetchApi<,>)
+// public interface IUsersContract { Task<User?> GetUser(int id, CancellationToken ct = default); }
+// public sealed partial class UsersApi: IUsersContract, IRestFetchApi<UsersApi> { ... }
+services.AddRestFetchApi<IUsersContract, UsersApi>("https://api.example.com");
 ```
 
-The returned `IHttpClientBuilder` can be used to configure the named `HttpClient`. The extension package also provides interface and keyed-service registration overloads.
+### 10. Native AOT 与裁剪说明
 
-## Learn more
+- 为所有涉及 JSON 序列化/反序列化的方法显式提供 `[Body(JsonContext = typeof(...))]` 与 `[Response(JsonContext = typeof(...))]`（未提供时源生成器会发出 `RestFetch0100` Info 提示）。
+- 当 `JsonSerializerIsReflectionEnabledByDefault=false`（Native AOT 默认配置）且遗漏 `JsonContext` 时，运行时会立即抛出带有明确修复指引的 `InvalidOperationException`，避免隐晦裁剪崩溃。
 
-The [API guide](API.md) contains the attribute reference, exact serializer and hook contracts, retry behavior, transport options, utility types, and a public-type index. Working examples are in [`src/RestFetch.Examples`](src/RestFetch.Examples).
+---
+
+## 文档与参考
+
+- **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、`RestFetch.WebUtilities` 与编译期诊断码
+- **[HTTP 请求库设计文档](./docs/HTTP请求库设计文档.md)** — 完整架构设计与执行契约
+- **[架构决策记录（ADR）](./docs/adr/)** 与 **[领域术语表](./GLOSSARY.md)**
+- **[性能基准测试报告](./docs/Benchmark-Report.md)** — 对标 Refit 17.0.0 纯源生成器与裸 `HttpClient` 的 6 路径实测
+- **[URL 编解码基准报告](./docs/UrlCodec-Benchmark-Report.md)** — 6 种 URL Encode/Decode 实现对比与选型依据
+- **[示例代码](./src/RestFetch.Examples/)** — 涵盖各核心特性的独立运行示例
