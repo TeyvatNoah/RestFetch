@@ -1,0 +1,28 @@
+<Project>
+  <PropertyGroup>
+    <EnableRestFetchOpenApiGeneration Condition="'$(EnableRestFetchOpenApiGeneration)' == ''">true</EnableRestFetchOpenApiGeneration>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <RestFetchOpenApi>
+      <Namespace></Namespace>
+      <JsonContextName></JsonContextName>
+      <DefaultGroupName>Default</DefaultGroupName>
+      <GroupByTag>true</GroupByTag>
+      <SingleFile>false</SingleFile>
+      <EmitBaseAddress>true</EmitBaseAddress>
+      <EmitXmlDocs>true</EmitXmlDocs>
+      <IgnoreNullValuesWhenWriting>true</IgnoreNullValuesWhenWriting>
+      <IncludeUnusedSchemas>true</IncludeUnusedSchemas>
+      <UseImmutableCollections>false</UseImmutableCollections>
+      <ReturnApiResponse>false</ReturnApiResponse>
+      <ClassAccessibility>public</ClassAccessibility>
+      <Strict>false</Strict>
+      <OutputSubDir></OutputSubDir>
+    </RestFetchOpenApi>
+  </ItemDefinitionGroup>
+
+  <PropertyGroup>
+    <_RestFetchOpenApiPropsImported>true</_RestFetchOpenApiPropsImported>
+  </PropertyGroup>
+</Project>

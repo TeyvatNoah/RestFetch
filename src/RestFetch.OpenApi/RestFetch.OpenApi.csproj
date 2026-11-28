@@ -27,13 +27,8 @@
  		<IsAotCompatible>true</IsAotCompatible>
 		<IsTrimmable>true</IsTrimmable>
 
-    <!-- T4模板 -->
-    <!-- <TransformOnBuild>True</TransformOnBuild>
-    <TransformOutOfDateOnly>True</TransformOutOfDateOnly> -->
-
-		<!-- 用来收集源生成器输出目录的dll给nuget pack使用 -->
-		<!-- <SgOutputDir>../RestFetch.SourceGenerator/bin/$(Configuration)/netstandard2.0</SgOutputDir>
-		<TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackSourceGeneratorDlls</TargetsForTfmSpecificContentInPackage> -->
+		<!-- 将任务程序集及其运行时依赖打包到 tasks/net11.0/ 供 MSBuild 加载 -->
+		<TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackOpenApiTaskAssemblies</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
   <!-- Debug配置 -->
@@ -73,24 +68,24 @@
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="LICENSE" Pack="true" PackagePath="\" />
-		<!-- for icon -->
-		<!-- <None Include="images\icon.png" Pack="true" PackagePath="\"/> -->
+    <None Include="build\RestFetch.OpenApi.props" Pack="true" PackagePath="build\RestFetch.OpenApi.props" />
+    <None Include="build\RestFetch.OpenApi.targets" Pack="true" PackagePath="build\RestFetch.OpenApi.targets" />
+    <None Include="buildTransitive\RestFetch.OpenApi.props" Pack="true" PackagePath="buildTransitive\RestFetch.OpenApi.props" />
+    <None Include="buildTransitive\RestFetch.OpenApi.targets" Pack="true" PackagePath="buildTransitive\RestFetch.OpenApi.targets" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.OpenApi" />
     <PackageReference Include="Microsoft.OpenApi.YamlReader" />
     <PackageReference Include="ZString" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
-	<!-- 给nuget pack收集源生成器的dll及其依赖项dll并打包到analyzers/dotnet/cs -->
-	<!-- <Target Name="_PackSourceGeneratorDlls">
-		<ItemGroup>
-			<TfmSpecificPackageFile Include="$(SgOutputDir)/*.dll" PackagePath="analyzers/dotnet/cs" />
-		</ItemGroup>
-	</Target> -->
-	<!-- 给本地monorepo开发传递pkg -->
-	<!-- <Target Name="AddSourceGeneratorAsAnalyzerToReferencingProjects" BeforeTargets="GetTargetPath">
-		<ItemGroup>
-			<TargetPathWithTargetPlatformMoniker Include="$(SgOutputDir)/*.dll" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-		</ItemGroup>
-	</Target> -->
+  <Target Name="_PackOpenApiTaskAssemblies" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <_TaskDepDlls Include="@(RuntimeCopyLocalItems)"
+                    Condition="'%(RuntimeCopyLocalItems.Extension)' == '.dll' And !$([System.String]::Copy('%(RuntimeCopyLocalItems.Filename)').StartsWith('Microsoft.Build'))" />
+      <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="build/tasks/$(TargetFramework)/" />
+      <TfmSpecificPackageFile Include="@(_TaskDepDlls)" PackagePath="build/tasks/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
 </Project>
