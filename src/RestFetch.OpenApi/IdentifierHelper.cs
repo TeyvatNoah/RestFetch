@@ -17,6 +17,11 @@ internal static class IdentifierHelper {
 		"void", "volatile", "while", "required", "record", "init", "file", "scoped", "union"
 	};
 
+	private static readonly HashSet<string> s_recordReservedMemberNames = new(StringComparer.Ordinal) {
+		"EqualityContract", "Equals", "GetHashCode", "ToString", "GetType",
+		"PrintMembers", "MemberwiseClone", "ReferenceEquals", "Deconstruct", "Clone"
+	};
+
 	public static string ToPascalCase(string raw, string fallback = "Item") {
 		if (string.IsNullOrWhiteSpace(raw)) {
 			return fallback;
@@ -73,7 +78,7 @@ internal static class IdentifierHelper {
 		}
 
 		var result = char.ToLowerInvariant(pascal[0]) + pascal[1..];
-		return EscapeKeyword(result);
+		return s_keywords.Contains(result) ? result + "Param" : result;
 	}
 
 	public static string EscapeKeyword(string identifier)
@@ -86,7 +91,8 @@ internal static class IdentifierHelper {
 
 	public static string MakeSafeMemberName(string raw, string containingTypeName, string fallback = "Value") {
 		var pascal = ToPascalCase(raw, fallback);
-		if (string.Equals(pascal, containingTypeName, StringComparison.Ordinal)) {
+		if (string.Equals(pascal, containingTypeName, StringComparison.Ordinal)
+			|| s_recordReservedMemberNames.Contains(pascal)) {
 			pascal += "Value";
 		}
 

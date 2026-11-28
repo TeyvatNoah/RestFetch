@@ -266,7 +266,8 @@ internal sealed class OperationMapper {
 			foreach (var propKey in props.Keys.OrderBy(static k => k, StringComparer.Ordinal)) {
 				var propSchema = props[propKey];
 				var propRequired = param.Required && reqProps is not null && reqProps.Contains(propKey);
-				var propTypeRef = _schemas.ResolveSchema(propSchema, methodStem + IdentifierHelper.ToPascalCase(propKey), $"{paramLocation}.{propKey}");
+				var propTypeRef = NormalizeQueryParamType(
+					_schemas.ResolveSchema(propSchema, methodStem + IdentifierHelper.ToPascalCase(propKey), $"{paramLocation}.{propKey}"));
 				var isNullable = !propRequired || propTypeRef.IsNullable;
 				var csName = paramNameAllocator.Allocate(IdentifierHelper.ToCamelCase(propKey, "query"));
 				var flattened = new ApiParamModel(
@@ -288,13 +289,8 @@ internal sealed class OperationMapper {
 			return;
 		}
 
-		var typeRef = _schemas.ResolveSchema(param.Schema, methodStem + IdentifierHelper.ToPascalCase(param.Name!), paramLocation);
-		// Query 参数若解析为 enum，直接按基础字符串/整型查询参数传值以兼容 RestFetch.WebUtilities.QueryString
-		if (typeRef.Kind is TypeRefKind.NamedEnum or TypeRefKind.JsonNode or TypeRefKind.Dictionary) {
-			typeRef = new TypeRef(TypeRefKind.Primitive, "string", IsValueType: false, typeRef.IsNullable);
-		} else if (typeRef.Kind == TypeRefKind.Array && typeRef.ElementType is { Kind: TypeRefKind.NamedEnum or TypeRefKind.NamedObject or TypeRefKind.JsonNode }) {
-			typeRef = new TypeRef(TypeRefKind.Array, "global::System.Collections.Generic.IEnumerable<string>", IsValueType: false, typeRef.IsNullable);
-		}
+		var typeRef = NormalizeQueryParamType(
+			_schemas.ResolveSchema(param.Schema, methodStem + IdentifierHelper.ToPascalCase(param.Name!), paramLocation));
 
 		var nullable = !param.Required || typeRef.IsNullable;
 		var paramCsName = paramNameAllocator.Allocate(IdentifierHelper.ToCamelCase(param.Name!, "query"));
@@ -569,6 +565,30 @@ internal sealed class OperationMapper {
 
 		return new TypeRef(TypeRefKind.Primitive, "string", IsValueType: false, IsNullable: false);
 	}
+
+	private static TypeRef NormalizeQueryParamType(TypeRef typeRef) {
+		if (IsSupportedQueryScalar(typeRef)) {
+			return typeRef;
+		}
+
+		if (typeRef.Kind == TypeRefKind.Array) {
+			if (typeRef.ElementType is not null && IsSupportedQueryScalar(typeRef.ElementType)) {
+				return typeRef;
+			}
+
+			return new TypeRef(
+				TypeRefKind.Array,
+				"global::System.Collections.Generic.IEnumerable<string>",
+				IsValueType: false,
+				typeRef.IsNullable);
+		}
+
+		return new TypeRef(TypeRefKind.Primitive, "string", IsValueType: false, typeRef.IsNullable);
+	}
+
+	private static bool IsSupportedQueryScalar(TypeRef typeRef)
+		=> typeRef.Kind == TypeRefKind.Primitive
+			&& typeRef.CSharpTypeName is "string" or "int" or "long" or "float" or "double" or "decimal" or "bool";
 
 	private static bool IsFlattenableQueryProperty(IOpenApiSchema? schema) {
 		if (schema is null) {
