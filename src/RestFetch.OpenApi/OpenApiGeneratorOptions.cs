@@ -1,0 +1,25 @@
+namespace RestFetch.OpenApi;
+
+public sealed record OpenApiGeneratorOptions {
+	public string Namespace { get; init; } = "RestFetch.Generated";
+
+	public string? JsonContextName { get; init; }
+
+	public string DefaultGroupName { get; init; } = "Default";
+
+	public bool GroupByTag { get; init; } = true;
+
+	public bool SingleFile { get; init; }
+
+	public bool EmitBaseAddress { get; init; } = true;
+
+	public bool EmitXmlDocs { get; init; } = true;
+
+	public bool IgnoreNullValuesWhenWriting { get; init; } = true;
+
+	public bool IncludeUnusedSchemas { get; init; } = true;
+
+	public bool UseImmutableCollections { get; init; }
+
+	public string ClassAccessibility { get; init; } = "public";
+}
