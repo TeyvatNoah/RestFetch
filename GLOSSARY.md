@@ -49,3 +49,13 @@ _Avoid_: 全局作用域
 **尝试作用域 (Attempt Scope)**:
 单次重试单元（请求体转换 → `BeforeSend` → `SendAsync` → `AfterResponse`）的资源与可变请求状态生命周期；每次重试前自动将 `Url` 与 `Headers` 恢复至请求初始基线，成功时将需延续的资源上移（`Promote`）至请求作用域，失败时在退避前释放并重置。
 _Avoid_: 重试作用域, 单次请求生命周期
+
+### OpenAPI 代码生成
+
+**OpenAPI 代码生成引擎 (OpenAPI Codegen Engine)**:
+位于 `CoreCompile` 之前、将 OpenAPI 契约文档转换为确定性 DTO、`JsonSerializerContext` 与 RestFetch 接口组源码的无副作用纯内存转换管线（`RestFetch.OpenApi`），由前置 CLI（`rfapi`）或构建目标驱动。
+_Avoid_: OpenAPI 源生成器, Swagger 插件
+
+**降级类型 (Fallback Schema Type)**:
+当 OpenAPI Schema 无法在当前阶段无歧义静态映射为强类型 C# 结构时，生成器退化输出为 `JsonNode` 并同步产出结构化诊断码的受控兼容类型。
+_Avoid_: 动态类型, 跳过类型, object 兜底
