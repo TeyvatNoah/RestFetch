@@ -2,12 +2,30 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run build, pack, and verification without pushing to NuGet.org'
+        required: false
+        default: true
+        type: boolean
+      force_openapi_cli:
+        description: 'Force packing/releasing RestFetch.OpenApi.Cli even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
+      version_suffix:
+        description: 'Optional SemVer prerelease suffix for CLI packages (e.g. preview.1)'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
 
 env:
   CI: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 
 permissions:
   id-token: write
@@ -16,6 +34,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      publish_openapi_cli: ${{ steps.cli_gate.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,25 +53,14 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
-          # cache: true
 
       - name: Install Dependencies
         run: dotnet restore -p:Configuration=Release
-        # 如果使用nuget+lock则使用以下命令
-        # run: dotnet restore --locked-mode
 
       - name: Get prev commit
         id: vars
         run: echo "prev_sha=$(git rev-parse HEAD~1)" >> $GITHUB_OUTPUT
 
-      # - name: NuGet login
-      #   uses: NuGet/login@v1
-      #   id: login
-      #   with:
-      #     user: ${{ secrets.NUGET_USER }}
-
-      # - name: Run lint
-      #   run: TODO
       - name: Filter Path
         uses: dorny/paths-filter@v4
         id: changes
@@ -71,7 +80,18 @@ jobs:
             OpenApi:
               - 'src/RestFetch.OpenApi/**'
             OpenApiCli:
+              - 'src/RestFetch.OpenApi/**'
               - 'src/RestFetch.OpenApi.Cli/**'
+
+      - name: Determine OpenApi.Cli Release Gate
+        id: cli_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.OpenApiCli }}" = "true" ] || [ "${{ inputs.force_openapi_cli }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true'
@@ -79,11 +99,11 @@ jobs:
 
       - name: Pack WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true'
-        run: dotnet pack src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
 
       - name: Publish WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
-        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.WebUtilities == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Common
         if: steps.changes.outputs.Common == 'true'
@@ -91,11 +111,11 @@ jobs:
 
       - name: Pack Common
         if: steps.changes.outputs.Common == 'true'
-        run: dotnet pack src/RestFetch.Common/RestFetch.Common.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.Common/RestFetch.Common.csproj --no-build
 
       - name: Publish Common
-        if: steps.changes.outputs.Common == 'true'
-        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.Common == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build SourceGenerator
         if: steps.changes.outputs.SourceGenerator == 'true'
@@ -103,11 +123,11 @@ jobs:
 
       - name: Pack SourceGenerator
         if: steps.changes.outputs.SourceGenerator == 'true'
-        run: dotnet pack src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
 
       - name: Publish SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
-        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.SourceGenerator == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Extensions
         if: steps.changes.outputs.Extensions == 'true'
@@ -115,11 +135,11 @@ jobs:
 
       - name: Pack Extensions
         if: steps.changes.outputs.Extensions == 'true'
-        run: dotnet pack src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
 
       - name: Publish Extensions
-        if: steps.changes.outputs.Extensions == 'true'
-        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.Extensions == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Core
         if: steps.changes.outputs.Core == 'true'
@@ -127,89 +147,196 @@ jobs:
 
       - name: Pack Core
         if: steps.changes.outputs.Core == 'true'
-        run: dotnet pack src/RestFetch.Core/RestFetch.Core.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.Core/RestFetch.Core.csproj --no-build
 
       - name: Publish Core
-        if: steps.changes.outputs.Core == 'true'
-        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.Core == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build OpenApi
-        if: steps.changes.outputs.Core == 'true'
+        if: steps.changes.outputs.OpenApi == 'true'
         run: ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
 
       - name: Pack OpenApi
         if: steps.changes.outputs.OpenApi == 'true'
-        run: dotnet pack src/RestFetch.OpenApi/RestFetch.OpenApi.csproj --no-build
+        run: dotnet pack -c Release src/RestFetch.OpenApi/RestFetch.OpenApi.csproj --no-build
 
       - name: Publish OpenApi
-        if: steps.changes.outputs.OpenApi == 'true'
-        run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: steps.changes.outputs.OpenApi == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
-      - name: Build OpenApi.Cli
-        if: steps.changes.outputs.OpenApiCli == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+  pack-openapi-cli:
+    name: Pack rfapi (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_openapi_cli == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: macos-15
+            rid: osx-arm64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: ubuntu-latest
+            rid: linux-x64
+            pack_pointer: true
+            linux_aot_deps: true
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            pack_pointer: false
+            linux_aot_deps: true
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Pack OpenApi.Cli
-        if: steps.changes.outputs.OpenApiCli == 'true'
-        run: dotnet pack src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj --no-build
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
 
-      - name: Publish OpenApi.Cli
-        if: steps.changes.outputs.OpenApiCli == 'true'
-        run: dotnet nuget push src/RestFetch.OpenApi.Cli/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+      - name: Install Linux Native AOT Prerequisites
+        if: matrix.linux_aot_deps
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
 
-  # release:
-  #   runs-on: windows-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #       with:
-  #         fetch-depth: 0
+      - name: Pack OpenApi.Cli (${{ matrix.rid }})
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          BASE_ARGS=(pack -c Release -p:RestoreLockedMode=false -o ./artifacts/nupkgs)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            BASE_ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
 
-  #     - name: Use Cache
-  #       uses: actions/cache@v4
-  #       with:
-  #         path: ~/.nuget/packages
-  #         key: ${{ runner.os }}-nuget-${{ hashFiles('**/paket.lock') }}
-  #         restore-keys: |
-  #           ${{ runner.os }}-nuget-
+          if [ "${{ matrix.pack_pointer }}" = "true" ]; then
+            dotnet "${BASE_ARGS[@]}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet "${BASE_ARGS[@]}" -r any src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          else
+            dotnet "${BASE_ARGS[@]}" -r "${{ matrix.rid }}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          fi
 
-  #     - name: Install .NET
-  #       uses: actions/setup-dotnet@v4
-  #       with:
-  #         dotnet-version: '9.x'
-  #         # 如果直接用nuget+lock文件则可以使用以下配置而不用cache action
-  #         # cache: true
+          ls -lh ./artifacts/nupkgs
 
-  #     - name: Install Paket
-  #       run: dotnet tool install -g paket
+      - name: Upload CLI Tool Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: rfapi-release-nupkg-${{ matrix.rid }}
+          path: ./artifacts/nupkgs/*.nupkg
+          if-no-files-found: error
 
-  #     - name: Install Dependencies
-  #       run: paket install
-  #       # 如果使用nuget+lock则使用以下命令
-  #       # run: dotnet restore --locked-mode
+  verify-openapi-cli:
+    name: Verify rfapi install (${{ matrix.rid }})
+    needs: pack-openapi-cli
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+    steps:
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
 
-  #     # - name: Run lint
-  #     #   run: TODO
-  #     - name: Filter Path
-  #       uses: dorny/paths-filter@v4
-  #       id: changes
-  #       with:
-  #         filters: |
-  #           TODO:
-  #             - 'src/TODO/**'
-  #           Datastructures:
-  #             - 'src/Datastructures/**'
+      - name: Download All CLI Packages into Local Feed
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-release-nupkg-*
+          merge-multiple: true
+          path: ./feed
 
-  #     - name: Build TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: ./build.ps1 -z -c src/TODO/TODO.csproj
+      - name: Verify All 6 Packages & Native Tool Resolution
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          ls -lh ./feed
 
-  #     - name: Pack TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: dotnet pack src/TODO/TODO.csproj --include-symbols --no-build
+          for expected in \
+            "RestFetch.OpenApi.Cli.[0-9]*.nupkg" \
+            "RestFetch.OpenApi.Cli.any.*.nupkg" \
+            "RestFetch.OpenApi.Cli.win-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.osx-arm64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-arm64.*.nupkg"; do
+            if ! compgen -G "./feed/$expected" > /dev/null; then
+              echo "ERROR: Missing expected package matching $expected"
+              exit 1
+            fi
+          done
 
-  #     - name: Publish TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: Get-Item src/TODO/bin/Release/*.nupkg | % { dotnet nuget push $_.FullName -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json }
+          INSTALL_ARGS=(tool install RestFetch.OpenApi.Cli --add-source ./feed --tool-path ./tool)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            INSTALL_ARGS+=(--prerelease)
+          fi
+          dotnet "${INSTALL_ARGS[@]}"
+
+          if ! compgen -G "./tool/.store/restfetch.openapi.cli/*/restfetch.openapi.cli.$TARGET_RID" > /dev/null; then
+            echo "ERROR: Expected native RID package restfetch.openapi.cli.$TARGET_RID in tool store"
+            exit 1
+          fi
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./tool/rfapi.cmd --version
+          else
+            ./tool/rfapi --version
+          fi
+
+  publish-openapi-cli:
+    name: Publish rfapi to NuGet
+    needs: verify-openapi-cli
+    if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All Verified CLI Packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-release-nupkg-*
+          merge-multiple: true
+          path: ./release-nupkgs
+
+      - name: Push RID Tool Packages First, Pointer Package Last
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -lh ./release-nupkgs
+
+          # Push all 5 RID packages (4 native AOT + portable 'any') first so the pointer
+          # package never resolves to a 404 during NuGet.org indexing.
+          for rid in win-x64 osx-arm64 linux-x64 linux-arm64 any; do
+            for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli."$rid".*.nupkg; do
+              echo "Pushing RID package: $pkg"
+              dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+            done
+          done
+
+          # Push the RID-agnostic pointer package last.
+          for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli.[0-9]*.nupkg; do
+            echo "Pushing pointer package: $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done
