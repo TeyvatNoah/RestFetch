@@ -184,6 +184,8 @@ public sealed class AsyncEnumerableObservable<T>(
 		private readonly CancellationTokenSource _cts = cts;
 		private bool _pumpFinished;
 		private bool _cancelRequested;
+		private bool _cancelling;
+		private bool _disposed;
 
 		public CancellationToken Token => _cts.Token;
 
@@ -194,17 +196,42 @@ public sealed class AsyncEnumerableObservable<T>(
 				}
 
 				_cancelRequested = true;
+				_cancelling = true;
+			}
+
+			try {
 				_cts.Cancel();
+			} finally {
+				var shouldDispose = false;
+				lock (_lock) {
+					_cancelling = false;
+					if (_pumpFinished && !_disposed) {
+						_disposed = true;
+						shouldDispose = true;
+					}
+				}
+
+				if (shouldDispose) {
+					_cts.Dispose();
+				}
 			}
 		}
 
 		public void CompleteAndDisposeCts() {
+			var shouldDispose = false;
 			lock (_lock) {
 				if (_pumpFinished) {
 					return;
 				}
 
 				_pumpFinished = true;
+				if (!_cancelling && !_disposed) {
+					_disposed = true;
+					shouldDispose = true;
+				}
+			}
+
+			if (shouldDispose) {
 				_cts.Dispose();
 			}
 		}

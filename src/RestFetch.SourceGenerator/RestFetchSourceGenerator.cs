@@ -62,6 +62,7 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 		[DiagnosticDescriptors.DuplicateAttributeUsage.Id] = DiagnosticDescriptors.DuplicateAttributeUsage,
 		[DiagnosticDescriptors.InvalidTimeoutConfiguration.Id] = DiagnosticDescriptors.InvalidTimeoutConfiguration,
 		[DiagnosticDescriptors.TimeoutRetryBudgetWarning.Id] = DiagnosticDescriptors.TimeoutRetryBudgetWarning,
+		[DiagnosticDescriptors.InvalidRetryConfiguration.Id] = DiagnosticDescriptors.InvalidRetryConfiguration,
 		[DiagnosticDescriptors.MissingJsonContextInfo.Id] = DiagnosticDescriptors.MissingJsonContextInfo
 	};
 

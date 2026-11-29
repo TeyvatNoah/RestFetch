@@ -245,6 +245,14 @@ internal static class DiagnosticDescriptors {
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
 
+	public static readonly DiagnosticDescriptor InvalidRetryConfiguration = new(
+		"RF0031",
+		"Invalid [Retry] configuration",
+		"Invalid [Retry] configuration on '{0}': {1}",
+		Category,
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
 	public static readonly DiagnosticDescriptor MissingJsonContextInfo = new(
 		"RestFetch0100",
 		"Missing JsonSerializerContext for AOT JSON serialization",

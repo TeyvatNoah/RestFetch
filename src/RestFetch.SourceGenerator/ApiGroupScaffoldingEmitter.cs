@@ -833,8 +833,8 @@ internal static class ApiGroupScaffoldingEmitter {
 				sb.Append("\t\t\tforeach (var (__hk, __hv) in ");
 				sb.Append(dh.ParamName);
 				sb.AppendLine(") {");
-				sb.AppendLine("\t\t\t\tif (__clearedKeys.Add(__hk)) __headers.Remove(__hk);");
-				sb.AppendLine("\t\t\t\t__headers.Add(__hk, __hv);");
+				sb.AppendLine("\t\t\t\tif (__clearedKeys.Add(__hk)) __headers.Set(__hk, __hv);");
+				sb.AppendLine("\t\t\t\telse __headers.Add(__hk, __hv);");
 				sb.AppendLine("\t\t\t}");
 				sb.AppendLine("\t\t}");
 			} else if (dh.IsMediaType) {

@@ -140,6 +140,15 @@ public static class ResilienceHelper {
 						await onRetry(args).ConfigureAwait(false);
 					}
 				} finally {
+					// 释放失败尝试返回的响应对象(如 HttpResponseMessage / HyperResponse / ImpersonateResponse), 防止重试期间泄漏连接或原生堆内存
+					if (args.Outcome.Exception is null) {
+						try {
+							args.Outcome.Result?.Dispose();
+						} catch {
+							// Swallow disposal errors from failed attempt responses.
+						}
+					}
+
 					// ADR-0002: 失败尝试的中间资源必须在 IOnRetry 之后、退避延迟之前释放并 Reset()
 					if (args.Context.Properties.TryGetValue(AttemptStateKey, out var state)) {
 						state.AttemptResourceManager?.Reset(swallowExceptions: true);

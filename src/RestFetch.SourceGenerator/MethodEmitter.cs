@@ -810,17 +810,27 @@ internal static class MethodEmitter {
 			sb.AppendLine(".InTransport = false;");
 		}
 
-		// 4. IAfterResponseHook
+		// 4. IAfterResponseHook (若抛异常则立即释放尚未移交的 __attemptResp)
 		if (m.AfterResponse is { } ar) {
 			var arCfgAwait = ar.ConfigureAwait ? "" : ".ConfigureAwait(false)";
 			sb.Append(indent);
-			sb.Append("\tawait ");
+			sb.AppendLine("\ttry {");
+			sb.Append(indent);
+			sb.Append("\t\tawait ");
 			sb.Append(ar.TypeName);
 			sb.Append(".AfterResponse(__attemptResp, __context, ");
 			sb.Append(rmVar);
 			sb.Append(", __attemptCt)");
 			sb.Append(arCfgAwait);
 			sb.AppendLine(";");
+			sb.Append(indent);
+			sb.AppendLine("\t} catch {");
+			sb.Append(indent);
+			sb.AppendLine("\t\t__attemptResp?.Dispose();");
+			sb.Append(indent);
+			sb.AppendLine("\t\tthrow;");
+			sb.Append(indent);
+			sb.AppendLine("\t}");
 		}
 
 		sb.Append(indent);

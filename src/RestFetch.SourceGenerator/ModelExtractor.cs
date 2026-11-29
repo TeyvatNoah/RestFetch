@@ -1531,8 +1531,7 @@ internal static class ModelExtractor {
 				|| nonNullParamType.SpecialType == SpecialType.System_String
 				|| nonNullParamType is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte }
 				|| nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat) == "global::System.ReadOnlyMemory<byte>"
-				|| IsFileUploadType(nonNullParamType)
-				|| IsFormCollectionType(nonNullParamType);
+				|| IsFileUploadType(nonNullParamType);
 
 			if (!isKnownNonJsonBody
 				&& (nonNullParamType.SpecialType == SpecialType.System_Object
@@ -1908,9 +1907,11 @@ internal static class ModelExtractor {
 		int? maxAttempts = null;
 		var ignore = false;
 		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is int ctorMax) {
-			if (ctorMax == 0) {
+			if (ctorMax < 0) {
+				diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxRetryAttempts cannot be negative" }.ToImmutableArray().AsEquatableArray()));
+			} else if (ctorMax == 0) {
 				ignore = true;
-			} else if (ctorMax > 0) {
+			} else {
 				maxAttempts = ctorMax;
 			}
 		}
@@ -1928,19 +1929,33 @@ internal static class ModelExtractor {
 			switch (named.Key) {
 				case "MaxRetryAttempts":
 					if (named.Value.Value is int ma) {
-						if (ma == 0) {
+						if (ma < 0) {
+							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxRetryAttempts cannot be negative" }.ToImmutableArray().AsEquatableArray()));
+						} else if (ma == 0) {
 							ignore = true;
 							maxAttempts = null;
-						} else if (ma > 0) {
+						} else {
 							maxAttempts = ma;
 						}
 					}
 					break;
 				case "Delay":
-					if (named.Value.Value is double d && d >= 0) delay = d;
+					if (named.Value.Value is double d) {
+						if (double.IsNaN(d) || double.IsInfinity(d) || d < 0) {
+							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "Delay must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							delay = d;
+						}
+					}
 					break;
 				case "MaxDelay":
-					if (named.Value.Value is double md && md >= 0) maxDelay = md;
+					if (named.Value.Value is double md) {
+						if (double.IsNaN(md) || double.IsInfinity(md) || md < 0) {
+							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxDelay must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							maxDelay = md;
+						}
+					}
 					break;
 				case "UseJitter":
 					if (named.Value.Value is bool uj) useJitter = uj;
@@ -1982,6 +1997,10 @@ internal static class ModelExtractor {
 					}
 					break;
 			}
+		}
+
+		if (!ignore && maxDelay is { } mdVal && mdVal < (delay ?? 2.0)) {
+			diagnostics?.Add(new("RF0031", loc, new[] { targetName, $"MaxDelay ({mdVal.ToString(CultureInfo.InvariantCulture)}s) cannot be less than Delay ({(delay ?? 2.0).ToString(CultureInfo.InvariantCulture)}s)" }.ToImmutableArray().AsEquatableArray()));
 		}
 
 		return new RetrySpec(
