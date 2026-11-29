@@ -22,6 +22,11 @@ public sealed class AttemptExecutionState {
 	public TimeSpan TotalTimeout;
 	public TimeSpan PendingDelay;
 	public ResourceManager? AttemptResourceManager;
+	public int AttemptNumber;
+	public string BaseUrl = string.Empty;
+	public bool HadInitialHeaders;
+	public HeaderSnapshot HeaderSnapshot;
+	public TimeoutOptions? TimeoutOptions;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public bool IsTotalTimeoutExpired()

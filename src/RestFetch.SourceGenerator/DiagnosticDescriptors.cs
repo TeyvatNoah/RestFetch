@@ -260,4 +260,12 @@ internal static class DiagnosticDescriptors {
 		Category,
 		DiagnosticSeverity.Info,
 		isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor UnregisteredDiagnostic = new(
+		"RF9999",
+		"Unregistered diagnostic",
+		"RestFetch encountered an unregistered diagnostic '{0}': {1}",
+		Category,
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
 }
