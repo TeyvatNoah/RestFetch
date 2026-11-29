@@ -271,6 +271,12 @@
           "RestFetch.Common": "[0.2.16, )"
         }
       },
+      "restfetch.transport.impersonate": {
+        "type": "Project",
+        "dependencies": {
+          "RestFetch.Common": "[0.2.16, )"
+        }
+      },
       "restfetch.webutilities": {
         "type": "Project",
         "dependencies": {

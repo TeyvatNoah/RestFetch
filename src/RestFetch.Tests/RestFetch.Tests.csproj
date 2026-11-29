@@ -75,6 +75,7 @@
 		<ProjectReference Include="../RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj" />
 		<ProjectReference Include="../RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj" />
 		<ProjectReference Include="../RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj" />
+		<ProjectReference Include="../RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
