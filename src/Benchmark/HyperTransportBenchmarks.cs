@@ -2,28 +2,28 @@ using System.Net;
 
 using BenchmarkDotNet.Attributes;
 
+using RestFetch.Transport.Hyper;
+
 namespace RestFetch.Benchmarks;
 
 /// <summary>
-/// 路线 B 真实接入演示：脱离 BCL HttpClient / HttpResponseMessage，直接绑定自定义 HyperProxy 与 HyperResponse。
-/// 注意体验点：目前自定义 TResponse 需在类级标 [ExceptionFactory] 并在每个方法显式标 [Response&lt;...&gt;] / [Body&lt;...&gt;]。
+/// 正式包 RestFetch.Transport.Hyper 零样板接入示例（依赖 [TransportDefaults] 自动绑定所有默认处理器）。
 /// </summary>
 [HttpClientProxy<HyperProxy>]
-[ExceptionFactory<HyperExceptionFactory>]
 [Header("X-Static", "static-val")]
 public sealed partial class HyperLoopbackApi: IRestFetchApi<HyperLoopbackApi, HyperResponse> {
 	[Get("/users/{id}")]
-	[Response<HyperJsonResponseDeserializer>(JsonContext = typeof(BenchmarkJsonContext))]
+	[Response(JsonContext = typeof(BenchmarkJsonContext))]
 	public partial Task<BenchmarkUser> GetUserAsync([Param] int id, CancellationToken cancellationToken = default);
 
 	[Post("/users")]
-	[Response<HyperJsonResponseDeserializer>(JsonContext = typeof(BenchmarkJsonContext))]
+	[Response(JsonContext = typeof(BenchmarkJsonContext))]
 	public partial Task<BenchmarkUser> CreateUserAsync(
-		[Body<HyperJsonBodySerializer>(JsonContext = typeof(BenchmarkJsonContext))] BenchmarkUser user,
+		[Body(JsonContext = typeof(BenchmarkJsonContext))] BenchmarkUser user,
 		CancellationToken cancellationToken = default);
 
 	[Get("/large")]
-	[Response<HyperJsonResponseDeserializer>(JsonContext = typeof(BenchmarkJsonContext))]
+	[Response(JsonContext = typeof(BenchmarkJsonContext))]
 	public partial Task<List<BenchmarkUser>> GetLargeUsersAsync(CancellationToken cancellationToken = default);
 }
 
@@ -92,10 +92,20 @@ public class HyperVsSocketsSingleRequestBenchmark: IDisposable {
 		_socketsH2Proxy = new HttpClientProxy(h2Handler) { BaseAddress = baseAddr };
 		_socketsH2 = RestFetchService.For<SocketsLoopbackApi>(_socketsH2Proxy).Build();
 
-		_hyperH1Proxy = new HyperProxy(workerThreads: 2, http2Only: false) { BaseAddress = baseAddr };
+		_hyperH1Proxy = new HyperProxy(new HyperClientOptions {
+			WorkerThreads = 2,
+			HttpVersionMode = HyperHttpVersionMode.Http1Only,
+			AutomaticDecompression = false,
+			AllowAutoRedirect = false
+		}) { BaseAddress = baseAddr };
 		_hyperH1 = RestFetchService<HyperResponse>.For<HyperLoopbackApi>(_hyperH1Proxy).Build();
 
-		_hyperH2Proxy = new HyperProxy(workerThreads: 2, http2Only: true) { BaseAddress = baseAddr };
+		_hyperH2Proxy = new HyperProxy(new HyperClientOptions {
+			WorkerThreads = 2,
+			HttpVersionMode = HyperHttpVersionMode.Http2PriorKnowledge,
+			AutomaticDecompression = false,
+			AllowAutoRedirect = false
+		}) { BaseAddress = baseAddr };
 		_hyperH2 = RestFetchService<HyperResponse>.For<HyperLoopbackApi>(_hyperH2Proxy).Build();
 
 		// Warm up connections so pool is hot before measurements
@@ -184,10 +194,20 @@ public class HyperVsSocketsConcurrencyBenchmark: IDisposable {
 		})) { BaseAddress = baseAddr };
 		_socketsH2 = RestFetchService.For<SocketsLoopbackApi>(_socketsH2Proxy).Build();
 
-		_hyperH1Proxy = new HyperProxy(workerThreads: 2, http2Only: false) { BaseAddress = baseAddr };
+		_hyperH1Proxy = new HyperProxy(new HyperClientOptions {
+			WorkerThreads = 2,
+			HttpVersionMode = HyperHttpVersionMode.Http1Only,
+			AutomaticDecompression = false,
+			AllowAutoRedirect = false
+		}) { BaseAddress = baseAddr };
 		_hyperH1 = RestFetchService<HyperResponse>.For<HyperLoopbackApi>(_hyperH1Proxy).Build();
 
-		_hyperH2Proxy = new HyperProxy(workerThreads: 2, http2Only: true) { BaseAddress = baseAddr };
+		_hyperH2Proxy = new HyperProxy(new HyperClientOptions {
+			WorkerThreads = 2,
+			HttpVersionMode = HyperHttpVersionMode.Http2PriorKnowledge,
+			AutomaticDecompression = false,
+			AllowAutoRedirect = false
+		}) { BaseAddress = baseAddr };
 		_hyperH2 = RestFetchService<HyperResponse>.For<HyperLoopbackApi>(_hyperH2Proxy).Build();
 
 		// Warm up connection pools
