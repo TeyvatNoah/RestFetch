@@ -46,7 +46,7 @@
 跨语言异步 FFI 最隐蔽的风险是**取消竞态引发的 UAF（Use-After-Free）与悬空固定缓冲写入**：若 .NET 在 `CancellationToken` 触发时立即 `MemoryHandle.Dispose()` 或回收槽位，而 Rust Tokio 线程恰好同时向该指针写入读取到的字节，将直接破坏托管堆。
 - **不变量**：
   1. 托管侧采用固定槽位 + `uint Generation` 组合的 64 位 `user_data` 句柄（无 `GCHandle` 堆分配），支持 O(1) 回收复用且可检测 ABA 问题；
-  2. Rust 侧每个在途操作绑定 `tokio::sync::oneshot::Sender<()>`，存入 `DashMap<u64, oneshot::Sender<()>>`，在 `tokio::select!` 中竞争取消信号与异步 I/O；
+  2. Rust 侧每个在途操作绑定 `tokio::sync::oneshot::Sender<()>`，存入 `Mutex<HashMap<u64, oneshot::Sender<()>>>`，在 `tokio::select!` 中竞争取消信号与异步 I/O；
   3. **唯一释放点法则**：.NET 侧 `CancellationToken` 回调**只调用 `rf_*_cancel(client, op_id)`，绝不释放 `MemoryHandle` 或提前回收槽位**；只有当 Rust 侧 `tokio::select!` 退出、异步 Future 已被确定性 `drop` 后，Rust 保证**精确调用一次** `on_complete` 回调，由回调统一释放 `MemoryHandle`、完成 `TaskCompletionSource` 并归还槽位。
 
 ### 1.6 现代 Keyed DI：`Add*` 覆盖语义、防脑裂与 `ScopedBaseAddress*Proxy`

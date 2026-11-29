@@ -14,8 +14,8 @@
  DONE 反射回退的裁剪/AOT 告警只能用具名 `[UnconditionalSuppressMessage("Trimming", "IL2026")]` / `[UnconditionalSuppressMessage("AOT", "IL3050")]` 抑制: 裁剪分析作用于编译产物而非源码, `#pragma warning disable` 对它无效(已实测, 加了 `#pragma` 仍然报 `error IL2026`/`IL3050` 并导致 `ilc` 退出码 1)
 
 
- ### TODO
- 之后考虑增加 OpenAPI 模块, 为 OpenAPI 生成 HTTP 接口组定义
+ ### OpenAPI 支持
+ DONE 已落地 `RestFetch.OpenApi`（编译前置 MSBuild Task + 纯内存代码生成引擎）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具），详见 `src/RestFetch.OpenApi/README.md` 与 `docs/OpenApi-Edge-Cases-and-Pitfalls.md`。
 
 
  ## API 设计
@@ -485,7 +485,7 @@ public sealed partial class C1 : global::System.IDisposable, global::RestFetch.I
  里面包含了 `QueryString`, `QueryString<TEncoder>`, `FastQueryString` 三个类型以及一些相关接口
  这三个类型用来处理 QueryString 的序列化以及反序列化, 其中 `QueryString` 和 `QueryString<TEncoder>` 是一个 Key-Value 容器, 比 BCL 和 ASP 中的 QueryString 性能更好, 它们也是默认的序列化器.
  `FastQueryString` 只能序列化, 但性能更好一些
- TODO SSE 消息解析器, 支持自定义流式反序列化(`IResponseAsyncEnumerableDeserializer<TResponse>`, 数据映射器拿到的是未解码的 UTF-8 `ReadOnlySequence<byte>`)
+ DONE SSE 消息解析器(`SseEventParser`)已落地在 `RestFetch.WebUtilities`, 支持自定义流式反序列化(`IResponseAsyncEnumerableDeserializer<TResponse>`, 数据映射器拿到的是未解码的 UTF-8 `ReadOnlySequence<byte>`)
 
  #### 实现细节
  DONE 允许修饰 `nullable` 的类型
@@ -532,7 +532,7 @@ public sealed partial class C1 : global::System.IDisposable, global::RestFetch.I
  ```
  这里 `RequestBodySerializer.Json` 是默认的序列化器, 默认使用流式序列化.
  `RequestBodySerializer.JsonBuffered` 则会将对象序列化为 `byte[]`, 作为 `ByteArrayContent` 被发送, 可以在 `BeforeSendHook` 或 `IHttpClientProxy.SendAsync()` 中取得这个 `ByteArrayContent` 从而取得序列化后的 `byte[]`, 这对于一些要求对 Body 进行签名的 Rest API 有用
- `RequestBodySerializer.Form` 则会将对象序列化为符合 `application/x-www-form-urlencoded` 的 Body 形式, 对象必须是 `IEnumerable<KeyValuePair<string, string?>>` 类型
+ `RequestBodySerializer.Form` 则会将对象序列化为符合 `application/x-www-form-urlencoded` 的 Body 形式, 对象必须是 `IEnumerable<KeyValuePair<string, string?>>` 类型。**注意：`Form` 必须通过 `[Body<RequestBodySerializer.Form>]` 显式指定，不参与默认 `[Body]` 自动路由**（避免 `Dictionary<string, string>` 等 JSON Map 载荷被误发为表单）。
  对于没有指定序列化器的 `[Body]`, 源生成器应当根据参数类型自动分发到对应的内置序列化器
  虽然名字叫序列化器, 但其实理解成一个将请求方法的 `[Body]` 所修饰的参数类型转换为底层 `IHttpClientProxy` 所需的 `TRequestBodyContent` 转换器更加合适, 因此在默认基于 `HttpClient` 的实现下, 序列化器的作用就是把 `[Body]` 参数转换成 `HttpContent`. 这个转换器的实现应当是无副作用的, 这样当 Retry 的时候它总是可以被安全地重放.
 
@@ -678,7 +678,7 @@ public interface IStreamFactory {
  相应地, `JsonBody<T>` 参数必须在实参绑定之后立刻注册进请求作用域的 `ResourceManager`, 而不是等 `Serialize` 成功之后再注册: 序列化抛异常或取消时 buffer 已经租出, 若此时还没有人持有归还责任就是泄漏
 
  #### 功能需求及设计思路
- 内置序列化器支持 `string`, `byte[]`, `ReadOnlyMemory<byte>`, `Stream`, `FileInfo`/`RestFetchFileInfo`/`IEnumerable<FileInfo>`/`IEnumerable<RestFetchFileInfo>`(单文件和多文件上传), `IEnumerable<KeyValuePair<string, string?>`(`application/x-www-form-urlencoded` 表单数据), `HttpContent`, 以及其他自定义类型作为 Json 序列化, 其中 `string`, `byte[]`, `ReadOnlyMemory<byte>`, `Stream` 和 `HttpContent` 会直接转发而不做序列化
+ 内置序列化器支持 `string`, `byte[]`, `ReadOnlyMemory<byte>`, `Stream`, `FileInfo`/`RestFetchFileInfo`/`IEnumerable<FileInfo>`/`IEnumerable<RestFetchFileInfo>`(单文件和多文件上传, 自动路由至 `MultipartFormData`), `HttpContent`, 以及其他自定义类型作为 Json 序列化(`RequestBodySerializer.Form` 需显式指定), 其中 `string`, `byte[]`, `ReadOnlyMemory<byte>`, `Stream` 和 `HttpContent` 会直接转发而不做序列化
  当然以上这些类型都可以被自定义序列化器实现, 内置序列化器只是会通过源生成器自动根据类型选择合适的那一个, 仅有这一种特权, 为了默认场景下使用方便. 手动指定序列化器的时候和自定义序列化器一样, 内置序列化器能够实现的功能自定义序列化器也能够实现
  支持基于源生成器的序列化, 以便 AOT 环境下可以使用, 为此需要能够在编译时生成代码把 `JsonSerializerContext` 的对象传递到序列化器中(`<JsonSerializerContext>.Default` 这个名字是可以在编译时确定的)
  序列化器应当是无副作用的, 如果需要缓存序列化后的结果以便避免重复序列化, 应当实现一个包装类和针对包装类的序列化器, 包装类具有返回目标类型的工厂方法, 这样每次调用序列化器都会从工厂方法中取得目标类型的实例, 工厂方法可以有副作用, 包装类也可以提供到目标类型的隐式类型转换以方便使用, 参考 `JsonBody<T>` 的实现
@@ -1457,7 +1457,7 @@ public interface IStreamFactory {
  [Get("/user")]
  public partial ValueTask<User> GetUserById11([Query]int id);
  ```
- 前面提到源生成器会将 `SkipNullableCheck` 传递到反序列化器, 它和其他必要的返回类型的信息在编译时写入到 `ReturnTypeInfo` 参数中, 这个 `ReturnTypeInfo` 描述的不是 `Task<T>` 的信息, 而是 `T`, 对于 `Task<ApiResponse<T>` 也是 `T`, `IAsyncEnumerable<SseEvent<T>>` 也是 `T`, 其他返回类型也类似, 这样以便反序列化器的实现者可以尽量避免使用运行时反射来实现.
+ 返回类型信息(包括 `SkipNullableCheck` 等元数据)在编译时写入到 `ReturnTypeInfo` 中并挂载在 `ApiContext.ReturnTypeInfo` 上, 这个 `ReturnTypeInfo` 描述的不是 `Task<T>` 的信息, 而是 `T`, 对于 `Task<ApiResponse<T>>` 也是 `T`, `IAsyncEnumerable<SseEvent<T>>` 也是 `T`, 其他返回类型也类似, 以便反序列化器实现者避免运行时反射(非空运行时校验由源生成器统一生成, 见本节末尾)。
 
  关于 `SseEventResult<T>`(`RestFetch.WebUtilities`)的作用参考后面 SSE 的异常处理部分. 这里只简单说明一下, 自定义的 SSE 响应解析器应当捕获消息解析过程中的所有异常, 并把异常包装在 `SseEventResult<T>` 中, `SseEventResult<T>` 是一个类似 Rust 的 `Result<T, E>` 类型.
 
@@ -1508,7 +1508,7 @@ public interface IStreamFactory {
  按 .NET `IAsyncEnumerable<T>` 标准约定, `CancellationToken` 取消(包括用户取消与总超时)必须正常传播 `OperationCanceledException`(或 `RestFetchTimeoutException`), **绝不静默吞掉、也不走 `OnSseEventError`**, 以便调用方能够准确区分"服务端正常关闭流"与"被取消/超时中断"; 该异常按常规路径路由到 `IOnError` 并在 `finally` 中释放 `TResponse`.
 
  #### 实现细节
- DONE 看看哪些响应类型要检查 `Content-Type` Header, 目前暂定检查 `application/json` 和 `text/event-stream` 分别对应反序列化为 Json 和 SSE 响应. 所有内置反序列化器都应当检查 `Content-Type` Header
+ DONE 响应 `Content-Type` Header 校验策略：`Json`/`JsonNode`/`JsonDocument` 校验 `application/json` 或 `*+json`，SSE 校验 `text/event-stream`；`PlainText` 为兼容 HTML/XML/无头文本响应不强制校验 `Content-Type`，且在 `204`/`304`/`ContentLength == 0` 时返回 `string.Empty`（而非 `null`）。
  id:: 6ad2686d-009d-4cdc-859e-0539fc4945c6
  DONE 反序列化 SSE 响应的时候, 对于 `await foreach` 也应当 `ConfigureAwait(false)` 和传入 `CancellationToken`, 有些方法自带了 `CancellationToken` 参数, 对于没有支持 `CancellationToken` 参数的可以用 `WithCancellationToken()`
  DONE 对于返回 `Task` 或 `ValueTask` 的方法不应当生成反序列化器的调用代码, 因为它们的语义为不关心返回结果. 但是对于 `GET` 之类的请求只要带了 Body 也应当生成 Body 序列化的代码, 没记错的话 HTTP 协议并没有规定 `GET` 不能带 Body
@@ -1683,7 +1683,7 @@ public interface IStreamFactory {
 
  
  ```
- DONE(不采纳) 曾考虑把 `ApiContext` 中不变的部分拆出来共享, 但它是唯一的"请求维度可变容器"(`Url` 唯一可变字段), 拆分会把可变部分重新变成一次分配, 收益为零; 见 ADR 0003
+ DONE(不采纳) 曾考虑把 `ApiContext` 中不变的部分拆出来共享, 但它是唯一的"请求维度可变容器"(承载可变 `Url` 与按需创建的 `Headers` 集合), 拆分会把可变部分重新变成一次分配, 收益为零; 见 ADR 0003
  DONE(不采纳) 不采用 `ResilienceContext` 那样的对象池: `ApiContext` 会逃逸进 `ResilienceContext.Properties`、被 Hook 捕获、并活到 `IAsyncEnumerable<T>` 的迭代期, 不存在安全的归还点; 实测零成本路径的框架开销就是 `ApiContext` + `ResourceManager` 两个分配; 见 ADR 0003
  DONE(不采纳) 明确不做对象池, 理由同上; 每次请求实例化 `ApiContext` 是有意的设计
 
@@ -1815,7 +1815,7 @@ public interface IStreamFactory {
  ```
  `[Retry]` 支持以下 Polly 配置
  `MaxRetryAttempts` 最大重试次数, 总尝试次数为 `MaxRetryAttempts + 1`(与 Polly 语义一致)
- `DelayBackoffType` 退避算法
+ `BackoffType` 退避算法(`Polly.DelayBackoffType`)
  `Delay` 延迟
  `MaxDelay` 最大延迟
  `UseJitter` 添加抖动
@@ -1831,7 +1831,7 @@ public interface IStreamFactory {
  `double?`/`bool?`/`TimeSpan` **都不是合法的 Attribute 参数类型**(CS0655), 因此:
  - `Delay`/`MaxDelay`/`AttemptTimeout`/`TotalTimeout` 一律用 `double` 表示**秒**, 小于 `0` 表示未设置, `MaxDelay` 取 `0` 表不限制; 由源生成器转成 Polly 的 `TimeSpan`
  - `MaxRetryAttempts` 用 `int`, `-1` 表示未设置
- - 需要"三态"的配置(`[Body]` 的两个所有权开关)用枚举 `TakeOwnershipOfBody { Default, Take, Leave }`, `Default` 表示按真值表推导
+ - 需要"三态"的配置(`[Body]` 的两个所有权开关)在 `BodyAttribute` 上采用 `bool`(默认 `false`), 由源生成器在编译期通过检查 Roslyn `AttributeData.NamedArguments` 是否显式包含对应键名来区分"未设置(按真值表推导)"、"显式 `true`"与"显式 `false`", 对用户侧比额外暴露三态枚举更简洁
  另外接口组的 `partial interface` 形式意味着所有类级 Attribute 的 `AttributeTargets` 必须同时包含 `Interface`
 
  `[Timeout]` 支持以下配置
@@ -1993,7 +1993,7 @@ public interface IStreamFactory {
  			&& (ReferenceEquals(httpMethod, HttpMethod.Post)
  				|| ReferenceEquals(httpMethod, HttpMethod.Patch)
  				|| ReferenceEquals(httpMethod, HttpMethod.Connect))) {
- 			ThrowHelper.ThrowUnsafeRetryHttpMethod(nameof(ValidateHttpMethod), httpMethod.Method, context.Id);
+ 			ThrowHelper.ThrowUnsafeRetryHttpMethod(nameof(ValidateHttpMethod), httpMethod.Method, context.Id); // 统一抛出 RestFetchRetryException
  		}
  	}
  
@@ -2002,7 +2002,7 @@ public interface IStreamFactory {
  		if (body is Stream
  			|| (!(retryOptions?.AllowUnsafeRequestBody ?? false)
  			&& body is HttpContent or HttpRequestMessage)) {
- 			ThrowHelper.ThrowUnsafeRetryHttpRequestBody(nameof(ValidateRequestBody), typeof(TRequestBody).Name, context.Id);
+ 			ThrowHelper.ThrowUnsafeRetryHttpRequestBody(nameof(ValidateRequestBody), typeof(TRequestBody).Name, context.Id); // 统一抛出 RestFetchRetryException
  		}
  	}
  
@@ -2037,48 +2037,20 @@ public interface IStreamFactory {
  ### 依赖注入和 `IHTTPClientFactory`
  RestFetch 为默认实现提供了如下依赖注入相关的 API, 底层采用 `IHttpClientFactory`, 不过从设计角度这并没有什么必要性, 支持 `IHttpClientFactory` 只是为了符合 C# 惯用法, 因为默认实现的 `HttpClientProxy` 底层已经采用了 `SocketsHttpHandler`, 所以即便不使用 `IHttpClientFactory` 也不存在 DNS 更新等问题.
  使用依赖注入功能需要额外安装 `RestFetch.Extensions` 包
- 以下是依赖注入相关的 API 与行为约定(实现见 `src/RestFetch.Extensions/RestFetchServiceCollectionExtensions.cs`)
- ```csharp
- public static class RestFetchServiceCollectionExtensions {
- 	// 服务类型 = 接口组自身
- 	public IHttpClientBuilder AddRestFetchApi<TApiImpl>(
- 		string? baseAddress = default,
- 		string? httpClientName = default,
- 		Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
- 		where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage>;
-
- 	// 服务类型 = 接口约定(TApi), 实现 = TApiImpl
- 	public IHttpClientBuilder AddRestFetchApi<TApi, TApiImpl>(
- 		string? baseAddress = default,
- 		string? httpClientName = default,
- 		Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
- 		where TApi: class
- 		where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HttpResponseMessage>;
-
- 	// 只注册 keyed 服务(不注册非 keyed 别名), 适合同一个实现注册多份配置
- 	public IHttpClientBuilder AddRestFetchApiService<TApiImpl>(
- 		string? baseAddress = default,
- 		string? httpClientName = default,
- 		Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
- 		where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage>;
- }
- ```
-
- 行为约定:
-
- - 所有注册都走 `TryAdd*`: 先注册的赢. 要替换某个接口组的传输实现, 只需要在 `AddRestFetchApi` **之前**用 key `typeof(TApiImpl)` 注册 `IHttpClientProxyService<HttpResponseMessage>`, 不需要额外的 `TProxyKey` 参数, 也没有"任意 key 回落到默认 proxy"的兜底——拼错的 key 会直接抛 `InvalidOperationException`, 而不是静默使用一个共享的默认客户端.
- - key 固定为 `typeof(TApiImpl)`, 所以 `AddRestFetchApi<TApi, TApiImpl>` 与 `AddRestFetchApi<TApiImpl>` 解析到的是同一份实例.
+ 以下是依赖注入相关的 API 与行为约定(实现见 `src/RestFetch.Extensions/RestFetchServiceCollectionExtensions.cs`, 完整签名见 `API.md` 第 7 节):
+ - **所有 `Add*` 注册均采用 .NET 标准 Last-Write-Wins（覆盖语义）**：每次调用分配独立的内部 `proxyKey` 与命名 `HttpClient`（或使用传入的 `httpClientName`），确保重复注册或测试宿主覆写（如 `ConfigureTestServices`）时原子替换代理、API 与 `IHttpClientBuilder` 配置，避免 `TryAdd*` + `AddHttpClient` 造成的配置脑裂；仅显式命名为 `TryAddDefault*` 的方法为幂等注册。
+ - **现代 Keyed DI 完整支持**：提供 `AddRestFetchApi`、`AddKeyedRestFetchApi`、`AddRestFetchApiWithProxy`、`AddKeyedRestFetchApiWithProxy`、`AddKeyedHttpClientProxyService` 与 `TryAddDefaultHttpClientProxyService`（按 BCL 惯例使用 `object` 作为 `serviceKey` / `proxyKey`），并在 `AddRestFetchApi` / `AddKeyedRestFetchApi` 支持传入 `HttpClientProxyOptions.HttpClientProxyCommonOptions? options`。
+ - **多原生传输层 DI**：`RestFetch.Transport.Hyper` 与 `RestFetch.Transport.Impersonate` 各自提供同构的 Keyed DI 扩展（`Add*Transport` / `AddKeyed*Transport` / `Add*RestFetchApi` / `AddKeyed*RestFetchApi`），并通过 `ScopedBaseAddress*Proxy` 实现共享 Tokio runtime 且隔离每 API 的 `BaseAddress`。
  - 接口组与 proxy 都是 singleton, 由容器释放; 接口组用 `Create(sharedClient: true, ...)` 构造, 即它不持有 proxy 的所有权. 注入非 singleton 的 proxy 是用户自己的责任, 框架不做检测.
  - `configure` 在 `Build()` 之前执行, 可以设置 Retry/Timeout, 也可以设置 `clientProxy.BaseAddress`(即运行时类型级 BaseAddress).
- - 返回值是 `IHttpClientBuilder`, 用于配置底层处理器, 例如 `services.AddRestFetchApi<C12>().ConfigurePrimaryHttpMessageHandler(() => handler)`. 命名客户端名默认取 `typeof(TApiImpl).FullName`, 可用 `httpClientName` 覆盖.
+ - 返回值是 `IHttpClientBuilder`, 用于配置底层处理器, 例如 `services.AddRestFetchApi<C12>().ConfigurePrimaryHttpMessageHandler(() => handler)`.
  - 每次发送请求时调用一次 `IHttpClientFactory.CreateClient()` 拿到 `HttpClient`, **不要**把 `HttpClient` 缓存成 singleton(否则 `IHttpClientFactory` 轮换处理器就失去意义), 也**不要**把该 `HttpClient` 注册进 `ResourceManager` 提前 `Dispose()`——底层 `HttpMessageHandler` 由 `IHttpClientFactory` 独立池化轮换管理, 提前 `Dispose()` 会取消内部挂起 token 并在 `ResponseHeadersRead` + `Task<Stream>`/`Task<HttpResponseMessage>` 下造成中断风险(见 ADR `0011`).
- - `TResponse` 固定为 `HttpResponseMessage`: 依赖注入的意义来自 `IHttpClientFactory`, 而这与 BCL 的 `HttpClient` 强耦合. 其他传输实现请自行注册 `IHttpClientProxyService<TResponse>`.
  - 请求 ID 仍由编译期决定的 `IRequestIdGenerator` 生成(默认 `RequestIdGenerator`, 或用 `[IdGenerator<T>]` 替换), 不走 DI 解析: 取 ID 必须是无分配、可内联的静态调用.
  - BaseAddress 拼接不做尾斜杠归一化: 拿到的就是用户给的值, 拼接结果直观可预期, 也不额外增加一次 `TrimEnd` 调用.
 
 
  ### OpenAPI
- TODO 支持根据 OpenAPI schema 生成接口组定义和参数响应的类型定义
+ DONE 已通过 `RestFetch.OpenApi`（编译前置 MSBuild 增量任务）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具）完整落地，详见 `docs/adr/0012-openapi-precompilation-codegen.md` 与 `docs/OpenApi-Edge-Cases-and-Pitfalls.md`。
 
 
  ### 其他功能需求和决策考量

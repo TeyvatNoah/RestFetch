@@ -20,4 +20,4 @@
 
 - 没有被继承的 `class`/`record` 一律 `sealed`; `abstract` 只留给确实要给用户派生的类型(`RestFetchException`、`HttpClientProxyOptions`). 生成的 18 个 Attribute 里, 只有带子类的(`HttpMethodAttribute` 与四个泛型基类)保持可继承, 其余 Hook Attribute 都是 `sealed`.
 - 运行时里"少于 10 行且最多一个 `if`"的非虚方法标 `[MethodImpl(MethodImplOptions.AggressiveInlining)]`; 启动期一次性执行的方法(依赖注入扩展方法、`Build()`、`Create()`)和虚/重写方法不标.
-- `ConfigureAwait` 这类透传开关的 `bool` 直接作为参数使用, 不做语义反转(`true` 就是 `.ConfigureAwait(true)`).
+- `ConfigureAwait` 开关的 `bool` 表示"是否保留调用方同步上下文"，不做语义反转：默认 `false` 生成 `.ConfigureAwait(false)`，设为 `true` 时直接生成 `await x`（不附带后缀，语义等价于 `.ConfigureAwait(true)`）。

@@ -10,5 +10,5 @@
 - 任何序列化器实现里出现 `ArrayPool<byte>.Shared.Return(...)` 都是 bug；`ReadOnlyMemoryContent.Dispose()` 是 no-op，也不归还。
 - 所有权默认值固定为三档：`JsonBody<T>` → 参数 `true`(强制)/结果 `true`；`Stream`/`HttpContent` → 参数 `false`/结果 `false`；其余 → 参数 `false`/结果 `true`。
 - `IStreamFactory.CreateAsync(CancellationToken)` 为异步工厂（返回 `ValueTask<Stream>`，同步实现经 `ValueTask.FromResult` 零分配）、每次返回新实例、所有权随 `StreamContent` 转移，工厂自身不得缓存 `Stream`；返回同一实例或已释放实例属用户违约，框架不检测（与 ADR-0004 的处置原则一致）。
-- `[Body]object` 或抽象基类参数在编译期报错，不回退运行期类型判断：序列化器选择是编译期行为，一旦允许 `object` 就必须做 `is` 链或反射，与零反射/AOT 定位冲突。
+- `[Body]object` 或无多态元数据的抽象基类参数在编译期报错，不回退运行期类型判断：序列化器选择是编译期行为，一旦允许普通 `object` 就必须做 `is` 链或反射，与零反射/AOT 定位冲突。**（后续修订：为支持 OpenAPI 3.0/3.1 多态与动态 JSON，源生成器放行 `JsonNode` 以及标注了 `[JsonPolymorphic]` / `[JsonDerivedType]` / `[JsonConverter]` 的抽象多态基类，详见 `docs/OpenApi-Edge-Cases-and-Pitfalls.md`。）**
 - Body 压缩不做：压缩属传输层（`IHttpClientProxy` 或 `DelegatingHandler`），进入序列化层会同时污染 `Content-Length` 计算与"能否重放"判断（压缩流天然不可重放）。

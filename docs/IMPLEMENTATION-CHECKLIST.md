@@ -1,9 +1,10 @@
 # RestFetch 实现清单
 
 > 这是一份**按时间累积的实现日志**：每一节的"下一步"是写下当时的计划，后续小节会说明它是否已完成。
-> 当前状态（以本节为准确认）：P0–P4 与 OpenAPI 模块（Phase 1–3 + C# 15 `union` + 多平台 Native AOT CLI）已全部落地；设计文档里仅剩两项**用户明确暂缓**的内容——
-> ① 自定义 `Task` 类型（`:1666`）；② u8 `string`（`:2221`，需要改公开接口）。
-> 验证基线：`dotnet build -c Release RestFetch.slnx` 0 warning 0 error；`dotnet test` **103/103**；GitHub（13.62 MB / 8,003 文件）与 OpenAI（1.31 MB OpenAPI 3.1 / 1,280 文件）全量零反射编译 `0 Warning(s), 0 Error(s)`。
+> **单一真相源说明**：若早期历史日志中的诊断码编号（`RF00xx`）、早期原型 API 名称（如旧版 `TryAdd*` DI、同步 `IStreamFactory.CreateStream`、三态枚举 `TakeOwnershipOfBody`、类级 `[Query]`、拆分重试异常子类）与现行实现不同，**一律以 `API.md` 与 `src/RestFetch.SourceGenerator/DiagnosticDescriptors.cs` 为最终准绳**。
+> 当前状态（以本节为准确认）：P0–P4、OpenAPI 模块（Phase 1–3 + C# 15 `union` + 多平台 Native AOT CLI）、原生 Rust 传输层（`RestFetch.Transport.Hyper` + `RestFetch.Transport.Impersonate`）与现代 Keyed DI 均已落地；设计文档里仅剩两项**用户明确暂缓**的内容——
+> ① 自定义 `Task` 类型；② u8 `string`（需要改公开接口）。
+> 验证基线：`dotnet build -c Release -p:Entry=./BodyExample.cs RestFetch.slnx` 0 warning 0 error；`dotnet test` **118/118**（不含审计新增的 `AuditReproTests`）；GitHub（13.62 MB / 8,003 文件）与 OpenAI（1.31 MB OpenAPI 3.1 / 1,280 文件）全量零反射编译 `0 Warning(s), 0 Error(s)`。
 
 来源：本次 grill 会话的决策集合（`docs/HTTP请求库设计文档.md` 已同步，决策理由见 `docs/adr/0001`–`0007`；术语见 `GLOSSARY.md`）。
 顺序按编译依赖排列，同一个 P 阶段内的项目彼此独立，可并行。
@@ -21,7 +22,7 @@
    `sealed class`；内联 4 个 `IDisposable?` 槽位 + `List<IDisposable>?` 溢出；`Add<T>(T resource) where T : class, IDisposable`；LIFO 释放；`Reset()` 释放全部并回到空状态（供尝试作用域复用）；`Promote<T>` 只再注册进请求作用域、不从尝试作用域移除。
    验收：注册 ≤4 个资源时除自身外零分配；某个 `Dispose()` 抛异常不中断后续释放；异常路径吞掉 dispose 异常、正常路径抛第一个；不实现任何去重/身份查找。
 
-4. **异常类型** — `RestFetchTimeoutException`、`UnsafeRetryHTTPMethodException`、`UnsafeRetryHTTPRequestBodyException`。
+4. **异常类型** — `RestFetchTimeoutException`、`RestFetchRetryException`（后续合并了早期草案中的 `UnsafeRetryHTTPMethodException`/`UnsafeRetryHTTPRequestBodyException`）。
    验收：`RestFetchTimeoutException` 能区分"总超时"与"单次尝试超时"（两者语义不同，见 ADR `0006`）。
 
 ## P1 配置与属性（`src/RestFetch.SourceGenerator` 的属性 + `src/RestFetch.Common` 的运行时类型）
@@ -29,7 +30,7 @@
 5. **Attribute 注入** — 依赖 AGENTS.md 的硬约束。
    `RetryAttribute` / `TimeoutAttribute` 等以 `<EmbeddedResource>` 形式注入，必须同时加 `<Compile Remove>`，且 `RegisterPostInitializationOutput()` 中注册。
    **状态：18 个属性文件已全部落地**（`AfterResponse`/`BaseAddress`/`BeforeSend`/`Body`/`Retry`/`Timeout`/`ExceptionFactory`/`Header`/`HttpClientProxy`/`HttpMethod`(含 9 个具体 HTTP Method)/`IdGenerator`/`Metadata`/`OnError`/`OnSseEventError`/`OnSuccess`/`Param`/`Query`/`Response`），且已用一个临时工程把全部合法/非法用法编译验证过。
-   落地时发现三条硬约束（已同步到设计文档的「Attribute 参数类型的硬限制」一节）：`double?`/`bool?`/`TimeSpan` 不是合法 Attribute 参数类型 → 时间值一律 `double` 秒 + `<0` 哨兵、`MaxRetryAttempts` 用 `-1` 哨兵、`[Body]` 的两个所有权开关用 `TakeOwnershipOfBody { Default, Take, Leave }` 三态枚举；`partial interface` 接口组要求所有类级 Attribute 的 `AttributeTargets` 包含 `Interface`。
+   落地时发现硬约束（已同步到设计文档的「Attribute 参数类型的硬限制」一节）：`double?`/`bool?`/`TimeSpan` 不是合法 Attribute 参数类型 → 时间值一律 `double` 秒 + `<0` 哨兵、`MaxRetryAttempts` 用 `-1` 哨兵、`[Body]` 的两个所有权开关最终采用 `bool` 并由源生成器检查 `NamedArguments` 存在性模拟三态；`partial interface` 接口组要求所有类级 Attribute 的 `AttributeTargets` 包含 `Interface`。
    验收：属性文件不参与生成器自身编译；新增属性时 csproj 的 `EmbeddedResource` 清单同步更新。
 
 6. **`RetryOptions<TResponse>` / `TimeoutOptions`** — 依赖文档 `:1907` 的覆盖优先级：运行时方法级 > 编译时方法级 > 运行时类型级 > 编译时类型级，覆盖而非合并。
@@ -73,11 +74,11 @@
 
 ## P3 Hook 与序列化
 
-15. **Hook 接口** — 所有 Hook 显式接收 `ApiContext context`（普通按值传引用，`ApiContext` 是 class）；`IOnError.OnError(Exception e, ...)` 非可空；`IOnError` 是唯一异常汇聚点，自身抛出的异常被吞掉。
-    验收：接口签名里没有任何 `ref readonly ApiContext`；`IOnError` 实现里不需要写 null 判断。
+15. **Hook 接口** — 所有 Hook 显式接收 `ApiContext context`（普通按值传引用，`ApiContext` 是 class）；`IOnError.OnError(Exception? e, ...)`（与设计文档及 `API.md` 对齐）；`IOnError` 是唯一异常汇聚点，自身抛出的异常被吞掉。
+    验收：接口签名里没有任何 `ref readonly ApiContext`。
 
 16. **`IStreamFactory` / `JsonBody<T>`** — 依赖 ADR `0002`、ADR `0008`。
-    `IStreamFactory`：同步工厂、每次返回新实例、所有权随 `StreamContent` 转移；`JsonBody<T>`：序列化一次、`ArrayPool<byte>` buffer 活到请求生命周期，归还点是 `JsonBody<T>.Dispose()`。
+    `IStreamFactory`：异步工厂 `CreateAsync(CancellationToken)`（同步实现经 `ValueTask.FromResult` 零分配）、每次返回新实例、所有权随 `StreamContent` 转移；`JsonBody<T>`：惰性序列化一次、`ArrayPool<byte>` buffer 活到请求生命周期，归还点是 `JsonBody<T>.Dispose()`。
     验收：`JsonBody<T>` 在多次尝试中只序列化一次；buffer 在请求生命周期结束时归还（`ReadOnlyMemoryContent.Dispose()` 不参与归还）；序列化器实现里没有 `ArrayPool.Return`；重试期间同时打开的文件句柄数为 1。
 
 16b. **`TRequestBodyContent` 归尝试生命周期** — 每次尝试 `Reset()` 尝试作用域的 `ResourceManager`，成功 `Promote`、失败在 `IOnRetry` 之后退避之前释放；`JsonBody<T>` 参数在实参绑定后立刻注册进请求作用域（不是序列化成功后）。
@@ -145,7 +146,7 @@
 ### P3 异常工厂（已完成）
 
 - `src/RestFetch.Common/IExceptionFactory.cs`：`IExceptionFactory<in TResponse>`（`static abstract ValueTask<Exception?> CreateException(TResponse, ApiContext, CancellationToken)`）+ 非泛型 `IExceptionFactory: IExceptionFactory<HttpResponseMessage>`。
-- `src/RestFetch.Common/DefaultExceptionFactory.cs`：同步、不读响应体；`!IsSuccessStatusCode` → `RestFetchApiException`，`2xx` → `null`。
+- `src/RestFetch.Core/DefaultExceptionFactory.cs`（早期版本同步不读体，**最终契约已改为异步读取错误响应体写入 `RestFetchApiException.ResponseBody`**）：`!IsSuccessStatusCode` → `RestFetchApiException`，`2xx` → `null`。
 - `src/RestFetch.Common/RestFetchApiException.cs`：`RestFetchException` 派生，携带 `ApiMethodName`/`RequestId`/`Version`/`ReasonPhrase`/`StatusCode`，`ResponseBody` 为 `init`（自定义工厂按需填充）。
 - 生成代码：拿到响应后立刻 `__resourceManager.TakeOwnership(__response)`（最后一次的 `TResponse` 归请求生命周期，中间尝试的由 Polly 释放，重复释放依赖 `Dispose()` 幂等），随后调用工厂，非 `null` 就 `throw`（走 `catch` → `DisposeSilently()`）。工厂解析链：方法级 `[ExceptionFactory<T>]` → 类型级 → `DefaultExceptionFactory`；`ConfigureAwait` 按同一优先级取值。
 - 新增诊断 `RF0010`：`[ExceptionFactory<T>]` 的 `T` 没实现 `IExceptionFactory`/`IExceptionFactory<TResponse>`（遍历 `AllInterfaces`）。
@@ -339,7 +340,7 @@
 
 两个结论已经可用：**零成本路径的框架自身开销 ≈ 248 B/次（`ApiContext` + `ResourceManager` 两个对象，与设计文档的"仅两个分配"一致），加一条 `Retry` 管道不增加稳态分配**（`ResilienceContextPool` 复用生效，只加约 120 ns 的策略调度成本）；`[Query]` 那 320 B 全在 `IQueryStringSerializer` 返回 `string` 的契约上（已在 `[Query]` 小节记为遗留项）。
 
-### P3 类型级 `[Query]` 与文档 TODO 对账（已完成）
+### P3 类型级 `[Query]` 与文档 TODO 对账（历史记录 — 类型级 `[Query]` 后续已按设计文档收口移除，仅允许参数级标注）
 
 - **类型级 `[Query]`**：`Parser.ParseGroup` 解析类型上的 `[Query]`，`ParseMethod`/`ParseParameter` 逐层下传；参数没写任何角色注解时按类型级配置成为查询参数（`ApplyGroupQuery` 只继承 `Alias`/`ValueOnly`/`Serializer`，`IsNonNullableValueType` 与泛型实参由具体参数类型决定）。参数上的 `[Param]`/`[Body]`/`[Header]`/`[Query]` 一律优先。`CancellationToken` 不参与。`[Query<T>]` 在类型上时同样会走 `RF0015` 校验。
 - **文档 TODO 对账**（`docs/HTTP请求库设计文档.md`）：`:676` 类型级 `[Query]` → `DONE`；`:1790`/`:1791`/`:1792` 三条 `ApiContext` 池化 TODO → `DONE(不采纳)` 并写明 ADR 0003 的理由（逃逸后无归还点）；`:2323` "同名重载方法应报错" → `DONE`（改为共享 pipeline 槽位 + 警告级诊断，ADR 0001）。
@@ -424,7 +425,7 @@
 - **实现**：`Emitter.EmitUrlBuilder` 生成 `method.BaseAddress is not null ? "<方法级字面量>" : group.BaseAddress is not null ? (Client.BaseAddress ?? "<类型级字面量>") : Client.BaseAddress`。方法级存在时**不生成**任何读取 `Client.BaseAddress` 的代码。
 - **测试**：`AttributeWiringTests.RuntimeProxyBaseAddressIsUsedWhenNoMethodLevelBaseAddress`（运行时 `proxy.BaseAddress = "http://runtime.test"` → `/meta` 用运行时值；同一实例的 `[BaseAddress("http://method.test")]` 方法仍是编译时值）。总数 **91** 全绿。
 
-### 依赖注入扩展 `RestFetch.Extensions`（已完成，97/97 通过）
+### 依赖注入扩展 `RestFetch.Extensions`（历史初版 — 后续已重构为 Last-Write-Wins 覆盖语义 + 现代 Keyed DI，见文末小节与 `API.md` 第 7 节）
 
 按"最简形态 + TryAdd 先注册者赢"重写，替换掉原先只作参考的 `HttpClientFactoryExtensions`。
 
@@ -455,7 +456,7 @@
 
 ## 代码整洁性四件事（已完成）
 
-- `ConfigureAwait` 的 `bool` 改为**原样**作为 `ConfigureAwait(...)` 的实参（`true` → `.ConfigureAwait(true)`），不再有"`true` 表示不写后缀"的反向语义；8 个 Attribute 的 XML 注释与设计文档 `#### ConfigureAwait(false)` 一节同步。
+- `ConfigureAwait` 的 `bool` 表示是否捕获同步上下文，不做语义反转：默认 `false` 生成 `.ConfigureAwait(false)`，设为 `true` 时直接生成 `await x`（不附带后缀，语义等价于 `.ConfigureAwait(true)`）；8 个 Attribute 的 XML 注释、`Style-Conventions.md` 与设计文档 `#### ConfigureAwait(false)` 一节同步。
 - 新增 `src/RestFetch.Common/ThrowHelper.cs`：`Throw`/`ThrowArgumentNull<T>`/`ThrowObjectDisposed`/`ThrowArgumentOutOfRange`/`ThrowArgumentException`/`ThrowInvalidOperation`/`ThrowNotSupported`/`ThrowUnsafeRetryHttpMethod`/`ThrowUnsafeRetryHttpRequestBody`/`ThrowRestFetchTimeout`，全部 `[DoesNotReturn]`。运行时的 `throw new` 与生成代码里的 `throw new` 全部改为调用它。
 - **实测约束**：Roslyn 不把 `[DoesNotReturn]` 用于确定赋值分析（`CS0165`）与"所有路径都返回"判断（`CS0161`）——`Temp/dnr`（跨程序集）与 `Temp/dnr2`（同程序集）都复现。因此 `catch` 末尾的裸 `throw;` 必须保留（它不构造异常）；`__Send*` 因此改成返回 `ValueTask<(HttpResponseMessage? Response, bool TimedOut)>`，由调用点 `if (__timedOut) { ThrowHelper.ThrowRestFetchTimeout(...); }` 翻译超时，避免 `try` 之后依赖确定赋值。
 - 无子类的 `class`/`record` 一律 `sealed`（`QueryString<TEncoder>` 例外：`QueryString` 由它派生，且有 `protected` 成员）；`RestFetchException`/`HttpClientProxyOptions` 保持 `abstract`。6 个 Hook Attribute 已 `sealed`。

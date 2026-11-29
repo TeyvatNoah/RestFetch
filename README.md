@@ -214,7 +214,7 @@ RestFetch 根据方法返回类型自动选择内置反序列化器（支持 `Ta
 | `T`（自定义 POCO/Record） | 按 `application/json` / `*+json` 反序列化；**非空返回类型若遇 `204` 或 `null` 抛出 `ReturnTypeException`**（可用 `Task<T?>` 或 `[Response(SkipNullableCheck = true)]` 放行） |
 | `JsonNode` / `JsonDocument` | 解析为 DOM（**`JsonDocument` 由调用方负责 `Dispose`**） |
 | `Stream` | 返回 `ResponseStream`（调用方释放流时自动一并释放底层 `HttpResponseMessage`） |
-| `HttpResponseMessage` | 返回原始响应对象，**自动跳过 `IExceptionFactory`**，由调用方负责释放 |
+| `HttpResponseMessage` | 返回原始响应对象，**自动跳过 `IExceptionFactory`**，关联的 `HttpRequestMessage` 与 `HttpContent` 一并豁免释放，由调用方负责释放 |
 | `ApiResponse<T>` | 返回包含 `StatusCode`、`ReasonPhrase`、`Url`、`Content` 与只读 `Headers` 快照的包装对象（底层响应在返回前即释放） |
 
 如需允许非 2xx 状态码进入正常反序列化流程，可在类或方法上标注 `[AllowAnyStatusCode]`；如需自定义解析器，可实现 `IResponseBodyDeserializer<TResponse, TResult>` 并通过 `[Response<TDeserializer>]` 挂载。

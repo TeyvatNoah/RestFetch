@@ -52,7 +52,7 @@
 ### 1.5 四级命名防撞优先级、零方法重载与字节级确定性
 - **现象**：
   - 规范自身可能定义名为 `OrdersApi` 或 `OrdersJsonContext` 的组件 Schema，与自动生成的 API 分组类或 `JsonSerializerContext` 同名冲突。
-  - 同一 Tag 下出现重复 `operationId` 若生成同名重载，会触发 RestFetch 的 `RF0024` 重载弹性管道警告（ADR-0001 按方法名索引管道缓存）。
+  - 同一 Tag 下出现重复 `operationId` 若生成同名重载，会触发 RestFetch 的 `RF0027` 重载弹性管道警告（ADR-0001 按方法名索引管道缓存）。
   - JSON/YAML 键顺序变化会导致生成代码 Git diff 抖动。
 - **方案**：
   - 严格按四级优先级分配唯一类型名：`components.schemas` > `JsonSerializerContext` > API 分组类 > 匿名内联 Schema；低优先级冲突者按确定性数字后缀消歧（`OrdersApi2`、`OrdersJsonContext2`）。

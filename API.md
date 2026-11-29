@@ -409,7 +409,7 @@ public sealed record ApiResponse<T>(
 | `RequestBodySerializer.Stream` | `Stream` | 无默认 | 自动路由 |
 | `RequestBodySerializer.OctetStream` | `Stream` | `application/octet-stream` | 需显式指定 |
 | `RequestBodySerializer.StreamFactory` | `IStreamFactory` | `factory.ContentType` | 自动路由 |
-| `RequestBodySerializer.MultipartFormData` | `FileInfo`、`RestFetchFileInfo` 及对应 `IEnumerable<>` | `multipart/form-data` | 需显式指定（或用于文件集合） |
+| `RequestBodySerializer.MultipartFormData` | `FileInfo`、`RestFetchFileInfo` 及对应 `IEnumerable<>` | `multipart/form-data` | 自动路由 |
 | `RequestBodySerializer.Raw` | `HttpContent` | 保持原 `HttpContent` | 自动路由 |
 
 ### 4.3 响应反序列化器（`IResponseBodyDeserializer` / `ResponseBodyDeserializer`）
@@ -692,7 +692,7 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 | `MaxIdleConnectionsPerHost` | `int` | `64` | 每主机最大空闲连接数 |
 | `PooledConnectionIdleTimeout` | `TimeSpan` | `90s` | 空闲连接回收超时 |
 | `ConnectTimeout` | `TimeSpan?` | `null` | TCP/TLS 建连超时 |
-| `WorkerThreads` | `int` | `0` | Tokio 工作线程数（`0` 表示跟随逻辑核心数） |
+| `WorkerThreads` | `int` | `0` | Tokio 工作线程数（`0` 表示按 `available_parallelism().clamp(2, 4)` 自动选取 2–4 个工作线程） |
 | `ProxyAddress` | `string?` | `null` | 显式 `http://` / `https://` 代理地址（未设时自动尊重 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`） |
 | `DefaultUserAgent` | `string?` | `null` | 默认 `User-Agent` |
 | `SerializerOptions` | `JsonSerializerOptions?` | `null` | 传输级 JSON 请求体序列化选项 |
