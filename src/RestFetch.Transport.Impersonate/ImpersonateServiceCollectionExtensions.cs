@@ -18,9 +18,10 @@ public static class ImpersonateServiceCollectionExtensions {
 		/// Idempotently ensures the default shared <see cref="ImpersonateProxy"/> singleton exists.
 		/// </summary>
 		public IServiceCollection TryAddDefaultImpersonateTransport(Action<ImpersonateClientOptions>? configure = null) {
+			services.TryAddKeyedSingleton(s_defaultTransportKey, (_, _) => CreateProxy(configure));
 			services.TryAddKeyedSingleton<IHttpClientProxyService<ImpersonateResponse>>(
 				s_defaultTransportKey,
-				(_, _) => CreateProxy(configure));
+				(provider, _) => provider.GetRequiredKeyedService<ImpersonateProxy>(s_defaultTransportKey));
 			return services;
 		}
 

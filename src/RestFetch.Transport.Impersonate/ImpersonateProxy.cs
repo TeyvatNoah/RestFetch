@@ -14,7 +14,7 @@ namespace RestFetch.Transport.Impersonate;
 	BodySerializer = typeof(ImpersonateRequestBodySerializer),
 	ResponseDeserializer = typeof(ImpersonateResponseDeserializer))]
 public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, ImpersonateResponse> {
-	private nint _client;
+	private readonly ImpersonateClientHandle _client;
 
 	public string? BaseAddress { get; set; }
 
@@ -66,8 +66,8 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 				UserAgentLen = (nuint)(uaUtf8?.Length ?? 0)
 			};
 
-			_client = NativeMethods.ClientCreate(&cfg, errBuf, 512);
-			if (_client == 0) {
+			var rawClient = NativeMethods.ClientCreate(&cfg, errBuf, 512);
+			if (rawClient == 0) {
 				var len = 0;
 				while (len < 512 && errBuf[len] != 0) {
 					++len;
@@ -76,16 +76,17 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 				var msg = len > 0 ? Encoding.UTF8.GetString(errBuf, len) : "Unknown native Impersonate client creation error.";
 				throw new InvalidOperationException($"Failed to initialize ImpersonateProxy: {msg}");
 			}
+
+			_client = new ImpersonateClientHandle(rawClient);
 		}
 	}
 
 	public static ImpersonateProxy Create(string? baseAddress) => new() { BaseAddress = baseAddress };
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal nint GetNativeHandleOrThrow() {
-		var h = Volatile.Read(ref _client);
-		ObjectDisposedException.ThrowIf(h == 0, this);
-		return h;
+	internal ImpersonateClientHandle GetNativeHandleOrThrow() {
+		ObjectDisposedException.ThrowIf(_client.IsClosed || _client.IsInvalid, this);
+		return _client;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -153,11 +154,14 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 			? stackalloc NativeMethods.RfImpHeader[headerCount]
 			: (rentedHeaderStructs = ArrayPool<NativeMethods.RfImpHeader>.Shared.Rent(headerCount));
 
-		var slot = InflightOperationTable.RentSendSlot(this, client, token);
-		var userHandle = slot.MakeHandle();
-		var tcs = slot.Tcs!;
+		var slot = InflightOperationTable.RentSendSlot(this, client, token, out var gen, out var tcs);
+		var userHandle = InflightOperationTable.SendSlot.MakeHandle(slot.Index, gen);
+		var addedRef = false;
 
 		try {
+			client.DangerousAddRef(ref addedRef);
+			var rawClient = client.DangerousGetHandle();
+
 			fixed (byte* methodPtr = methodStack)
 			fixed (byte* urlPtr = urlStack)
 			fixed (byte* bodyPtr = bodySpan)
@@ -217,21 +221,28 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 
 				ulong opId = 0;
 				var rc = NativeMethods.Send(
-					client,
+					rawClient,
 					&req,
 					&opId,
 					&InflightOperationTable.OnSendComplete,
 					userHandle);
 
 				if (rc != NativeMethods.RfOk) {
-					slot.ResetAndRecycle();
+					slot.ResetAndRecycle(gen);
 					return Task.FromException<ImpersonateResponse>(
 						new ImpersonateTransportException(rc, $"rf_imp_send rejected request (code {rc})."));
 				}
 
-				slot.AttachOpId(opId);
+				slot.AttachOpId(gen, opId);
 			}
+		} catch {
+			slot.ResetAndRecycle(gen);
+			throw;
 		} finally {
+			if (addedRef) {
+				client.DangerousRelease();
+			}
+
 			if (rentedHeaderBytes is not null) {
 				ArrayPool<byte>.Shared.Return(rentedHeaderBytes);
 			}
@@ -280,10 +291,5 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 		};
 	}
 
-	public void Dispose() {
-		var h = Interlocked.Exchange(ref _client, 0);
-		if (h != 0) {
-			NativeMethods.ClientDestroy(h);
-		}
-	}
+	public void Dispose() => _client.Dispose();
 }

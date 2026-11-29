@@ -351,32 +351,40 @@ public static class ImpersonateResponseDeserializer {
 			}
 		}
 
-		public static IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
+		public static async IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
 			ImpersonateResponse resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken) {
+			[EnumeratorCancellation] CancellationToken cancellationToken) {
 			EnsureEventStream(resp);
 			var effectiveOptions = ImpersonateJsonOptions.ResolveDeserializer(context, jsonContext);
 			var stream = resp.AsStream();
-			if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
-				return SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(
+			try {
+				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
+					await foreach (var item in SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(
+						stream,
+						new(typeInfo),
+						leaveOpen: true,
+						cancellationToken).ConfigureAwait(false)) {
+						yield return item;
+					}
+					yield break;
+				}
+
+				if (!JsonSerializer.IsReflectionEnabledByDefault) {
+					ThrowHelper.ThrowAotReflectionUnavailable(typeof(T));
+				}
+
+				await foreach (var item in SseEventParser.ParseEventsAsync<T?, JsonOptionsSseDataMapper<T>>(
 					stream,
-					new(typeInfo),
-					leaveOpen: false,
-					cancellationToken);
+					new(effectiveOptions),
+					leaveOpen: true,
+					cancellationToken).ConfigureAwait(false)) {
+					yield return item;
+				}
+			} finally {
+				await stream.DisposeAsync().ConfigureAwait(false);
 			}
-
-			if (!JsonSerializer.IsReflectionEnabledByDefault) {
-				stream.Dispose();
-				ThrowHelper.ThrowAotReflectionUnavailable(typeof(T));
-			}
-
-			return SseEventParser.ParseEventsAsync<T?, JsonOptionsSseDataMapper<T>>(
-				stream,
-				new(effectiveOptions),
-				leaveOpen: false,
-				cancellationToken);
 		}
 
 		public static async IAsyncEnumerable<SseEventResult<SseItem<string?>>> ParseSseItemString(
