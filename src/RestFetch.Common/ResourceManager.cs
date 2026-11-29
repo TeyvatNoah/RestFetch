@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 
 namespace RestFetch;
 
@@ -112,6 +113,10 @@ public sealed class ResourceManager: IDisposable {
 		}
 
 		_disposed = true;
+		if (_count == 0) {
+			return;
+		}
+
 		var firstError = DisposeAllCore();
 		if (firstError is not null) {
 			ExceptionDispatchInfo.Capture(firstError).Throw();
@@ -124,6 +129,10 @@ public sealed class ResourceManager: IDisposable {
 		}
 
 		_disposed = true;
+		if (_count == 0) {
+			return;
+		}
+
 		_ = DisposeAllCore();
 	}
 
@@ -141,12 +150,11 @@ public sealed class ResourceManager: IDisposable {
 		_slot2 = null;
 		_slot3 = null;
 
-		if (count > 4 && _overflow is { Count: > 0 } overflow) {
-			var overflowCount = overflow.Count;
-			while (overflowCount > 0) {
-				var res = overflow[--overflowCount];
-				overflow.RemoveAt(overflowCount);
-				TryDispose(res, ref firstError);
+		if (count > 4 && _overflow is { } overflow) {
+			_overflow = null;
+			var span = CollectionsMarshal.AsSpan(overflow);
+			for (var i = span.Length - 1; i >= 0; --i) {
+				TryDispose(span[i], ref firstError);
 			}
 		}
 
