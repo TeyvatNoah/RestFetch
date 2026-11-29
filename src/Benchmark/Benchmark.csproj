@@ -65,6 +65,12 @@
 		<!-- 请求热路径基准需要完整运行时（含源生成器注入） -->
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
 	</ItemGroup>
+	<ItemGroup>
+		<None Include="../../native/restfetch-hyper/target/release/restfetch_hyper.dll"
+		      Condition="Exists('../../native/restfetch-hyper/target/release/restfetch_hyper.dll')"
+		      Link="restfetch_hyper.dll"
+		      CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
   <ItemGroup>
 		<PackageReference Include="ZString" />
 		<PackageReference Include="BenchmarkDotNet" VersionOverride="0.16.0-preview.2" />
