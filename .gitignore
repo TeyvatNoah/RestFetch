@@ -11,3 +11,4 @@ obj
 GeneratedFiles
 
 BenchmarkDotNet.Artifacts
+native/*/target
