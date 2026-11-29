@@ -33,13 +33,39 @@
 
 ### 1.4 标识符、关键字与 `record` 隐式成员冲突
 - **现象**：
-  - `sealed record` 编译器隐式合成 `EqualityContract`、`Clone`、`ToString`、`Equals`、`GetHashCode`、`PrintMembers` 等成员，规范属性同名时触发 `CS0102` / `CS0114`。
+  - `sealed record` 编译器隐式合成 `EqualityContract`、`Clone`、`ToString`、`Equals`、`GetHashCode`、`PrintMembers` 等成员，规范属性同名时触发 `CS0102` / `CS0114`；属性名与所属类名相同触发 `CS0542`。
   - C# 关键字参数若生成为 `@class`，Roslyn 中 `IParameterSymbol.Name` 返回的是剥离 `@` 后的 `"class"`，在 `RestFetch.SourceGenerator` 中拼接成局部变量/形参会引发语法错误。
+  - 枚举值包含空串 `""`、`+1`/`-1`、`application/json`、`v1.0-beta` 或纯符号时无法直接作为 C# 标识符。
   - 路径/查询参数为 `uuid`、`date-time`、`date` 或枚举时，`QueryString.Serialize` / `ParamSerializer` 并不支持直接接收复杂值类型。
 - **方案**：
-  - `IdentifierHelper.MakeSafeMemberName` 避开所有 `record` 保留成员名（追加 `Value`）。
+  - `IdentifierHelper.MakeSafeMemberName` 避开所有 `record` 保留成员名及宿主类型名（追加 `Value`）。
   - `IdentifierHelper.ToCamelCase` 对 C# 关键字追加 `Param` 后缀（如 `classParam`、`protectedParam`）并保留原始 wire 别名 `[Query("protected")]`。
+  - 字符串枚举通过 `[JsonStringEnumMemberName("<raw>")]` 保真原始 wire 值并对空串/纯符号生成安全名称（`Empty` / `Value`）；整数枚举支持 `x-enumNames` / `x-enum-varnames` 并保留精确数值。
   - `OperationMapper` 通过 `NormalizePathParamType` / `NormalizeQueryParamType` 将不受支持的路径/查询标量安全归一化为 `string`。
+- **回归测试**：`OpenApiEdgeCaseTests.GenerateReservedRecordMembersKeywordsAndSpecialCharEnumsAreSanitized`。
+
+### 1.5 四级命名防撞优先级、零方法重载与字节级确定性
+- **现象**：
+  - 规范自身可能定义名为 `OrdersApi` 或 `OrdersJsonContext` 的组件 Schema，与自动生成的 API 分组类或 `JsonSerializerContext` 同名冲突。
+  - 同一 Tag 下出现重复 `operationId` 若生成同名重载，会触发 RestFetch 的 `RF0024` 重载弹性管道警告（ADR-0001 按方法名索引管道缓存）。
+  - JSON/YAML 键顺序变化会导致生成代码 Git diff 抖动。
+- **方案**：
+  - 严格按四级优先级分配唯一类型名：`components.schemas` > `JsonSerializerContext` > API 分组类 > 匿名内联 Schema；低优先级冲突者按确定性数字后缀消歧（`OrdersApi2`、`OrdersJsonContext2`）。
+  - 同组内重复方法名统一分配数字后缀（`GetOrdersAsync` / `GetOrders2Async`），做到**零同名重载**。
+  - 所有字典（`paths`、`components.schemas`、`properties`、`discriminator.mapping`）与生成文件清单按 `StringComparer.Ordinal` 稳定排序，实现跨键顺序重排的**字节级确定性输出**。
+- **回归测试**：`OpenApiGeneratorTests.GenerateSingleFileAndTypeCollisionsAndMethodCollisionsAreDeterministic`、`OpenApiEdgeCaseTests.GenerateOutputIsByteForByteDeterministicAcrossKeyReordering`。
+
+### 1.6 循环引用破环、多态继承顺序（`CS0108`）与 `readOnly` / `writeOnly` 语义
+- **循环引用破环**：自引用/互引用 Schema（如 `Node.parent -> Node` 或 `Union -> Pet -> Union`）通过 `_resolvingComponents` 检测回边，立即返回带正确 `IsValueType`（对象 `false`、枚举/联合 `true`）的占位 `TypeRef`，防止递归栈溢出。
+- **多态继承顺序与 `CS0108`**：派生子类按字母序可能早于基类解析。通过前置阶段 `DiscoverPolymorphicHierarchies()` 预扫描全部 `discriminator` 层级，在 `ResolvePolymorphicDerivedComponent` 中强制先解析基类，并从子类中剔除判别属性与基类已声明属性，避免 `CS0108` 隐藏基类成员警告与 STJ 判别属性冲突。
+- **`readOnly` / `writeOnly` 降级**：OpenAPI 常将响应专有的 `id`（`readOnly: true`）或请求专有的 `password`（`writeOnly: true`）同时列在 `required` 中；若直接生成 C# `required`，会导致构造请求体或反序列化响应体必然失败。统一降级为非 `required` 可空属性并在 XML 注释中标明 `(Read-only)` / `(Write-only)`。
+
+### 1.7 `servers`、参数覆盖、对象型 Query、媒体类型与多状态码响应
+- **相对 `servers[0].url` 与模板变量**：相对路径（如 `/api/v1`）自动拼入各方法路由模板前缀而非写入 `[BaseAddress]`；缺失 `servers` 或模板变量无默认值时省略 `[BaseAddress]` 并发 `RFOPEN006` Info。
+- **组件 `$ref` 与参数覆盖**：`parameters`、`requestBodies`、`responses` 均支持 `$ref` 解引用；Operation 级参数按 `(name, in)` 覆盖 PathItem 级同名参数；Swagger 2.0 经 `Microsoft.OpenApi` 自动升级处理。
+- **对象型 Query 与 Cookie 参数**：单层 `object` Query 参数自动展平为逐属性 `[Query("prop")]`；深层嵌套或无结构对象 Query 跳过并发 `RFOPEN004`；`in: cookie` 跳过并发 `RFOPEN005`（RestFetch 默认禁用隐式 Cookie 容器）。
+- **媒体类型与多状态码**：匹配 `application/json` 时自动剥离 `; charset=utf-8` 参数并兼容 `*+json`（如 `application/vnd.github+json`、`application/problem+json`）；端点同时声明 `200`（带载荷）与 `204`（空响应）时自动将返回值提升为 `Task<T?>`，防止运行期 `204` 触发 `ReturnTypeException`；`ReturnApiResponse = true` 仅包装 JSON/文本端点，不破坏 `Stream` 与 SSE `IAsyncEnumerable`。
+- **回归测试**：`OpenApiEdgeCaseTests.GenerateComponentRefsForParametersRequestBodiesResponsesAndPathParamOverrides`、`GenerateSwagger20DocumentUpgradesAndGeneratesCleanly`、`OpenApiPhase2Tests.GeneratePhase2ReturnApiResponseWrapsJsonAndTextButNotSse`。
 
 ---
 
@@ -113,8 +139,15 @@
 ### 4.3 .NET 11 RID 专属 Native AOT Tool 打包与跨平台 CI
 - **`NU5017` 符号包冲突**：RID 指针工具包不包含可打包的源码符号，`RestFetch.OpenApi.Cli.csproj` 需显式设 `<IncludeSymbols>false</IncludeSymbols>`，并对 `PublishAot` / `PublishTrimmed` 加上 `Condition="'$(RuntimeIdentifier)' != 'any'"` 保护便携回退包。
 - **NuGet 推送顺序**：`.NET 11` RID 专属工具包必须**先推送所有 RID 子包（`win-x64` / `osx-arm64` / `linux-x64` / `linux-arm64` / `any`），最后推送顶层指针包 `RestFetch.OpenApi.Cli.<version>.nupkg`**，否则索引校验失败。
-- **跨平台脚本细节**：
+- **跨平台脚本与测试细节**：
+  - `lint.yml` 对全库执行 `dotnet publish -c Release` 时，因 `RestFetch.OpenApi.Cli` 开启了 `PublishAot=true`，在不装 AOT 链接器工具链的通用 lint 任务中会失败；改为在 `lint.yml` 对 `RestFetch.OpenApi.Cli` 走 `dotnet build -c Release`，将完整 4 平台 Native AOT 打包与实装验证交给专属 `openapi-cli.yml`。
   - macOS 默认 Bash 3.2 开启 `set -u` 时展开空数组 `${ARR[@]}` 会报 unbound variable，改用始终非空的 `BASE_ARGS=(pack ...)`。
   - `Nuget.Config` 不能硬编码 Windows 路径 `C:\Program Files (x86)\Microsoft SDKs\NuGetPackages\`，否则 macOS/Linux 上触发 `NU1301`。
   - Linux CI 上 `CancellationTokenSource.CancelAfter` 粗粒度定时器与 `Stopwatch.GetTimestamp()` 存在毫秒级偏差，在 `TotalTimeout` 判定中补充检查 `(__totalCts is not null && __totalCts.IsCancellationRequested)` 消除偶发失败。
   - 在锁定模式仓库中执行带 `-r <rid> -p:RestoreLockedMode=false` 的本地 AOT 发布冒烟后，记得还原 `packages.lock.json` 并用 `dotnet restore -p:Configuration=Release` 校验全方案锁定干净。
+
+### 4.4 `rfapi` CLI 细节与测试避坑
+- **`--clean` 失败保护**：解析失败（`RFOPEN001` Error）时直接返回退出码 `1`，**绝不触发 `--clean` 清理旧 `*.RestFetch.g.cs`**，避免损坏规范误删项目原有可用代码；同时 `--clean` 只匹配 `*.RestFetch.g.cs`，绝不触碰用户手写的 `partial` 文件。
+- **Spinner 重定向保护**：`Kurukuru` Spinner 在 stdout 重定向（CI、管道或进程内单测）下会污染输出或报错，统一按 `!noSpinner && !Console.IsOutputRedirected` 决定是否启用。
+- **动态 `--version` 截断 SourceLink 元数据**：`AssemblyInformationalVersionAttribute` 在 Release/SourceLink 构建下形如 `0.1.0+abcdef123`，`ResolveToolVersion()` 需截断 `+` 之后部分，保证 `rfapi --version` 输出干净 SemVer。
+- **跨平台集成测试**：远程 `-H|--header` 测试使用 `TcpListener(IPAddress.Loopback, 0)` 替代 `HttpListener`，彻底避开 Windows URL ACL 权限与 Linux/macOS CI 端口冲突；MSBuild Task 单测中用 `using MsBuildTaskItem = Microsoft.Build.Utilities.TaskItem;` 消歧 `System.Threading.Tasks.Task`（`CS0104`）。
