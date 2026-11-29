@@ -9,7 +9,7 @@ on:
         default: ''
         type: string
   push:
-    branches: [next, main, exp/hyper-transport]
+    branches: [next, main]
     paths:
       - 'native/restfetch-hyper/**'
       - 'src/RestFetch.Transport.Hyper/**'
