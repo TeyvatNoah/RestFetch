@@ -19,9 +19,10 @@ public static class HyperServiceCollectionExtensions {
 		/// is registered. Does not overwrite an existing default transport registration.
 		/// </summary>
 		public IServiceCollection TryAddDefaultHyperTransport(Action<HyperClientOptions>? configure = null) {
+			services.TryAddKeyedSingleton(s_defaultTransportKey, (_, _) => CreateHyperProxy(configure));
 			services.TryAddKeyedSingleton<IHttpClientProxyService<HyperResponse>>(
 				s_defaultTransportKey,
-				(_, _) => CreateHyperProxy(configure));
+				(provider, _) => provider.GetRequiredKeyedService<HyperProxy>(s_defaultTransportKey));
 			return services;
 		}
 

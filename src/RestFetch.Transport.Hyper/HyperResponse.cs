@@ -180,39 +180,54 @@ public sealed unsafe class HyperResponse: IDisposable {
 	}
 
 	internal ValueTask<int> ReadStreamChunkAsync(MemoryHandle pinned, int length, CancellationToken cancellationToken) {
-		var handle = Volatile.Read(ref _handle);
-		if (handle == 0) {
-			pinned.Dispose();
-			ObjectDisposedException.ThrowIf(true, this);
-		}
-
-		if (cancellationToken.IsCancellationRequested) {
-			pinned.Dispose();
+		var pinnedOwnedBySlot = false;
+		InflightOperationTable.ReadSlot? slot = null;
+		uint gen = 0;
+		HyperClientHandle? clientHandle = null;
+		var addedRef = false;
+		try {
+			var handle = Volatile.Read(ref _handle);
+			ObjectDisposedException.ThrowIf(handle == 0, this);
 			cancellationToken.ThrowIfCancellationRequested();
+
+			clientHandle = _owner.GetNativeHandleOrThrow();
+			clientHandle.DangerousAddRef(ref addedRef);
+			var rawClient = clientHandle.DangerousGetHandle();
+
+			slot = InflightOperationTable.RentReadSlot(clientHandle, pinned, hasPinnedBuffer: true, cancellationToken, out gen, out var tcs);
+			pinnedOwnedBySlot = true;
+			var userHandle = InflightOperationTable.ReadSlot.MakeHandle(slot.Index, gen);
+
+			ulong opId = 0;
+			var rc = NativeMethods.BodyRead(
+				rawClient,
+				handle,
+				(byte*)pinned.Pointer,
+				(nuint)length,
+				&opId,
+				&InflightOperationTable.OnBodyReadComplete,
+				userHandle);
+
+			if (rc != NativeMethods.RfOk) {
+				slot.ResetAndRecycle(gen);
+				return ValueTask.FromException<int>(new HyperTransportException(rc, $"rf_hyper_body_read failed (code {rc})."));
+			}
+
+			slot.AttachOpId(gen, opId);
+			return new ValueTask<int>(tcs.Task);
+		} catch {
+			if (pinnedOwnedBySlot && slot is not null) {
+				slot.ResetAndRecycle(gen);
+			} else {
+				pinned.Dispose();
+			}
+
+			throw;
+		} finally {
+			if (addedRef && clientHandle is not null) {
+				clientHandle.DangerousRelease();
+			}
 		}
-
-		var clientHandle = _owner.GetNativeHandleOrThrow();
-		var slot = InflightOperationTable.RentReadSlot(clientHandle, pinned, hasPinnedBuffer: true, cancellationToken);
-		var userHandle = slot.MakeHandle();
-		var tcs = slot.Tcs!;
-
-		ulong opId = 0;
-		var rc = NativeMethods.BodyRead(
-			clientHandle,
-			handle,
-			(byte*)pinned.Pointer,
-			(nuint)length,
-			&opId,
-			&InflightOperationTable.OnBodyReadComplete,
-			userHandle);
-
-		if (rc != NativeMethods.RfOk) {
-			slot.ResetAndRecycle();
-			return ValueTask.FromException<int>(new HyperTransportException(rc, $"rf_hyper_body_read failed (code {rc})."));
-		}
-
-		slot.AttachOpId(opId);
-		return new ValueTask<int>(tcs.Task);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -8,34 +8,8 @@ using Polly.Timeout;
 
 namespace RestFetch;
 
-public sealed class AttemptExecutionState {
-	public bool InTransport;
-	public bool HasTotalTimeout;
-	public long TotalDeadlineTimestamp;
-	public TimeSpan TotalTimeout;
-	public TimeSpan PendingDelay;
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public bool IsTotalTimeoutExpired()
-		=> HasTotalTimeout && Stopwatch.GetTimestamp() >= TotalDeadlineTimestamp;
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public TimeSpan GetRemainingTotalBudget() {
-		if (!HasTotalTimeout) {
-			return Timeout.InfiniteTimeSpan;
-		}
-
-		var now = Stopwatch.GetTimestamp();
-		if (now >= TotalDeadlineTimestamp) {
-			return TimeSpan.Zero;
-		}
-
-		return Stopwatch.GetElapsedTime(now, TotalDeadlineTimestamp);
-	}
-}
-
 public static class ResilienceHelper {
-	public static readonly ResiliencePropertyKey<AttemptExecutionState> AttemptStateKey = new("RestFetch.AttemptState");
+	public static readonly ResiliencePropertyKey<AttemptExecutionState> AttemptStateKey = AttemptExecutionState.PropertyKey;
 
 	public static TimeSpan? ExtractHttpRetryAfter(HttpResponseMessage response) {
 		var retryAfter = response.Headers.RetryAfter;
@@ -107,7 +81,26 @@ public static class ResilienceHelper {
 		where TRetryPredicate: IRetryPredicate<TResponse>
 		where TOnRetry: IOnRetry<TResponse> {
 		var maxAttempts = rOptions.MaxRetryAttempts ?? 3;
-		var baseDelay = TimeSpan.FromSeconds(rOptions.Delay ?? 2.0);
+		if (maxAttempts < 1) {
+			ThrowHelper.ThrowArgumentOutOfRange(nameof(rOptions.MaxRetryAttempts), maxAttempts, "MaxRetryAttempts must be at least 1.");
+		}
+
+		var delaySeconds = rOptions.Delay ?? 2.0;
+		if (delaySeconds < 0 || double.IsNaN(delaySeconds) || double.IsInfinity(delaySeconds)) {
+			ThrowHelper.ThrowArgumentOutOfRange(nameof(rOptions.Delay), delaySeconds, "Delay must be a non-negative finite number of seconds.");
+		}
+
+		if (rOptions.MaxDelay is { } maxDelaySeconds) {
+			if (maxDelaySeconds < 0 || double.IsNaN(maxDelaySeconds) || double.IsInfinity(maxDelaySeconds)) {
+				ThrowHelper.ThrowArgumentOutOfRange(nameof(rOptions.MaxDelay), maxDelaySeconds, "MaxDelay must be a non-negative finite number of seconds.");
+			}
+
+			if (maxDelaySeconds > 0 && maxDelaySeconds < delaySeconds) {
+				ThrowHelper.ThrowArgumentOutOfRange(nameof(rOptions.MaxDelay), maxDelaySeconds, "MaxDelay must be greater than or equal to Delay.");
+			}
+		}
+
+		var baseDelay = TimeSpan.FromSeconds(delaySeconds);
 		TimeSpan? maxDelay = rOptions.MaxDelay is > 0 ? TimeSpan.FromSeconds(rOptions.MaxDelay.Value) : null;
 		var useJitter = rOptions.UseJitter ?? false;
 		var backoffType = rOptions.BackoffType;
@@ -118,7 +111,7 @@ public static class ResilienceHelper {
 		var retryAfterExtractor = rOptions.RetryAfterExtractor
 			?? (typeof(TResponse) == typeof(HttpResponseMessage)
 				? (Func<TResponse, TimeSpan?>)(object)(Func<HttpResponseMessage, TimeSpan?>)ExtractHttpRetryAfter
-				: null);
+				: TRetryPredicate.ExtractRetryAfter);
 
 		return new RetryStrategyOptions<TResponse> {
 			MaxRetryAttempts = maxAttempts,

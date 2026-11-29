@@ -132,3 +132,23 @@ internal static unsafe partial class NativeMethods {
 		}
 	}
 }
+
+/// <summary>
+/// Reference-counted <see cref="SafeHandle"/> owning a native <c>rf_hyper</c> client pointer.
+/// Guarantees <c>rf_hyper_client_destroy</c> cannot execute while any concurrent <c>Send</c>,
+/// <c>BodyRead</c>, or <c>Cancel</c> FFI call holds an active reference.
+/// </summary>
+internal sealed class HyperClientHandle: SafeHandle {
+	public HyperClientHandle(nint rawHandle): base(0, ownsHandle: true) => SetHandle(rawHandle);
+
+	public override bool IsInvalid => handle == 0;
+
+	protected override bool ReleaseHandle() {
+		var h = Interlocked.Exchange(ref handle, 0);
+		if (h != 0) {
+			NativeMethods.ClientDestroy(h);
+		}
+
+		return true;
+	}
+}

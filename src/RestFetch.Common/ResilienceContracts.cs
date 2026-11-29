@@ -1,9 +1,53 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Polly;
 using Polly.Retry;
 
 namespace RestFetch;
+
+/// <summary>
+/// Per-request mutable execution state stored inside Polly <see cref="ResilienceContext.Properties"/>.
+/// Shared across <c>RestFetch.Common</c>, <c>RestFetch.Core</c>, and custom transport packages so
+/// transport retry predicates can isolate non-transport hook/serializer failures without referencing <c>RestFetch.Core</c>.
+/// </summary>
+public sealed class AttemptExecutionState {
+	public static readonly ResiliencePropertyKey<AttemptExecutionState> PropertyKey = new("RestFetch.AttemptState");
+
+	public bool InTransport;
+	public bool HasTotalTimeout;
+	public long TotalDeadlineTimestamp;
+	public TimeSpan TotalTimeout;
+	public TimeSpan PendingDelay;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public bool IsTotalTimeoutExpired()
+		=> HasTotalTimeout && Stopwatch.GetTimestamp() >= TotalDeadlineTimestamp;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public TimeSpan GetRemainingTotalBudget() {
+		if (!HasTotalTimeout) {
+			return Timeout.InfiniteTimeSpan;
+		}
+
+		var now = Stopwatch.GetTimestamp();
+		if (now >= TotalDeadlineTimestamp) {
+			return TimeSpan.Zero;
+		}
+
+		return Stopwatch.GetElapsedTime(now, TotalDeadlineTimestamp);
+	}
+}
+
+/// <summary>
+/// Transport-agnostic contract implemented by <c>JsonBody&lt;T&gt;</c> so custom transports (e.g. Hyper / Impersonate)
+/// can lazily serialize and reuse pooled JSON buffers without depending on <c>RestFetch.Core</c> or reflection.
+/// </summary>
+public interface IJsonBodyPayload: IDisposable {
+	ReadOnlyMemory<byte> Serialize(JsonSerializerOptions options);
+}
 
 public sealed record TimeoutOptions(
 	double? AttemptTimeout = null,
@@ -48,6 +92,8 @@ public interface IRetryPredicate<TResponse> where TResponse: IDisposable {
 		TRequestBody? body,
 		RetryOptions<TResponse>? retryOptions,
 		ApiContext context);
+
+	static virtual TimeSpan? ExtractRetryAfter(TResponse response) => null;
 }
 
 public interface IRetryPredicate: IRetryPredicate<HttpResponseMessage>;

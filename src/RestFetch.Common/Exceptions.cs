@@ -141,6 +141,10 @@ public static class ThrowHelper {
 		=> throw new InvalidOperationException($"JSON reflection serialization is disabled (Native AOT). Specify a JsonSerializerContext containing '{targetType.FullName}' via [Body(JsonContext = ...)] or [Response(JsonContext = ...)].");
 
 	[DoesNotReturn]
+	public static void ThrowArgumentOutOfRange(string paramName, object? actualValue, string message)
+		=> throw new ArgumentOutOfRangeException(paramName, actualValue, message);
+
+	[DoesNotReturn]
 	public static void ThrowUnreachable(string detail)
 		=> throw new UnreachableException(detail);
 }

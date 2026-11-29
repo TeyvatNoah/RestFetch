@@ -110,8 +110,18 @@ internal static class HyperJsonOptions {
 	private static JsonSerializerOptions Combine(JsonSerializerOptions baseOptions, JsonSerializerContext jsonContext) {
 		var combined = new JsonSerializerOptions(baseOptions);
 		combined.TypeInfoResolverChain.Insert(0, jsonContext);
+		combined.MakeReadOnly();
 		return combined;
 	}
+
+	internal static JsonWriterOptions CreateWriterOptions(JsonSerializerOptions options) => new() {
+		Encoder = options.Encoder,
+		Indented = options.WriteIndented,
+		MaxDepth = options.MaxDepth,
+		IndentCharacter = options.IndentCharacter,
+		IndentSize = options.IndentSize,
+		NewLine = options.NewLine
+	};
 }
 
 public sealed class HyperExceptionFactory: IExceptionFactory<HyperResponse> {
@@ -171,6 +181,11 @@ public sealed class HyperRetryPredicate: IRetryPredicate<HyperResponse> {
 			}
 
 			if (args.Outcome.Exception is { } ex) {
+				if (args.Context.Properties.TryGetValue(AttemptExecutionState.PropertyKey, out var state)
+					&& !state.InTransport) {
+					return ValueTask.FromResult(false);
+				}
+
 				return ValueTask.FromResult(IsTransientException(ex));
 			}
 
@@ -260,20 +275,34 @@ public sealed class HyperRequestBodySerializer: IRequestBodySerializer<HyperRequ
 			return ReadStreamFactoryBodyAsync(streamFactory, cancellationToken);
 		}
 
+		if (value is IJsonBodyPayload jsonBody) {
+			var opts = HyperJsonOptions.ResolveSerializer(context, jsonContext);
+			return ValueTask.FromResult(HyperRequestBody.FromBytes(jsonBody.Serialize(opts), "application/json; charset=utf-8"));
+		}
+
+		if (value is FileInfo singleFile) {
+			return SerializeMultipartFilesAsync([new RestFetchFileInfo(singleFile)], cancellationToken);
+		}
+
+		if (value is RestFetchFileInfo singleRfFile) {
+			return SerializeMultipartFilesAsync([singleRfFile], cancellationToken);
+		}
+
+		if (value is IEnumerable<RestFetchFileInfo> rfFiles) {
+			return SerializeMultipartFilesAsync(rfFiles, cancellationToken);
+		}
+
+		if (value is IEnumerable<FileInfo> files) {
+			return SerializeMultipartFilesAsync(ToRestFetchFileInfos(files), cancellationToken);
+		}
+
 		if (value is IEnumerable<KeyValuePair<string, string>> formPairs) {
 			return ValueTask.FromResult(SerializeFormUrlEncoded(formPairs));
 		}
 
-		// Fast path: directly use source-generated JsonTypeInfo<T> when caller supplied a JsonSerializerContext with no custom options.
-		if (jsonContext is not null && (context.Options as HyperClientOptions)?.SerializerOptions is null) {
-			if (jsonContext.GetTypeInfo(typeof(TRequestBody)) is JsonTypeInfo<TRequestBody> directTypeInfo) {
-				return ValueTask.FromResult(SerializeJsonToPooledBody(value, directTypeInfo));
-			}
-		}
-
 		var effectiveOptions = HyperJsonOptions.ResolveSerializer(context, jsonContext);
 		if (effectiveOptions.TryGetTypeInfo<TRequestBody>(out var typeInfo)) {
-			return ValueTask.FromResult(SerializeJsonToPooledBody(value, typeInfo));
+			return ValueTask.FromResult(SerializeJsonToPooledBody(value, typeInfo, effectiveOptions));
 		}
 
 		if (!JsonSerializer.IsReflectionEnabledByDefault) {
@@ -283,10 +312,46 @@ public sealed class HyperRequestBodySerializer: IRequestBodySerializer<HyperRequ
 		return ValueTask.FromResult(SerializeJsonWithReflection(value, effectiveOptions));
 	}
 
-	private static HyperRequestBody SerializeJsonToPooledBody<T>(T value, JsonTypeInfo<T> typeInfo) {
+	private static IEnumerable<RestFetchFileInfo> ToRestFetchFileInfos(IEnumerable<FileInfo> files) {
+		foreach (var file in files) {
+			yield return new RestFetchFileInfo(file);
+		}
+	}
+
+	private static async ValueTask<HyperRequestBody> SerializeMultipartFilesAsync(
+		IEnumerable<RestFetchFileInfo> files,
+		CancellationToken ct) {
+		var boundary = $"----RestFetchBoundary{Guid.NewGuid():N}";
+		using var ms = new MemoryStream();
+		var boundaryBytes = Encoding.ASCII.GetBytes($"--{boundary}\r\n");
+		var crlf = "\r\n"u8.ToArray();
+
+		foreach (var file in files) {
+			ms.Write(boundaryBytes);
+			var header = $"Content-Disposition: form-data; name=\"{file.Name}\"; filename=\"{file.FileName}\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+			ms.Write(Encoding.UTF8.GetBytes(header));
+
+			var fs = file.File.OpenRead();
+			try {
+				await fs.CopyToAsync(ms, ct).ConfigureAwait(false);
+			} finally {
+				await fs.DisposeAsync().ConfigureAwait(false);
+			}
+
+			ms.Write(crlf);
+		}
+
+		ms.Write(Encoding.ASCII.GetBytes($"--{boundary}--\r\n"));
+		var len = (int)ms.Length;
+		var rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, len));
+		ms.GetBuffer().AsSpan(0, len).CopyTo(rented);
+		return new HyperRequestBody(rented, len, $"multipart/form-data; boundary={boundary}");
+	}
+
+	private static HyperRequestBody SerializeJsonToPooledBody<T>(T value, JsonTypeInfo<T> typeInfo, JsonSerializerOptions options) {
 		var writer = t_writer ??= new PooledByteBufferWriter();
 		writer.Reset();
-		using (var jsonWriter = new Utf8JsonWriter(writer)) {
+		using (var jsonWriter = new Utf8JsonWriter(writer, HyperJsonOptions.CreateWriterOptions(options))) {
 			JsonSerializer.Serialize(jsonWriter, value, typeInfo);
 		}
 
@@ -299,7 +364,7 @@ public sealed class HyperRequestBodySerializer: IRequestBodySerializer<HyperRequ
 	private static HyperRequestBody SerializeJsonWithReflection<T>(T value, JsonSerializerOptions options) {
 		var writer = t_writer ??= new PooledByteBufferWriter();
 		writer.Reset();
-		using (var jsonWriter = new Utf8JsonWriter(writer)) {
+		using (var jsonWriter = new Utf8JsonWriter(writer, HyperJsonOptions.CreateWriterOptions(options))) {
 			JsonSerializer.Serialize(jsonWriter, value, options);
 		}
 

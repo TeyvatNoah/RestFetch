@@ -7,8 +7,9 @@ using System.Text;
 namespace RestFetch.Transport.Hyper;
 
 /// <summary>
-/// Lock-free generation-tagged operation handle table that eliminates <see cref="GCHandle"/> allocations
-/// and prevents use-after-free / double-free races between native Rust callbacks and .NET cancellation.
+/// Generation-tagged operation handle table that eliminates <see cref="GCHandle"/> allocations
+/// and prevents use-after-free, ABA, and double-free races between native Rust callbacks,
+/// <see cref="HyperProxy.Dispose"/>, and .NET <see cref="CancellationToken"/> cancellation.
 /// </summary>
 internal static unsafe class InflightOperationTable {
 	private static readonly ConcurrentStack<SendSlot> s_freeSendSlots = new();
@@ -21,63 +22,166 @@ internal static unsafe class InflightOperationTable {
 	private static ReadSlot[] s_readSlots = new ReadSlot[32];
 	private static int s_readCount;
 
+	private static void TryCancelNative(HyperClientHandle clientHandle, ulong opId) {
+		var addedRef = false;
+		try {
+			clientHandle.DangerousAddRef(ref addedRef);
+			var raw = clientHandle.DangerousGetHandle();
+			if (raw != 0) {
+				_ = NativeMethods.Cancel(raw, opId);
+			}
+		} catch (ObjectDisposedException) {
+			// Proxy already disposed; Rust client drop already cancels in-flight operations.
+		} finally {
+			if (addedRef) {
+				clientHandle.DangerousRelease();
+			}
+		}
+	}
+
 	internal sealed class SendSlot {
+		private readonly Lock _stateLock = new();
 		public readonly int Index;
 		public uint Generation = 1;
 		public TaskCompletionSource<HyperResponse>? Tcs;
 		public HyperProxy? OwnerProxy;
 		public CancellationToken CancellationToken;
 		public CancellationTokenRegistration CtRegistration;
-		public nint ClientHandle;
-		public long OpId;
-		public int CancelRequested;
+		public HyperClientHandle? ClientHandle;
+		public ulong OpId;
+		public bool CancelRequested;
 
 		public SendSlot(int index) => Index = index;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public ulong MakeHandle() => ((ulong)Generation << 32) | (uint)Index;
+		public static ulong MakeHandle(int index, uint generation) => ((ulong)generation << 32) | (uint)index;
 
-		public void AttachOpId(ulong opId) {
-			Interlocked.Exchange(ref OpId, (long)opId);
-			if (Volatile.Read(ref CancelRequested) != 0) {
-				var client = Volatile.Read(ref ClientHandle);
-				if (client != 0) {
-					_ = NativeMethods.Cancel(client, opId);
+		public void AttachOpId(uint expectedGen, ulong opId) {
+			HyperClientHandle? cancelHandle = null;
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					return;
 				}
-			}
-		}
 
-		public void RequestCancel() {
-			Interlocked.Exchange(ref CancelRequested, 1);
-			var opId = (ulong)Volatile.Read(ref OpId);
-			var client = Volatile.Read(ref ClientHandle);
-			if (opId != 0 && client != 0) {
-				_ = NativeMethods.Cancel(client, opId);
-			}
-		}
-
-		public void ResetAndRecycle() {
-			var reg = CtRegistration;
-			CtRegistration = default;
-			reg.Dispose();
-
-			Tcs = null;
-			OwnerProxy = null;
-			CancellationToken = default;
-			Volatile.Write(ref ClientHandle, 0);
-			Volatile.Write(ref OpId, 0);
-			Volatile.Write(ref CancelRequested, 0);
-			unchecked {
-				if (++Generation == 0) {
-					Generation = 1;
+				OpId = opId;
+				if (CancelRequested) {
+					cancelHandle = ClientHandle;
 				}
 			}
 
+			if (cancelHandle is not null) {
+				TryCancelNative(cancelHandle, opId);
+			}
+		}
+
+		public void RequestCancel(uint expectedGen) {
+			HyperClientHandle? cancelHandle = null;
+			ulong opId = 0;
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					return;
+				}
+
+				CancelRequested = true;
+				if (OpId != 0) {
+					opId = OpId;
+					cancelHandle = ClientHandle;
+				}
+			}
+
+			if (cancelHandle is not null && opId != 0) {
+				TryCancelNative(cancelHandle, opId);
+			}
+		}
+
+		public bool TryClaimForCompletion(
+			uint expectedGen,
+			out TaskCompletionSource<HyperResponse>? tcs,
+			out HyperProxy? ownerProxy,
+			out CancellationToken ct,
+			out CancellationTokenRegistration ctReg) {
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					tcs = null;
+					ownerProxy = null;
+					ct = default;
+					ctReg = default;
+					return false;
+				}
+
+				tcs = Tcs;
+				ownerProxy = OwnerProxy;
+				ct = CancellationToken;
+				ctReg = CtRegistration;
+
+				Tcs = null;
+				OwnerProxy = null;
+				CancellationToken = default;
+				CtRegistration = default;
+				ClientHandle = null;
+				OpId = 0;
+				CancelRequested = false;
+
+				unchecked {
+					if (++Generation == 0) {
+						Generation = 1;
+					}
+				}
+
+				return true;
+			}
+		}
+
+		public void ResetAndRecycle(uint expectedGen) {
+			if (!TryClaimForCompletion(expectedGen, out _, out _, out _, out var ctReg)) {
+				return;
+			}
+
+			ctReg.Dispose();
 			s_freeSendSlots.Push(this);
+		}
+
+		public uint Initialize(HyperProxy ownerProxy, HyperClientHandle clientHandle, CancellationToken ct, out TaskCompletionSource<HyperResponse> tcs) {
+			tcs = new TaskCompletionSource<HyperResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+			uint gen;
+			lock (_stateLock) {
+				gen = Generation;
+				OwnerProxy = ownerProxy;
+				Tcs = tcs;
+				CancellationToken = ct;
+				ClientHandle = clientHandle;
+				OpId = 0;
+				CancelRequested = false;
+				CtRegistration = default;
+			}
+
+			if (ct.CanBeCanceled) {
+				var capturedGen = gen;
+				var reg = ct.UnsafeRegister(static state => {
+					var (s, g) = ((SendSlot, uint))state!;
+					s.RequestCancel(g);
+				}, (this, capturedGen));
+
+				var shouldDisposeImmediately = false;
+				lock (_stateLock) {
+					if (Generation == capturedGen) {
+						CtRegistration = reg;
+					} else {
+						shouldDisposeImmediately = true;
+					}
+				}
+
+				if (shouldDisposeImmediately) {
+					reg.Dispose();
+				}
+			}
+
+			return gen;
 		}
 	}
 
 	internal sealed class ReadSlot {
+		private readonly Lock _stateLock = new();
 		public readonly int Index;
 		public uint Generation = 1;
 		public TaskCompletionSource<int>? Tcs;
@@ -85,60 +189,154 @@ internal static unsafe class InflightOperationTable {
 		public bool HasPinnedBuffer;
 		public CancellationToken CancellationToken;
 		public CancellationTokenRegistration CtRegistration;
-		public nint ClientHandle;
-		public long OpId;
-		public int CancelRequested;
+		public HyperClientHandle? ClientHandle;
+		public ulong OpId;
+		public bool CancelRequested;
 
 		public ReadSlot(int index) => Index = index;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public ulong MakeHandle() => ((ulong)Generation << 32) | (uint)Index;
+		public static ulong MakeHandle(int index, uint generation) => ((ulong)generation << 32) | (uint)index;
 
-		public void AttachOpId(ulong opId) {
-			Interlocked.Exchange(ref OpId, (long)opId);
-			if (Volatile.Read(ref CancelRequested) != 0) {
-				var client = Volatile.Read(ref ClientHandle);
-				if (client != 0) {
-					_ = NativeMethods.Cancel(client, opId);
+		public void AttachOpId(uint expectedGen, ulong opId) {
+			HyperClientHandle? cancelHandle = null;
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					return;
+				}
+
+				OpId = opId;
+				if (CancelRequested) {
+					cancelHandle = ClientHandle;
 				}
 			}
-		}
 
-		public void RequestCancel() {
-			Interlocked.Exchange(ref CancelRequested, 1);
-			var opId = (ulong)Volatile.Read(ref OpId);
-			var client = Volatile.Read(ref ClientHandle);
-			if (opId != 0 && client != 0) {
-				_ = NativeMethods.Cancel(client, opId);
+			if (cancelHandle is not null) {
+				TryCancelNative(cancelHandle, opId);
 			}
 		}
 
-		public void ResetAndRecycle() {
-			var reg = CtRegistration;
-			CtRegistration = default;
-			reg.Dispose();
+		public void RequestCancel(uint expectedGen) {
+			HyperClientHandle? cancelHandle = null;
+			ulong opId = 0;
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					return;
+				}
 
-			if (HasPinnedBuffer) {
+				CancelRequested = true;
+				if (OpId != 0) {
+					opId = OpId;
+					cancelHandle = ClientHandle;
+				}
+			}
+
+			if (cancelHandle is not null && opId != 0) {
+				TryCancelNative(cancelHandle, opId);
+			}
+		}
+
+		public bool TryClaimForCompletion(
+			uint expectedGen,
+			out TaskCompletionSource<int>? tcs,
+			out CancellationToken ct,
+			out CancellationTokenRegistration ctReg,
+			out MemoryHandle pinnedBuffer,
+			out bool hasPinnedBuffer) {
+			lock (_stateLock) {
+				if (Generation != expectedGen) {
+					tcs = null;
+					ct = default;
+					ctReg = default;
+					pinnedBuffer = default;
+					hasPinnedBuffer = false;
+					return false;
+				}
+
+				tcs = Tcs;
+				ct = CancellationToken;
+				ctReg = CtRegistration;
+				pinnedBuffer = PinnedBuffer;
+				hasPinnedBuffer = HasPinnedBuffer;
+
+				Tcs = null;
+				CancellationToken = default;
+				CtRegistration = default;
+				PinnedBuffer = default;
 				HasPinnedBuffer = false;
-				PinnedBuffer.Dispose();
+				ClientHandle = null;
+				OpId = 0;
+				CancelRequested = false;
+
+				unchecked {
+					if (++Generation == 0) {
+						Generation = 1;
+					}
+				}
+
+				return true;
+			}
+		}
+
+		public void ResetAndRecycle(uint expectedGen) {
+			if (!TryClaimForCompletion(expectedGen, out _, out _, out var ctReg, out var pinned, out var hasPinned)) {
+				return;
 			}
 
-			Tcs = null;
-			CancellationToken = default;
-			Volatile.Write(ref ClientHandle, 0);
-			Volatile.Write(ref OpId, 0);
-			Volatile.Write(ref CancelRequested, 0);
-			unchecked {
-				if (++Generation == 0) {
-					Generation = 1;
-				}
+			ctReg.Dispose();
+			if (hasPinned) {
+				pinned.Dispose();
 			}
 
 			s_freeReadSlots.Push(this);
 		}
+
+		public uint Initialize(HyperClientHandle clientHandle, MemoryHandle pinned, bool hasPinnedBuffer, CancellationToken ct, out TaskCompletionSource<int> tcs) {
+			tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			uint gen;
+			lock (_stateLock) {
+				gen = Generation;
+				Tcs = tcs;
+				PinnedBuffer = pinned;
+				HasPinnedBuffer = hasPinnedBuffer;
+				CancellationToken = ct;
+				ClientHandle = clientHandle;
+				OpId = 0;
+				CancelRequested = false;
+				CtRegistration = default;
+			}
+
+			if (ct.CanBeCanceled) {
+				var capturedGen = gen;
+				var reg = ct.UnsafeRegister(static state => {
+					var (s, g) = ((ReadSlot, uint))state!;
+					s.RequestCancel(g);
+				}, (this, capturedGen));
+
+				var shouldDisposeImmediately = false;
+				lock (_stateLock) {
+					if (Generation == capturedGen) {
+						CtRegistration = reg;
+					} else {
+						shouldDisposeImmediately = true;
+					}
+				}
+
+				if (shouldDisposeImmediately) {
+					reg.Dispose();
+				}
+			}
+
+			return gen;
+		}
 	}
 
-	internal static SendSlot RentSendSlot(HyperProxy ownerProxy, nint clientHandle, CancellationToken ct) {
+	internal static SendSlot RentSendSlot(
+		HyperProxy ownerProxy,
+		HyperClientHandle clientHandle,
+		CancellationToken ct,
+		out uint generation,
+		out TaskCompletionSource<HyperResponse> tcs) {
 		if (!s_freeSendSlots.TryPop(out var slot)) {
 			lock (s_sendTableLock) {
 				var idx = s_sendCount++;
@@ -153,21 +351,17 @@ internal static unsafe class InflightOperationTable {
 			}
 		}
 
-		slot.OwnerProxy = ownerProxy;
-		slot.Tcs = new TaskCompletionSource<HyperResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-		slot.CancellationToken = ct;
-		Volatile.Write(ref slot.ClientHandle, clientHandle);
-		Volatile.Write(ref slot.OpId, 0);
-		Volatile.Write(ref slot.CancelRequested, 0);
-
-		if (ct.CanBeCanceled) {
-			slot.CtRegistration = ct.UnsafeRegister(static state => ((SendSlot)state!).RequestCancel(), slot);
-		}
-
+		generation = slot.Initialize(ownerProxy, clientHandle, ct, out tcs);
 		return slot;
 	}
 
-	internal static ReadSlot RentReadSlot(nint clientHandle, MemoryHandle pinnedBuffer, bool hasPinnedBuffer, CancellationToken ct) {
+	internal static ReadSlot RentReadSlot(
+		HyperClientHandle clientHandle,
+		MemoryHandle pinned,
+		bool hasPinnedBuffer,
+		CancellationToken ct,
+		out uint generation,
+		out TaskCompletionSource<int> tcs) {
 		if (!s_freeReadSlots.TryPop(out var slot)) {
 			lock (s_readTableLock) {
 				var idx = s_readCount++;
@@ -182,18 +376,7 @@ internal static unsafe class InflightOperationTable {
 			}
 		}
 
-		slot.Tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-		slot.PinnedBuffer = pinnedBuffer;
-		slot.HasPinnedBuffer = hasPinnedBuffer;
-		slot.CancellationToken = ct;
-		Volatile.Write(ref slot.ClientHandle, clientHandle);
-		Volatile.Write(ref slot.OpId, 0);
-		Volatile.Write(ref slot.CancelRequested, 0);
-
-		if (ct.CanBeCanceled) {
-			slot.CtRegistration = ct.UnsafeRegister(static state => ((ReadSlot)state!).RequestCancel(), slot);
-		}
-
+		generation = slot.Initialize(clientHandle, pinned, hasPinnedBuffer, ct, out tcs);
 		return slot;
 	}
 
@@ -205,60 +388,63 @@ internal static unsafe class InflightOperationTable {
 		nint respPtr,
 		byte* errPtr,
 		nuint errLen) {
-		var idx = (int)(uint)userHandle;
-		var gen = (uint)(userHandle >> 32);
-		var table = Volatile.Read(ref s_sendSlots);
-		if ((uint)idx >= (uint)table.Length) {
-			if (respPtr != 0) {
-				NativeMethods.ResponseFree(respPtr);
-			}
-			return;
-		}
-
-		var slot = table[idx];
-		if (slot is null || slot.Generation != gen) {
-			if (respPtr != 0) {
-				NativeMethods.ResponseFree(respPtr);
-			}
-			return;
-		}
-
-		var tcs = slot.Tcs;
-		var ownerProxy = slot.OwnerProxy;
-		var ct = slot.CancellationToken;
-		string? errMsg = null;
-		if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
-			errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
-		}
-
-		slot.ResetAndRecycle();
-
-		if (tcs is null) {
-			if (respPtr != 0) {
-				NativeMethods.ResponseFree(respPtr);
-			}
-			return;
-		}
-
-		if (errCode == NativeMethods.RfOk) {
-			if (respPtr == 0 || ownerProxy is null) {
-				if (respPtr != 0) {
-					NativeMethods.ResponseFree(respPtr);
-				}
-				tcs.TrySetException(new HyperTransportException(NativeMethods.RfErrHttp, "Hyper returned a null response handle."));
+		TaskCompletionSource<HyperResponse>? tcs = null;
+		var respOwnershipTransferred = false;
+		try {
+			var idx = (int)(uint)userHandle;
+			var gen = (uint)(userHandle >> 32);
+			var table = Volatile.Read(ref s_sendSlots);
+			if ((uint)idx >= (uint)table.Length) {
 				return;
 			}
 
-			var response = new HyperResponse(ownerProxy, respPtr);
-			if (!tcs.TrySetResult(response)) {
-				response.Dispose();
+			var slot = table[idx];
+			if (slot is null || !slot.TryClaimForCompletion(gen, out tcs, out var ownerProxy, out var ct, out var ctReg)) {
+				return;
 			}
-		} else if (errCode == NativeMethods.RfErrCancelled) {
-			tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
-		} else if (errCode == NativeMethods.RfErrTimeout) {
-			tcs.TrySetException(new TimeoutException(errMsg ?? "Hyper request timed out."));
-		} else {
-			tcs.TrySetException(new HyperTransportException(errCode, errMsg ?? $"Hyper request failed (code {errCode})."));
+
+			string? errMsg = null;
+			if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
+				errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+			}
+
+			ctReg.Dispose();
+			s_freeSendSlots.Push(slot);
+
+			if (tcs is null) {
+				return;
+			}
+
+			if (errCode == NativeMethods.RfOk) {
+				if (respPtr == 0 || ownerProxy is null) {
+					tcs.TrySetException(new HyperTransportException(NativeMethods.RfErrHttp, "Hyper returned a null response handle."));
+					return;
+				}
+
+				// Transfer respPtr ownership into HyperResponse (ctor frees respPtr if ResponseView fails).
+				respOwnershipTransferred = true;
+				var response = new HyperResponse(ownerProxy, respPtr);
+				if (!tcs.TrySetResult(response)) {
+					response.Dispose();
+				}
+			} else if (errCode == NativeMethods.RfErrCancelled) {
+				tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
+			} else if (errCode == NativeMethods.RfErrTimeout) {
+				tcs.TrySetException(new TimeoutException(errMsg ?? "Hyper request timed out."));
+			} else {
+				tcs.TrySetException(new HyperTransportException(errCode, errMsg ?? $"Hyper request failed (code {errCode})."));
+			}
+		} catch (Exception ex) {
+			// NEVER allow a managed exception to escape across an [UnmanagedCallersOnly] FFI boundary.
+			tcs?.TrySetException(ex);
+		} finally {
+			if (!respOwnershipTransferred && respPtr != 0) {
+				try {
+					NativeMethods.ResponseFree(respPtr);
+				} catch {
+					// Best-effort native cleanup inside [UnmanagedCallersOnly].
+				}
+			}
 		}
 	}
 
@@ -269,38 +455,46 @@ internal static unsafe class InflightOperationTable {
 		int errCode,
 		byte* errPtr,
 		nuint errLen) {
-		var idx = (int)(uint)userHandle;
-		var gen = (uint)(userHandle >> 32);
-		var table = Volatile.Read(ref s_readSlots);
-		if ((uint)idx >= (uint)table.Length) {
-			return;
-		}
+		TaskCompletionSource<int>? tcs = null;
+		try {
+			var idx = (int)(uint)userHandle;
+			var gen = (uint)(userHandle >> 32);
+			var table = Volatile.Read(ref s_readSlots);
+			if ((uint)idx >= (uint)table.Length) {
+				return;
+			}
 
-		var slot = table[idx];
-		if (slot is null || slot.Generation != gen) {
-			return;
-		}
+			var slot = table[idx];
+			if (slot is null || !slot.TryClaimForCompletion(gen, out tcs, out var ct, out var ctReg, out var pinned, out var hasPinned)) {
+				return;
+			}
 
-		var tcs = slot.Tcs;
-		var ct = slot.CancellationToken;
-		string? errMsg = null;
-		if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
-			errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
-		}
+			string? errMsg = null;
+			if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
+				errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+			}
 
-		// Releases pinned MemoryHandle BEFORE completing the Task so the buffer is unpinned only after Rust finishes touching it.
-		slot.ResetAndRecycle();
+			// Releases pinned MemoryHandle BEFORE completing the Task so the buffer is unpinned only after Rust finishes touching it.
+			ctReg.Dispose();
+			if (hasPinned) {
+				pinned.Dispose();
+			}
+			s_freeReadSlots.Push(slot);
 
-		if (tcs is null) {
-			return;
-		}
+			if (tcs is null) {
+				return;
+			}
 
-		if (errCode == NativeMethods.RfOk) {
-			tcs.TrySetResult((int)bytesRead);
-		} else if (errCode == NativeMethods.RfErrCancelled) {
-			tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
-		} else {
-			tcs.TrySetException(new HyperTransportException(errCode, errMsg ?? $"Hyper stream read failed (code {errCode})."));
+			if (errCode == NativeMethods.RfOk) {
+				tcs.TrySetResult((int)bytesRead);
+			} else if (errCode == NativeMethods.RfErrCancelled) {
+				tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
+			} else {
+				tcs.TrySetException(new HyperTransportException(errCode, errMsg ?? $"Hyper stream read failed (code {errCode})."));
+			}
+		} catch (Exception ex) {
+			// NEVER allow a managed exception to escape across an [UnmanagedCallersOnly] FFI boundary.
+			tcs?.TrySetException(ex);
 		}
 	}
 }
