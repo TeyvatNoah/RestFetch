@@ -2,9 +2,23 @@ using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace RestFetch.Transport.Hyper;
+
+internal sealed class HyperResponseHandle: SafeHandle {
+	public HyperResponseHandle(nint handle): base(IntPtr.Zero, ownsHandle: true) {
+		SetHandle(handle);
+	}
+
+	public override bool IsInvalid => handle == IntPtr.Zero;
+
+	protected override bool ReleaseHandle() {
+		NativeMethods.ResponseFree(handle);
+		return true;
+	}
+}
 
 /// <summary>
 /// Native-backed HTTP response returned by <see cref="HyperProxy"/>.
@@ -13,18 +27,17 @@ namespace RestFetch.Transport.Hyper;
 /// </summary>
 public sealed unsafe class HyperResponse: IDisposable {
 	private readonly HyperProxy _owner;
-	private nint _handle;
+	private readonly HyperResponseHandle _handle;
 	private readonly NativeMethods.RfHyperResponseView _view;
 	private KeyValuePair<string, IEnumerable<string>>[]? _headersSnapshot;
 
 	internal HyperResponse(HyperProxy owner, nint handle) {
 		_owner = owner;
-		_handle = handle;
+		_handle = new HyperResponseHandle(handle);
 		NativeMethods.RfHyperResponseView view = default;
 		var rc = NativeMethods.ResponseView(handle, &view);
 		if (rc != NativeMethods.RfOk) {
-			NativeMethods.ResponseFree(handle);
-			_handle = 0;
+			_handle.Dispose();
 			throw new HyperTransportException(rc, $"Failed to read native Hyper response view (code {rc}).");
 		}
 
@@ -53,7 +66,7 @@ public sealed unsafe class HyperResponse: IDisposable {
 	public ReadOnlySpan<byte> BodySpan {
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		get {
-			ObjectDisposedException.ThrowIf(Volatile.Read(ref _handle) == 0, this);
+			ObjectDisposedException.ThrowIf(_handle.IsClosed || _handle.IsInvalid, this);
 			return _view.BodyPtr is null || _view.BodyLen == 0
 				? []
 				: new ReadOnlySpan<byte>(_view.BodyPtr, (int)_view.BodyLen);
@@ -86,27 +99,34 @@ public sealed unsafe class HyperResponse: IDisposable {
 	}
 
 	public string? TryGetHeaderValue(string name) {
-		ObjectDisposedException.ThrowIf(Volatile.Read(ref _handle) == 0, this);
-		var count = (int)_view.HeadersCount;
-		if (count == 0 || _view.HeadersPtr is null) {
+		var addedRef = false;
+		try {
+			_handle.DangerousAddRef(ref addedRef);
+			var count = (int)_view.HeadersCount;
+			if (count == 0 || _view.HeadersPtr is null) {
+				return null;
+			}
+
+			var nameByteLen = name.Length;
+			for (var i = 0; i < count; ++i) {
+				ref readonly var h = ref _view.HeadersPtr[i];
+				if ((int)h.NameLen != nameByteLen || h.NamePtr is null) {
+					continue;
+				}
+
+				if (AsciiEqualsIgnoreCase(new ReadOnlySpan<byte>(h.NamePtr, nameByteLen), name)) {
+					return h.ValuePtr is null || h.ValueLen == 0
+						? string.Empty
+						: Encoding.UTF8.GetString(h.ValuePtr, (int)h.ValueLen);
+				}
+			}
+
 			return null;
-		}
-
-		var nameByteLen = name.Length;
-		for (var i = 0; i < count; ++i) {
-			ref readonly var h = ref _view.HeadersPtr[i];
-			if ((int)h.NameLen != nameByteLen || h.NamePtr is null) {
-				continue;
-			}
-
-			if (AsciiEqualsIgnoreCase(new ReadOnlySpan<byte>(h.NamePtr, nameByteLen), name)) {
-				return h.ValuePtr is null || h.ValueLen == 0
-					? string.Empty
-					: Encoding.UTF8.GetString(h.ValuePtr, (int)h.ValueLen);
+		} finally {
+			if (addedRef) {
+				_handle.DangerousRelease();
 			}
 		}
-
-		return null;
 	}
 
 	public KeyValuePair<string, IEnumerable<string>>[] SnapshotHeaders() {
@@ -114,40 +134,47 @@ public sealed unsafe class HyperResponse: IDisposable {
 			return _headersSnapshot;
 		}
 
-		ObjectDisposedException.ThrowIf(Volatile.Read(ref _handle) == 0, this);
-		var count = (int)_view.HeadersCount;
-		if (count == 0 || _view.HeadersPtr is null) {
-			_headersSnapshot = [];
-			return _headersSnapshot;
-		}
-
-		var grouped = new Dictionary<string, List<string>>(count, StringComparer.OrdinalIgnoreCase);
-		for (var i = 0; i < count; ++i) {
-			ref readonly var h = ref _view.HeadersPtr[i];
-			if (h.NamePtr is null || h.NameLen == 0) {
-				continue;
+		var addedRef = false;
+		try {
+			_handle.DangerousAddRef(ref addedRef);
+			var count = (int)_view.HeadersCount;
+			if (count == 0 || _view.HeadersPtr is null) {
+				_headersSnapshot = [];
+				return _headersSnapshot;
 			}
 
-			var key = Encoding.ASCII.GetString(h.NamePtr, (int)h.NameLen);
-			var val = h.ValuePtr is null || h.ValueLen == 0
-				? string.Empty
-				: Encoding.UTF8.GetString(h.ValuePtr, (int)h.ValueLen);
-			if (!grouped.TryGetValue(key, out var list)) {
-				list = new List<string>(1);
-				grouped[key] = list;
+			var grouped = new Dictionary<string, List<string>>(count, StringComparer.OrdinalIgnoreCase);
+			for (var i = 0; i < count; ++i) {
+				ref readonly var h = ref _view.HeadersPtr[i];
+				if (h.NamePtr is null || h.NameLen == 0) {
+					continue;
+				}
+
+				var key = Encoding.ASCII.GetString(h.NamePtr, (int)h.NameLen);
+				var val = h.ValuePtr is null || h.ValueLen == 0
+					? string.Empty
+					: Encoding.UTF8.GetString(h.ValuePtr, (int)h.ValueLen);
+				if (!grouped.TryGetValue(key, out var list)) {
+					list = new List<string>(1);
+					grouped[key] = list;
+				}
+
+				list.Add(val);
 			}
 
-			list.Add(val);
-		}
+			var arr = new KeyValuePair<string, IEnumerable<string>>[grouped.Count];
+			var idx = 0;
+			foreach (var kv in grouped) {
+				arr[idx++] = new(kv.Key, kv.Value);
+			}
 
-		var arr = new KeyValuePair<string, IEnumerable<string>>[grouped.Count];
-		var idx = 0;
-		foreach (var kv in grouped) {
-			arr[idx++] = new(kv.Key, kv.Value);
+			_headersSnapshot = arr;
+			return arr;
+		} finally {
+			if (addedRef) {
+				_handle.DangerousRelease();
+			}
 		}
-
-		_headersSnapshot = arr;
-		return arr;
 	}
 
 	public string ReadAsString() {
@@ -170,7 +197,7 @@ public sealed unsafe class HyperResponse: IDisposable {
 	}
 
 	public Stream AsStream() {
-		ObjectDisposedException.ThrowIf(Volatile.Read(ref _handle) == 0, this);
+		ObjectDisposedException.ThrowIf(_handle.IsClosed || _handle.IsInvalid, this);
 		if (IsStreaming) {
 			return new HyperBodyStream(this);
 		}
@@ -184,14 +211,16 @@ public sealed unsafe class HyperResponse: IDisposable {
 		InflightOperationTable.ReadSlot? slot = null;
 		uint gen = 0;
 		HyperClientHandle? clientHandle = null;
-		var addedRef = false;
+		var clientAddedRef = false;
+		var respAddedRef = false;
 		try {
-			var handle = Volatile.Read(ref _handle);
-			ObjectDisposedException.ThrowIf(handle == 0, this);
+			_handle.DangerousAddRef(ref respAddedRef);
+			var rawResp = _handle.DangerousGetHandle();
+			ObjectDisposedException.ThrowIf(rawResp == 0, this);
 			cancellationToken.ThrowIfCancellationRequested();
 
 			clientHandle = _owner.GetNativeHandleOrThrow();
-			clientHandle.DangerousAddRef(ref addedRef);
+			clientHandle.DangerousAddRef(ref clientAddedRef);
 			var rawClient = clientHandle.DangerousGetHandle();
 
 			slot = InflightOperationTable.RentReadSlot(clientHandle, pinned, hasPinnedBuffer: true, cancellationToken, out gen, out var tcs);
@@ -201,7 +230,7 @@ public sealed unsafe class HyperResponse: IDisposable {
 			ulong opId = 0;
 			var rc = NativeMethods.BodyRead(
 				rawClient,
-				handle,
+				rawResp,
 				(byte*)pinned.Pointer,
 				(nuint)length,
 				&opId,
@@ -224,8 +253,12 @@ public sealed unsafe class HyperResponse: IDisposable {
 
 			throw;
 		} finally {
-			if (addedRef && clientHandle is not null) {
+			if (clientAddedRef && clientHandle is not null) {
 				clientHandle.DangerousRelease();
+			}
+
+			if (respAddedRef) {
+				_handle.DangerousRelease();
 			}
 		}
 	}
@@ -248,10 +281,7 @@ public sealed unsafe class HyperResponse: IDisposable {
 	}
 
 	public void Dispose() {
-		var h = Interlocked.Exchange(ref _handle, 0);
-		if (h != 0) {
-			NativeMethods.ResponseFree(h);
-		}
+		_handle.Dispose();
 	}
 
 	private sealed class HyperBodyStream(HyperResponse response): Stream {

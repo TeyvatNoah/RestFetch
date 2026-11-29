@@ -296,10 +296,6 @@ public sealed class HyperRequestBodySerializer: IRequestBodySerializer<HyperRequ
 			return SerializeMultipartFilesAsync(ToRestFetchFileInfos(files), cancellationToken);
 		}
 
-		if (value is IEnumerable<KeyValuePair<string, string>> formPairs) {
-			return ValueTask.FromResult(SerializeFormUrlEncoded(formPairs));
-		}
-
 		var effectiveOptions = HyperJsonOptions.ResolveSerializer(context, jsonContext);
 		if (effectiveOptions.TryGetTypeInfo<TRequestBody>(out var typeInfo)) {
 			return ValueTask.FromResult(SerializeJsonToPooledBody(value, typeInfo, effectiveOptions));
@@ -370,6 +366,24 @@ public sealed class HyperRequestBodySerializer: IRequestBodySerializer<HyperRequ
 
 		var (rented, length) = writer.DetachBuffer();
 		return new HyperRequestBody(rented, length, "application/json; charset=utf-8");
+	}
+
+	/// <summary>
+	/// Explicit <c>application/x-www-form-urlencoded</c> body serializer for <see cref="HyperProxy"/>.
+	/// Use via <c>[Body&lt;HyperRequestBodySerializer.Form&gt;]</c> (aligned with <c>RequestBodySerializer.Form</c>).
+	/// </summary>
+	public sealed class Form: IRequestBodySerializer<IEnumerable<KeyValuePair<string, string>>, HyperRequestBody> {
+		public static ValueTask<HyperRequestBody> Serialize(
+			IEnumerable<KeyValuePair<string, string>>? value,
+			JsonSerializerContext? jsonContext,
+			ApiContext context,
+			CancellationToken cancellationToken) {
+			if (value is null) {
+				return ValueTask.FromResult<HyperRequestBody>(null!);
+			}
+
+			return ValueTask.FromResult(SerializeFormUrlEncoded(value));
+		}
 	}
 
 	private static HyperRequestBody SerializeFormUrlEncoded(IEnumerable<KeyValuePair<string, string>> pairs) {

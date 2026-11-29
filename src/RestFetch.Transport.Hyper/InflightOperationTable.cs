@@ -404,12 +404,14 @@ internal static unsafe class InflightOperationTable {
 			}
 
 			string? errMsg = null;
-			if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
-				errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+			try {
+				if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
+					errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+				}
+			} finally {
+				_ = ctReg.Unregister();
+				s_freeSendSlots.Push(slot);
 			}
-
-			ctReg.Dispose();
-			s_freeSendSlots.Push(slot);
 
 			if (tcs is null) {
 				return;
@@ -470,16 +472,18 @@ internal static unsafe class InflightOperationTable {
 			}
 
 			string? errMsg = null;
-			if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
-				errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+			try {
+				if (errCode != NativeMethods.RfOk && errPtr is not null && errLen > 0) {
+					errMsg = Encoding.UTF8.GetString(errPtr, (int)errLen);
+				}
+			} finally {
+				// Non-blocking Unregister + guaranteed pinned MemoryHandle & slot release BEFORE completing the Task.
+				_ = ctReg.Unregister();
+				if (hasPinned) {
+					pinned.Dispose();
+				}
+				s_freeReadSlots.Push(slot);
 			}
-
-			// Releases pinned MemoryHandle BEFORE completing the Task so the buffer is unpinned only after Rust finishes touching it.
-			ctReg.Dispose();
-			if (hasPinned) {
-				pinned.Dispose();
-			}
-			s_freeReadSlots.Push(slot);
 
 			if (tcs is null) {
 				return;
