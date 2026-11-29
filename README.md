@@ -460,6 +460,7 @@ rfapi generate
 ## 文档与参考
 
 - **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、原生传输层、`RestFetch.WebUtilities` 与编译期诊断码
+- **[贡献者与构建发布指南（CONTRIBUTING.md）](./CONTRIBUTING.md)** — 各子项目工具链 Requirements、开发/测试/打包命令参数、Lockfile 管理与多平台发布流程
 - **[原生 Rust 传输层：RestFetch.Transport.Hyper](./src/RestFetch.Transport.Hyper/README.md)** 与 **[RestFetch.Transport.Impersonate](./src/RestFetch.Transport.Impersonate/README.md)**
 - **[原生传输层架构决策、指纹实测与踩坑记录](./docs/Native-Transports-Decisions-and-Pitfalls.md)** — Hyper vs Impersonate 方案 B 选型、`[TransportDefaults]`、Keyed DI、线上 JA4/Akamai H2 对比与 9 类实战踩坑
 - **[Rust Hyper FFI PoC 与性能评估报告](./docs/Hyper-Transport-PoC-Report.md)** — Hyper FFI 对标 `SocketsHttpHandler` 的 BenchmarkDotNet 实测结论
