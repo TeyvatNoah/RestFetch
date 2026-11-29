@@ -5,17 +5,23 @@ namespace RestFetch;
 public readonly struct RestFetchFileInfo(
 	string name,
 	string fileName,
-	FileInfo file): IEquatable<RestFetchFileInfo> {
+	FileInfo file,
+	string? contentType = null): IEquatable<RestFetchFileInfo> {
 	public readonly string Name = name;
 
 	public readonly string FileName = fileName;
 
 	public readonly FileInfo File = file;
 
-	public RestFetchFileInfo(FileInfo fileInfo): this(
+	public readonly string? ContentType = contentType;
+
+	public RestFetchFileInfo(string name, string fileName, FileInfo file): this(name, fileName, file, null) { }
+
+	public RestFetchFileInfo(FileInfo fileInfo, string? contentType = null): this(
 		Path.GetFileNameWithoutExtension(fileInfo.Name),
 		fileInfo.Name,
-		fileInfo) { }
+		fileInfo,
+		contentType) { }
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static implicit operator FileInfo(RestFetchFileInfo restFetchFileInfo) => restFetchFileInfo.File;
@@ -30,11 +36,11 @@ public readonly struct RestFetchFileInfo(
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public readonly bool Equals(RestFetchFileInfo obj) => this == obj;
 
-	public readonly override int GetHashCode() => HashCode.Combine(Name, FileName, File);
+	public readonly override int GetHashCode() => HashCode.Combine(Name, FileName, File, ContentType);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool operator ==(RestFetchFileInfo left, RestFetchFileInfo right)
-		=> left.Name == right.Name && left.FileName == right.FileName && left.File == right.File;
+		=> left.Name == right.Name && left.FileName == right.FileName && left.File == right.File && left.ContentType == right.ContentType;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool operator !=(RestFetchFileInfo left, RestFetchFileInfo right) => !(left == right);

@@ -354,11 +354,21 @@ public static class RequestBodySerializer {
 
 		private static void AddFile(MultipartFormDataContent form, RestFetchFileInfo fileInfo) {
 			var fs = new FileStream(fileInfo.File.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+			StreamContent? streamContent = null;
 			try {
-				var streamContent = new StreamContent(fs);
+				streamContent = new StreamContent(fs);
+				if (!string.IsNullOrEmpty(fileInfo.ContentType)) {
+					streamContent.Headers.ContentType = MediaTypeHeaderValue.Parse(fileInfo.ContentType);
+				}
+
 				form.Add(streamContent, fileInfo.Name, fileInfo.FileName);
 			} catch {
-				fs.Dispose();
+				if (streamContent is not null) {
+					streamContent.Dispose();
+				} else {
+					fs.Dispose();
+				}
+
 				throw;
 			}
 		}

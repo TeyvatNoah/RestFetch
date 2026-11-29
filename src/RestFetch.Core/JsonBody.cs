@@ -6,12 +6,30 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace RestFetch;
 
-public sealed class JsonBody<T>(T value): IJsonBodyPayload {
-	private readonly T _value = value;
+public sealed class JsonBody<T>: IJsonBodyPayload {
+	private readonly T _value;
 	private byte[]? _buffer;
 	private int _written;
 	private bool _serialized;
 	private bool _disposed;
+
+	public JsonBody(T value) {
+		_value = value;
+	}
+
+	/// <summary>
+	/// 接管一段已预编码的 UTF-8 JSON 字节（内容将复制到 <see cref="ArrayPool{T}.Shared"/> 租借缓冲区），
+	/// 后续 <see cref="Create(JsonTypeInfo{T})"/> / <see cref="Create(JsonSerializerOptions)"/> 直接零序列化复用该缓冲。
+	/// </summary>
+	public JsonBody(ReadOnlySpan<byte> utf8Json) {
+		_value = default!;
+		var length = utf8Json.Length;
+		var rented = ArrayPool<byte>.Shared.Rent(length == 0 ? 1 : length);
+		utf8Json.CopyTo(rented);
+		_buffer = rented;
+		_written = length;
+		_serialized = true;
+	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static implicit operator JsonBody<T>(T value) => new(value);

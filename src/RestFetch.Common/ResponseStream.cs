@@ -7,17 +7,28 @@ public sealed class ResponseStream(Stream inner, IDisposable response): Stream {
 	private readonly IDisposable _response = response;
 	private int _disposed;
 
-	public override bool CanRead => _inner.CanRead;
+	public override bool CanRead => Volatile.Read(ref _disposed) == 0 && _inner.CanRead;
 
-	public override bool CanSeek => _inner.CanSeek;
+	public override bool CanSeek => Volatile.Read(ref _disposed) == 0 && _inner.CanSeek;
 
-	public override bool CanWrite => _inner.CanWrite;
+	public override bool CanWrite => Volatile.Read(ref _disposed) == 0 && _inner.CanWrite;
 
-	public override long Length => _inner.Length;
+	public override long Length {
+		get {
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+			return _inner.Length;
+		}
+	}
 
 	public override long Position {
-		get => _inner.Position;
-		set => _inner.Position = value;
+		get {
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+			return _inner.Position;
+		}
+		set {
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+			_inner.Position = value;
+		}
 	}
 
 	public override bool CanTimeout => _inner.CanTimeout;
