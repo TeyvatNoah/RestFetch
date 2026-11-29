@@ -294,10 +294,6 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 			return SerializeMultipartFilesAsync(ToRestFetchFileInfos(files), cancellationToken);
 		}
 
-		if (value is IEnumerable<KeyValuePair<string, string>> formPairs) {
-			return ValueTask.FromResult(SerializeFormUrlEncoded(formPairs));
-		}
-
 		var effectiveOptions = ImpersonateJsonOptions.ResolveSerializer(context, jsonContext);
 		if (effectiveOptions.TryGetTypeInfo<TRequestBody>(out var typeInfo)) {
 			return ValueTask.FromResult(SerializeJsonToPooledBody(value, typeInfo, effectiveOptions));
@@ -368,6 +364,24 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 
 		var (rented, length) = writer.DetachBuffer();
 		return new ImpersonateRequestBody(rented, length, "application/json; charset=utf-8");
+	}
+
+	/// <summary>
+	/// Explicit <c>application/x-www-form-urlencoded</c> body serializer for <see cref="ImpersonateProxy"/>.
+	/// Use via <c>[Body&lt;ImpersonateRequestBodySerializer.Form&gt;]</c> (aligned with <c>RequestBodySerializer.Form</c>).
+	/// </summary>
+	public sealed class Form: IRequestBodySerializer<IEnumerable<KeyValuePair<string, string>>, ImpersonateRequestBody> {
+		public static ValueTask<ImpersonateRequestBody> Serialize(
+			IEnumerable<KeyValuePair<string, string>>? value,
+			JsonSerializerContext? jsonContext,
+			ApiContext context,
+			CancellationToken cancellationToken) {
+			if (value is null) {
+				return ValueTask.FromResult<ImpersonateRequestBody>(null!);
+			}
+
+			return ValueTask.FromResult(SerializeFormUrlEncoded(value));
+		}
 	}
 
 	private static ImpersonateRequestBody SerializeFormUrlEncoded(IEnumerable<KeyValuePair<string, string>> pairs) {
