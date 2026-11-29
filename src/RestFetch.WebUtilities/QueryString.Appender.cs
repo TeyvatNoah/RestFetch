@@ -51,9 +51,27 @@ public partial class QueryString<TEncoder>:
 		AppendKeyPrefix(ref writer, aliasKey);
 		Span<char> buffer = stackalloc char[64];
 		if (value.TryFormat(buffer, out var written, default, CultureInfo.InvariantCulture)) {
-			writer.AppendRaw(buffer[..written]);
+			var slice = buffer[..written];
+			if (slice.IndexOf('+') >= 0) {
+				if (typeof(TEncoder) == typeof(IURLEncoder) || typeof(TEncoder) == typeof(UrlHelper)) {
+					writer.AppendEncoded(slice);
+				} else {
+					writer.AppendRaw(TEncoder.EncodeURIComponent(slice));
+				}
+			} else {
+				writer.AppendRaw(slice);
+			}
 		} else {
-			writer.AppendRaw(value.ToString(null, CultureInfo.InvariantCulture));
+			var str = value.ToString(null, CultureInfo.InvariantCulture);
+			if (str.Contains('+')) {
+				if (typeof(TEncoder) == typeof(IURLEncoder) || typeof(TEncoder) == typeof(UrlHelper)) {
+					writer.AppendEncoded(str.AsSpan());
+				} else {
+					writer.AppendRaw(TEncoder.EncodeURIComponent(str));
+				}
+			} else {
+				writer.AppendRaw(str);
+			}
 		}
 	}
 

@@ -46,8 +46,6 @@ public sealed class EmptyStringConverterTests {
 
 	[Fact]
 	public void QuotedNumbersAreStillRejected() {
-		var parsed = JsonSerializer.Deserialize<Numbers>("{\"Count\":\"42\"}", JsonSerializerOptions.Default);
-
-		Assert.Null(parsed!.Count);
+		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Numbers>("{\"Count\":\"42\"}", JsonSerializerOptions.Default));
 	}
 }

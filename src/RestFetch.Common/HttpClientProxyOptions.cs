@@ -5,7 +5,7 @@ namespace RestFetch;
 public readonly union HttpClientProxyOptions(
 	HttpClientProxyOptions.HttpClientProxyFactoryOptions,
 	HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions) {
-	public closed class HttpClientProxyCommonOptions {
+	public class HttpClientProxyCommonOptions {
 		public JsonSerializerOptions? SerializerOptions;
 		public JsonSerializerOptions? DeserializerOptions;
 		public HttpCompletionOption CompletionOption = HttpCompletionOption.ResponseHeadersRead;

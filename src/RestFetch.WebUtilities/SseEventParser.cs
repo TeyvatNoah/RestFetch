@@ -595,6 +595,8 @@ public static class SseEventParser {
 		return false;
 	}
 
+	private const long MaxRetryMilliseconds = long.MaxValue / TimeSpan.TicksPerMillisecond;
+
 	private static bool TryParseAsciiMillisecondsSpan(ReadOnlySpan<byte> span, out long milliseconds) {
 		milliseconds = 0;
 		if (span.IsEmpty) {
@@ -609,7 +611,7 @@ public static class SseEventParser {
 			}
 
 			var digit = b - (byte)'0';
-			if (value > (long.MaxValue - digit) / 10) {
+			if (value > (MaxRetryMilliseconds - digit) / 10) {
 				return false;
 			}
 
@@ -638,7 +640,7 @@ public static class SseEventParser {
 			}
 
 			var digit = b - (byte)'0';
-			if (value > (long.MaxValue - digit) / 10) {
+			if (value > (MaxRetryMilliseconds - digit) / 10) {
 				return false;
 			}
 

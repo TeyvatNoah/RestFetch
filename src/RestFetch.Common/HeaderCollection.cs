@@ -13,11 +13,9 @@ public readonly struct HeaderEntry(string key, string value, bool isOverride = t
 
 public readonly struct HeaderSnapshot {
 	internal readonly int BaselineCount;
-	internal readonly HeaderEntry[]? SavedEntries;
 
-	internal HeaderSnapshot(int baselineCount, HeaderEntry[]? savedEntries) {
+	internal HeaderSnapshot(int baselineCount) {
 		BaselineCount = baselineCount;
-		SavedEntries = savedEntries;
 	}
 }
 
@@ -172,7 +170,7 @@ public sealed class HeaderCollection: IEnumerable<HeaderEntry> {
 		var count = Count;
 		_snapshotBoundary = count;
 		_savedBaseline = null;
-		return new(count, null);
+		return new(count);
 	}
 
 	public void RestoreSnapshot(in HeaderSnapshot snapshot) {

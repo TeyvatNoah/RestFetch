@@ -108,7 +108,13 @@ public sealed class SingleUseAsyncEnumerable<T>(
 		}
 
 		var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_methodToken, cancellationToken);
-		return new LinkedEnumerator(_factory(linkedCts.Token).GetAsyncEnumerator(linkedCts.Token), linkedCts);
+		try {
+			var inner = _factory(linkedCts.Token).GetAsyncEnumerator(linkedCts.Token);
+			return new LinkedEnumerator(inner, linkedCts);
+		} catch {
+			linkedCts.Dispose();
+			throw;
+		}
 	}
 
 	private sealed class LinkedEnumerator(IAsyncEnumerator<T> inner, CancellationTokenSource linkedCts): IAsyncEnumerator<T> {
@@ -130,20 +136,26 @@ public sealed class SingleUseAsyncEnumerable<T>(
 	}
 }
 
-public sealed class AsyncEnumerableObservable<T>(Func<CancellationToken, IAsyncEnumerable<T>> factory): IObservable<T> {
+public sealed class AsyncEnumerableObservable<T>(
+	Func<CancellationToken, IAsyncEnumerable<T>> factory,
+	CancellationToken methodToken = default): IObservable<T> {
 	private readonly Func<CancellationToken, IAsyncEnumerable<T>> _factory = factory;
+	private readonly CancellationToken _methodToken = methodToken;
 
 	public IDisposable Subscribe(IObserver<T> observer) {
-		var cts = new CancellationTokenSource();
-		_ = PumpAsync(_factory, observer, cts);
-		return new Subscription(cts);
+		var cts = _methodToken.CanBeCanceled
+			? CancellationTokenSource.CreateLinkedTokenSource(_methodToken)
+			: new CancellationTokenSource();
+		var state = new SubscriptionState(cts);
+		_ = PumpAsync(_factory, observer, state);
+		return state;
 	}
 
 	private static async Task PumpAsync(
 		Func<CancellationToken, IAsyncEnumerable<T>> factory,
 		IObserver<T> observer,
-		CancellationTokenSource cts) {
-		var token = cts.Token;
+		SubscriptionState state) {
+		var token = state.Token;
 		try {
 			await foreach (var item in factory(token).WithCancellation(token).ConfigureAwait(false)) {
 				if (token.IsCancellationRequested) {
@@ -157,25 +169,43 @@ public sealed class AsyncEnumerableObservable<T>(Func<CancellationToken, IAsyncE
 				observer.OnCompleted();
 			}
 		} catch (OperationCanceledException) when (token.IsCancellationRequested) {
-			// 按 Rx 约定: 取消订阅既不调用 OnCompleted 也不调用 OnError
+			// 按 Rx 约定: 取消订阅或方法取消时既不调用 OnCompleted 也不调用 OnError
 		} catch (Exception ex) {
 			if (!token.IsCancellationRequested) {
 				observer.OnError(ex);
 			}
+		} finally {
+			state.CompleteAndDisposeCts();
 		}
 	}
 
-	private sealed class Subscription(CancellationTokenSource cts): IDisposable {
+	private sealed class SubscriptionState(CancellationTokenSource cts): IDisposable {
+		private readonly Lock _lock = new();
 		private readonly CancellationTokenSource _cts = cts;
-		private int _disposed;
+		private bool _pumpFinished;
+		private bool _cancelRequested;
+
+		public CancellationToken Token => _cts.Token;
 
 		public void Dispose() {
-			if (Interlocked.Exchange(ref _disposed, 1) == 0) {
-				try {
-					_cts.Cancel();
-				} finally {
-					_cts.Dispose();
+			lock (_lock) {
+				if (_cancelRequested || _pumpFinished) {
+					return;
 				}
+
+				_cancelRequested = true;
+				_cts.Cancel();
+			}
+		}
+
+		public void CompleteAndDisposeCts() {
+			lock (_lock) {
+				if (_pumpFinished) {
+					return;
+				}
+
+				_pumpFinished = true;
+				_cts.Dispose();
 			}
 		}
 	}

@@ -6,21 +6,27 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace RestFetch;
 
-public sealed class JsonBody<T>(T value): IDisposable {
+public sealed class JsonBody<T>(T value): IJsonBodyPayload {
 	private readonly T _value = value;
 	private byte[]? _buffer;
 	private int _written;
 	private bool _serialized;
+	private bool _disposed;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static implicit operator JsonBody<T>(T value) => new(value);
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	ReadOnlyMemory<byte> IJsonBodyPayload.Serialize(JsonSerializerOptions options) => Create(options);
+
 	public ReadOnlyMemory<byte> Create(JsonTypeInfo<T> jsonTypeInfo) {
+		ObjectDisposedException.ThrowIf(_disposed, this);
 		if (_serialized) {
 			return _buffer.AsMemory(0, _written);
 		}
 
-		var state = JsonBodyThreadState.Acquire();
+		var writerOptions = CreateWriterOptions(jsonTypeInfo.Options);
+		var state = JsonBodyThreadState.Acquire(writerOptions);
 		try {
 			JsonSerializer.Serialize(state.JsonWriter, _value, jsonTypeInfo);
 			state.JsonWriter.Flush();
@@ -36,6 +42,7 @@ public sealed class JsonBody<T>(T value): IDisposable {
 	}
 
 	public ReadOnlyMemory<byte> Create(JsonSerializerOptions options) {
+		ObjectDisposedException.ThrowIf(_disposed, this);
 		if (_serialized) {
 			return _buffer.AsMemory(0, _written);
 		}
@@ -54,7 +61,8 @@ public sealed class JsonBody<T>(T value): IDisposable {
 	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
 	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
 	private ReadOnlyMemory<byte> CreateWithReflection(JsonSerializerOptions options) {
-		var state = JsonBodyThreadState.Acquire();
+		var writerOptions = CreateWriterOptions(options);
+		var state = JsonBodyThreadState.Acquire(writerOptions);
 		try {
 			JsonSerializer.Serialize(state.JsonWriter, _value, options);
 			state.JsonWriter.Flush();
@@ -69,7 +77,20 @@ public sealed class JsonBody<T>(T value): IDisposable {
 		}
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static JsonWriterOptions CreateWriterOptions(JsonSerializerOptions options) => new() {
+		Encoder = options.Encoder,
+		Indented = options.WriteIndented,
+		MaxDepth = options.MaxDepth,
+		IndentCharacter = options.IndentCharacter,
+		IndentSize = options.IndentSize,
+		NewLine = options.NewLine
+	};
+
 	public void Dispose() {
+		_disposed = true;
+		_serialized = false;
+		_written = 0;
 		var buf = Interlocked.Exchange(ref _buffer, null);
 		if (buf is not null) {
 			ArrayPool<byte>.Shared.Return(buf);
@@ -82,32 +103,52 @@ internal sealed class JsonBodyThreadState: IDisposable {
 	private static JsonBodyThreadState? t_cached;
 
 	public readonly PooledBufferWriter BufferWriter;
-	public readonly Utf8JsonWriter JsonWriter;
+	public Utf8JsonWriter JsonWriter;
+	private JsonWriterOptions _writerOptions;
 	private bool _inUse;
 	private readonly bool _isPooled;
 
-	private JsonBodyThreadState(bool isPooled) {
+	private JsonBodyThreadState(bool isPooled, JsonWriterOptions writerOptions) {
 		_isPooled = isPooled;
+		_writerOptions = writerOptions;
 		BufferWriter = new PooledBufferWriter();
-		JsonWriter = new Utf8JsonWriter(BufferWriter);
+		JsonWriter = new Utf8JsonWriter(BufferWriter, writerOptions);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static JsonBodyThreadState Acquire() {
+	public static JsonBodyThreadState Acquire(JsonWriterOptions writerOptions) {
 		var state = t_cached;
 		if (state is null) {
-			state = new JsonBodyThreadState(isPooled: true);
+			state = new JsonBodyThreadState(isPooled: true, writerOptions);
 			t_cached = state;
+			state._inUse = true;
+			return state;
 		}
 
 		if (state._inUse) {
-			return new JsonBodyThreadState(isPooled: false) { _inUse = true };
+			return new JsonBodyThreadState(isPooled: false, writerOptions) { _inUse = true };
 		}
 
 		state._inUse = true;
-		state.JsonWriter.Reset(state.BufferWriter);
+		if (!OptionsEqual(state._writerOptions, writerOptions)) {
+			state.JsonWriter.Dispose();
+			state._writerOptions = writerOptions;
+			state.JsonWriter = new Utf8JsonWriter(state.BufferWriter, writerOptions);
+		} else {
+			state.JsonWriter.Reset(state.BufferWriter);
+		}
+
 		return state;
 	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool OptionsEqual(in JsonWriterOptions left, in JsonWriterOptions right)
+		=> ReferenceEquals(left.Encoder, right.Encoder)
+			&& left.Indented == right.Indented
+			&& left.MaxDepth == right.MaxDepth
+			&& left.IndentCharacter == right.IndentCharacter
+			&& left.IndentSize == right.IndentSize
+			&& string.Equals(left.NewLine, right.NewLine, StringComparison.Ordinal);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Release() {

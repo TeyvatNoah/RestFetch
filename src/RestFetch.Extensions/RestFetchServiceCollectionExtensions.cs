@@ -30,7 +30,8 @@ public static class RestFetchServiceCollectionExtensions {
 		return new HttpClientProxy(
 			new HttpClientProxyOptions.HttpClientProxyFactoryOptions(() => factory.CreateClient(httpClientName)) {
 				SerializerOptions = options?.SerializerOptions,
-				DeserializerOptions = options?.DeserializerOptions
+				DeserializerOptions = options?.DeserializerOptions,
+				CompletionOption = options?.CompletionOption ?? HttpCompletionOption.ResponseHeadersRead
 			}) {
 			BaseAddress = baseAddress
 		};
@@ -192,13 +193,13 @@ public static class RestFetchServiceCollectionExtensions {
 		}
 
 		/// <summary>
-		/// Idempotently registers a fallback <see cref="IHttpClientProxyService{TResponse}"/> for <see cref="KeyedService.AnyKey"/>.
+		/// Idempotently registers a default unkeyed <see cref="IHttpClientProxyService{TResponse}"/> singleton.
+		/// Does not register under <see cref="KeyedService.AnyKey"/> so misspelled keyed proxy lookups fail fast.
 		/// </summary>
 		public IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = null) {
 			var clientName = httpClientName ?? string.Empty;
-			services.TryAddKeyedSingleton<IHttpClientProxyService<HttpResponseMessage>>(
-				KeyedService.AnyKey,
-				(provider, _) => CreateHttpClientProxy(provider, clientName));
+			services.TryAddSingleton<IHttpClientProxyService<HttpResponseMessage>>(
+				provider => CreateHttpClientProxy(provider, clientName));
 			return services.AddHttpClient(clientName);
 		}
 	}

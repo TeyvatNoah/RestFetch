@@ -18,9 +18,9 @@ public sealed class HttpClientProxy: IHttpClientProxy {
 		get => _client?.BaseAddress?.ToString() ?? field;
 		set {
 			if (_client is null) {
-				field = value;
+				field = string.IsNullOrEmpty(value) ? null : value;
 			} else {
-				_client.BaseAddress = value is null ? null : new Uri(value, new UriCreationOptions {
+				_client.BaseAddress = string.IsNullOrEmpty(value) ? null : new Uri(value, new UriCreationOptions {
 					DangerousDisablePathAndQueryCanonicalization = true
 				});
 			}
@@ -74,6 +74,10 @@ public sealed class HttpClientProxy: IHttpClientProxy {
 
 		if (context.Headers is { Count: > 0 } headers) {
 			foreach (var header in headers) {
+				if (header.IsOverride && msg.Headers.NonValidated.Contains(header.Key)) {
+					msg.Headers.Remove(header.Key);
+				}
+
 				if (msg.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
 					continue;
 				}

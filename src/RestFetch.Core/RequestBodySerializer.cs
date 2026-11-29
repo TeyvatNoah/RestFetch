@@ -23,9 +23,6 @@ public static class RequestBodySerializer {
 		UnicodeRanges.CjkSymbolsandPunctuation);
 
 	internal static readonly JsonSerializerOptions DefaultAotOptions = new() {
-#if DEBUG
-		WriteIndented = true, // 仅开发环境
-#endif
 		IncludeFields = true,
 		Encoder = s_cjkEncoder,
 		RespectNullableAnnotations = true,
@@ -257,12 +254,23 @@ public static class RequestBodySerializer {
 
 			static async ValueTask<HttpContent> SerializeInternal(IStreamFactory factory, CancellationToken ct) {
 				var stream = await factory.CreateAsync(ct).ConfigureAwait(false);
-				var content = new StreamContent(stream);
-				if (!string.IsNullOrEmpty(factory.ContentType)) {
-					content.Headers.ContentType = MediaTypeHeaderValue.Parse(factory.ContentType);
-				}
+				StreamContent? content = null;
+				try {
+					content = new StreamContent(stream);
+					if (!string.IsNullOrEmpty(factory.ContentType)) {
+						content.Headers.ContentType = MediaTypeHeaderValue.Parse(factory.ContentType);
+					}
 
-				return content;
+					return content;
+				} catch {
+					if (content is not null) {
+						content.Dispose();
+					} else {
+						await stream.DisposeAsync().ConfigureAwait(false);
+					}
+
+					throw;
+				}
 			}
 		}
 	}

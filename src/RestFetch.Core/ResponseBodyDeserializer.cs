@@ -400,43 +400,14 @@ public static class ResponseBodyDeserializer {
 			}
 		}
 
-		public static IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
+		public static async IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
 			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken) {
+			[EnumeratorCancellation] CancellationToken cancellationToken) {
 			EnsureEventStream(resp);
 			var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
-			var streamTask = resp.Content.ReadAsStreamAsync(cancellationToken);
-			if (streamTask.IsCompletedSuccessfully) {
-				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
-					return SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(
-						streamTask.Result,
-						new(typeInfo),
-						leaveOpen: false,
-						cancellationToken);
-				}
-
-				if (!JsonSerializer.IsReflectionEnabledByDefault) {
-					streamTask.Result.Dispose();
-					ThrowHelper.ThrowAotReflectionUnavailable(typeof(T));
-				}
-
-				return SseEventParser.ParseEventsAsync<T?, JsonOptionsSseDataMapper<T>>(
-					streamTask.Result,
-					new(effectiveOptions),
-					leaveOpen: false,
-					cancellationToken);
-			}
-
-			return ParseSseEventJsonSlowAsync<T>(streamTask, effectiveOptions, cancellationToken);
-		}
-
-		private static async IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJsonSlowAsync<T>(
-			Task<System.IO.Stream> streamTask,
-			JsonSerializerOptions effectiveOptions,
-			[EnumeratorCancellation] CancellationToken cancellationToken) {
-			var stream = await streamTask.ConfigureAwait(false);
+			var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 			try {
 				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
 					await foreach (var item in SseEventParser.ParseEventsAsync<T?, JsonTypeInfoSseDataMapper<T>>(stream, new(typeInfo), cancellationToken).ConfigureAwait(false)) {
