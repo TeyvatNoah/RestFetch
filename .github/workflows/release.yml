@@ -18,6 +18,11 @@ on:
         required: false
         default: false
         type: boolean
+      force_impersonate_transport:
+        description: 'Force packing/releasing RestFetch.Transport.Impersonate even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
       version_suffix:
         description: 'Optional SemVer prerelease suffix for CLI packages (e.g. preview.1)'
         required: false
@@ -42,6 +47,7 @@ jobs:
     outputs:
       publish_openapi_cli: ${{ steps.cli_gate.outputs.publish }}
       publish_hyper_transport: ${{ steps.hyper_gate.outputs.publish }}
+      publish_impersonate_transport: ${{ steps.impersonate_gate.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,6 +97,9 @@ jobs:
             HyperTransport:
               - 'native/restfetch-hyper/**'
               - 'src/RestFetch.Transport.Hyper/**'
+            ImpersonateTransport:
+              - 'native/restfetch-impersonate/**'
+              - 'src/RestFetch.Transport.Impersonate/**'
 
       - name: Determine OpenApi.Cli Release Gate
         id: cli_gate
@@ -107,6 +116,16 @@ jobs:
         shell: bash
         run: |
           if [ "${{ steps.changes.outputs.HyperTransport }}" = "true" ] || [ "${{ inputs.force_hyper_transport }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine Impersonate Transport Release Gate
+        id: impersonate_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.ImpersonateTransport }}" = "true" ] || [ "${{ inputs.force_impersonate_transport }}" = "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -462,6 +481,134 @@ jobs:
         run: |
           set -euo pipefail
           for pkg in ./release-hyper/RestFetch.Transport.Hyper.*.nupkg; do
+            echo "Pushing $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done
+
+  build-impersonate-native:
+    name: Build Impersonate Native (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_impersonate_transport == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            lib: restfetch_impersonate.dll
+          - os: ubuntu-latest
+            rid: linux-x64
+            lib: librestfetch_impersonate.so
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            lib: librestfetch_impersonate.so
+          - os: macos-15
+            rid: osx-arm64
+            lib: librestfetch_impersonate.dylib
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux BoringSSL Build Dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake perl clang libclang-dev
+          if [ "${{ matrix.rid }}" = "linux-x64" ]; then
+            sudo apt-get install -y --no-install-recommends nasm
+          fi
+
+      - name: Install Windows NASM & Configure libclang
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (Test-Path "C:\Program Files\LLVM\bin\libclang.dll") {
+            echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/restfetch-impersonate
+
+      - name: Build Stripped Release cdylib (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path native/restfetch-impersonate/Cargo.toml
+          mkdir -p "./native-stage/${{ matrix.rid }}/native"
+          cp "native/restfetch-impersonate/target/release/${{ matrix.lib }}" "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          ls -lh "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+
+      - name: Upload Release Native Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: impersonate-release-native-${{ matrix.rid }}
+          path: ./native-stage
+          if-no-files-found: error
+
+  publish-impersonate-transport:
+    name: Pack & Publish RestFetch.Transport.Impersonate
+    needs: build-impersonate-native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All 4 RID Native Binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: impersonate-release-native-*
+          merge-multiple: true
+          path: native/restfetch-impersonate/artifacts/runtimes
+
+      - name: Pack & Verify Multi-RID Package
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          ARGS=(pack -c Release -p:ImpersonateRequireAllNativeRids=true -p:RestoreLockedMode=false -o ./release-impersonate)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
+          dotnet "${ARGS[@]}" src/RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj
+
+          PKG=$(ls ./release-impersonate/RestFetch.Transport.Impersonate.*.nupkg | head -n 1)
+          LISTING=$(unzip -Z1 "$PKG")
+          for required in \
+            "lib/net11.0/RestFetch.Transport.Impersonate.dll" \
+            "runtimes/win-x64/native/restfetch_impersonate.dll" \
+            "runtimes/linux-x64/native/librestfetch_impersonate.so" \
+            "runtimes/linux-arm64/native/librestfetch_impersonate.so" \
+            "runtimes/osx-arm64/native/librestfetch_impersonate.dylib"; do
+            if ! grep -Fxq "$required" <<< "$LISTING"; then
+              echo "ERROR: Missing $required in $PKG"
+              exit 1
+            fi
+          done
+          ls -lh ./release-impersonate
+
+      - name: Publish RestFetch.Transport.Impersonate to NuGet
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pkg in ./release-impersonate/RestFetch.Transport.Impersonate.*.nupkg; do
             echo "Pushing $pkg"
             dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
           done

@@ -63,6 +63,8 @@ jobs:
               - 'src/RestFetch.OpenApi.Cli/**'
             TransportHyper:
               - 'src/RestFetch.Transport.Hyper/**'
+            TransportImpersonate:
+              - 'src/RestFetch.Transport.Impersonate/**'
 
       - name: Build WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true'
@@ -95,3 +97,7 @@ jobs:
       - name: Build Transport.Hyper
         if: steps.changes.outputs.TransportHyper == 'true'
         run: dotnet build -c Release --no-restore src/RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj
+
+      - name: Build Transport.Impersonate
+        if: steps.changes.outputs.TransportImpersonate == 'true'
+        run: dotnet build -c Release --no-restore src/RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj
