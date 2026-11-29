@@ -265,6 +265,12 @@
       "restfetch.sourcegenerator": {
         "type": "Project"
       },
+      "restfetch.transport.hyper": {
+        "type": "Project",
+        "dependencies": {
+          "RestFetch.Common": "[0.2.16, )"
+        }
+      },
       "restfetch.webutilities": {
         "type": "Project",
         "dependencies": {
