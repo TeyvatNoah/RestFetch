@@ -35,6 +35,16 @@ dotnet add package RestFetch.Extensions
 dotnet add package RestFetch.WebUtilities
 ```
 
+如需将底层传输替换为原生 Rust 引擎（自带 `win-x64` / `linux-x64` / `linux-arm64` / `osx-arm64` 原生库，均支持 Native AOT）：
+
+```shell
+# 轻量高速：Rust hyper 1.x + rustls（托管分配降低 66%–77%，零 C/C++ 构建依赖）
+dotnet add package RestFetch.Transport.Hyper
+
+# 浏览器指纹仿真：Rust wreq + BoringSSL（JA3/JA4、Akamai H2、100+ 浏览器 Profile、SOCKS5、zstd、Cookie Store）
+dotnet add package RestFetch.Transport.Impersonate
+```
+
 > 当前仓库面向 `.NET 11`（`net11.0`），源生成器面向 `netstandard2.0`。
 
 ---
@@ -338,15 +348,58 @@ using var proxy = new HttpClientProxy(options) { BaseAddress = "https://api.exam
 using var api = RestFetchService.For<UsersApi>(proxy).Build();
 ```
 
-如需完全替换底层传输（包括使用非 `HttpResponseMessage` 的自定义响应类型），实现 `IHttpClientProxy<TMyProxy, TMyResponse>` 并在 API 组上标注 `[HttpClientProxy<TMyProxy>]` 即可。
+如需完全替换底层传输（包括使用非 `HttpResponseMessage` 的自定义响应类型），实现 `IHttpClientProxy<TMyProxy, TMyResponse>` 并在代理类上标注 `[TransportDefaults(...)]`（或在 API 组上标注 `[HttpClientProxy<TMyProxy>]`）即可零样板接入。
 
-### 9. 依赖注入（`RestFetch.Extensions`）
+#### 官方原生 Rust 传输层：`RestFetch.Transport.Hyper` 与 `RestFetch.Transport.Impersonate`
+
+两个官方原生传输包均标注了 `[TransportDefaults]`，切换传输引擎只需一行 `[HttpClientProxy<...>]`，所有 `Task<T>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 与 `[Retry]` / `[Timeout]` 均开箱即用：
+
+```csharp
+using RestFetch;
+using RestFetch.Transport.Hyper;
+using RestFetch.Transport.Impersonate;
+
+// 1) 轻量高并发：Rust hyper 1.x + rustls（零拷贝 BodySpan 反序列化 + 拉模式流式背压）
+[BaseAddress("https://api.example.com")]
+[HttpClientProxy<HyperProxy>]
+public sealed partial class FastUsersApi: IRestFetchApi<FastUsersApi, HyperResponse> {
+	[Get("/users/{id}")]
+	[Response(JsonContext = typeof(AppJsonContext))]
+	public partial Task<User?> GetUser([Param] int id, CancellationToken ct = default);
+}
+
+using var hyperApi = RestFetchService<HyperResponse>.For<FastUsersApi>().Build();
+
+// 2) 浏览器 TLS/HTTP2 指纹模拟：Rust wreq + BoringSSL（默认 Chrome 149，支持 Chrome/Edge/Firefox/Safari/Opera/OkHttp）
+[BaseAddress("https://target.example.com")]
+[HttpClientProxy<ImpersonateProxy>]
+public sealed partial class BrowserApi: IRestFetchApi<BrowserApi, ImpersonateResponse> {
+	[Get("/api/feed")]
+	public partial Task<string> GetFeed(CancellationToken ct = default);
+}
+
+using var impProxy = new ImpersonateProxy(new ImpersonateClientOptions {
+	Profile = BrowserProfile.Firefox151,
+	Platform = BrowserPlatform.Linux,
+	EnableCookieStore = true,
+	ProxyAddress = "socks5h://127.0.0.1:1080"
+});
+using var browserApi = RestFetchService<ImpersonateResponse>.For<BrowserApi>(impProxy).Build();
+```
+
+> 两个原生包使用独立的 C-ABI 符号前缀（`rf_hyper_*` 与 `rf_imp_*`），可在同一 .NET 进程内无冲突共存。详见 [RestFetch.Transport.Hyper README](./src/RestFetch.Transport.Hyper/README.md) 与 [RestFetch.Transport.Impersonate README](./src/RestFetch.Transport.Impersonate/README.md)。
+
+### 9. 依赖注入（`RestFetch.Extensions` 与原生传输 Keyed DI）
+
+所有 `Add*` 扩展方法均遵循 .NET 标准 **Last-Write-Wins（覆盖语义）**，可安全在测试宿主（如 `ConfigureTestServices`）中覆写而不产生配置脑裂；仅显式命名为 `TryAddDefault*` 的方法采用幂等注册：
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 using RestFetch.Extensions;
+using RestFetch.Transport.Hyper;
+using RestFetch.Transport.Impersonate;
 
-// 直接注册 partial class API 组 (自动关联命名 IHttpClientFactory 并调用 Build())
+// 1) 默认 HttpClientProxy + IHttpClientFactory（支持非 Keyed 与现代 Keyed 注册）
 services.AddRestFetchApi<UsersApi>(
 	baseAddress: "https://api.example.com",
 	configure: (api, proxy) => {
@@ -355,9 +408,24 @@ services.AddRestFetchApi<UsersApi>(
 	.ConfigureHttpClient(client => client.DefaultRequestHeaders.Add("X-Env", "prod"));
 
 // 如需按纯契约接口注入 (注意: TApi 不能继承含 static abstract 的 IRestFetchApi<,>)
-// public interface IUsersContract { Task<User?> GetUser(int id, CancellationToken ct = default); }
-// public sealed partial class UsersApi: IUsersContract, IRestFetchApi<UsersApi> { ... }
 services.AddRestFetchApi<IUsersContract, UsersApi>("https://api.example.com");
+
+// Keyed 注册（如多区域/多租户客户端）
+services.AddKeyedRestFetchApi<IUsersContract, UsersApi>("eu-west", baseAddress: "https://eu.api.example.com");
+
+// 2) 原生 Hyper 传输层 Keyed DI：多 API 默认共享同一 Tokio runtime 与连接池，各自 BaseAddress 独立隔离
+services.AddHyperTransport(o => o.MaxIdleConnectionsPerHost = 128);
+services.AddHyperRestFetchApi<FastUsersApi>(baseAddress: "https://api.example.com");
+services.AddKeyedHyperTransport("internal-proxy", o => o.ProxyAddress = "http://127.0.0.1:8080");
+services.AddKeyedHyperRestFetchApi<FastUsersApi>("proxied", baseAddress: "https://internal.example.com", transportKey: "internal-proxy");
+
+// 3) 浏览器指纹传输层 Keyed DI：按 Profile / Proxy / CookieStore 隔离独立传输池
+services.AddKeyedImpersonateTransport("chrome-us", o => {
+	o.Profile = BrowserProfile.Chrome149;
+	o.Platform = BrowserPlatform.Windows;
+	o.EnableCookieStore = true;
+});
+services.AddKeyedImpersonateRestFetchApi<BrowserApi>("us-crawler", transportKey: "chrome-us");
 ```
 
 ### 10. Native AOT、裁剪与默认 JSON 策略
@@ -391,7 +459,10 @@ rfapi generate
 
 ## 文档与参考
 
-- **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、`RestFetch.WebUtilities` 与编译期诊断码
+- **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、原生传输层、`RestFetch.WebUtilities` 与编译期诊断码
+- **[原生 Rust 传输层：RestFetch.Transport.Hyper](./src/RestFetch.Transport.Hyper/README.md)** 与 **[RestFetch.Transport.Impersonate](./src/RestFetch.Transport.Impersonate/README.md)**
+- **[原生传输层架构决策、指纹实测与踩坑记录](./docs/Native-Transports-Decisions-and-Pitfalls.md)** — Hyper vs Impersonate 方案 B 选型、`[TransportDefaults]`、Keyed DI、线上 JA4/Akamai H2 对比与 9 类实战踩坑
+- **[Rust Hyper FFI PoC 与性能评估报告](./docs/Hyper-Transport-PoC-Report.md)** — Hyper FFI 对标 `SocketsHttpHandler` 的 BenchmarkDotNet 实测结论
 - **[OpenAPI 代码生成引擎（RestFetch.OpenApi）](./src/RestFetch.OpenApi/README.md)** 与 **[CLI 工具（rfapi）](./src/RestFetch.OpenApi.Cli/README.md)**
 - **[OpenAPI 边缘情况与实战踩坑手册](./docs/OpenApi-Edge-Cases-and-Pitfalls.md)** — GitHub / OpenAI 全量压测踩坑、C# 15 `union` / STJ / AOT 与 MSBuild 打包避坑指南
 - **[HTTP 请求库设计文档](./docs/HTTP请求库设计文档.md)** — 完整架构设计与执行契约

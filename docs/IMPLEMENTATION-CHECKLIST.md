@@ -508,3 +508,14 @@
 
 - `RequestBodySerializer` 与 `ResponseBodyDeserializer` 分别拆分为 `DefaultAotOptions`（零反射、CamelCase、CJK `JavaScriptEncoder`、反序列化内置 12 种 `EmptyStringTo*Converter`）与懒加载 `ReflectionDefaults.Options`（仅在 `JsonSerializer.IsReflectionEnabledByDefault` 为 `true` 时访问，Native AOT 下可被 ILLink 完整裁剪；不传 `JsonContext` 在 AOT 下抛 `ThrowHelper.ThrowAotReflectionUnavailable`，JIT 下正常回退反射）。
 - `JsonOptionsCache` 删除废弃的 `DefaultOptions`，为序列化/反序列化默认 AOT 配置分别维护单层 `ConditionalWeakTable` 快速路径（`GetForDefaultSerializer` / `GetForDefaultDeserializer`）。
+
+## 原生 Rust 传输层（Hyper / Impersonate）、`[TransportDefaults]` 与现代 Keyed DI（已完成，118/118）
+
+前期 PoC 评估见 [Hyper-Transport-PoC-Report.md](./Hyper-Transport-PoC-Report.md)；全过程架构决策、指纹实测与踩坑记录见 [Native-Transports-Decisions-and-Pitfalls.md](./Native-Transports-Decisions-and-Pitfalls.md)。
+
+- **`[TransportDefaults]`（`RestFetch.Common` + `RestFetch.SourceGenerator`）**：自定义 `IHttpClientProxy<TSelf, TResponse>` 可声明默认 `ExceptionFactory`、`RetryPredicate`、`BodySerializer`、`ResponseDeserializer`（支持与 `RestFetch.ResponseBodyDeserializer` 同构的完整嵌套套件或单类型回退）与 `AsyncEnumerableDeserializer`，彻底消除自定义传输层的逐方法样板与 `RF0026`。
+- **`RestFetch.Transport.Hyper`（纯 Rust `hyper 1.x` + `rustls 0.23`）**：独立 `rf_hyper_*` C-ABI、零拷贝 `BodySpan` + 拉模式 `rf_hyper_body_read` 流式背压、代际句柄表 + `oneshot` 精确一次取消、纯 Rust gzip/deflate/brotli、HTTP/HTTPS `CONNECT` 代理、安全重定向、Keyed DI（`ScopedBaseAddressHyperProxy` 共享 Tokio runtime 且隔离 `BaseAddress`）、4-RID 单 `.nupkg` 打包与 9/9 CI 矩阵（`hyper-transport.yml`）。
+- **`RestFetch.Transport.Impersonate`（Rust `wreq 6` + `wreq-util 3` + BoringSSL）**：独立 `rf_imp_*` C-ABI（与 Hyper 进程内零符号冲突共存）、字符串化 `BrowserProfile`（100+ 浏览器 Profile 含 Chrome 149 / Edge 148 / Firefox 151 / Safari 26.4 / Opera / OkHttp / `Random` / `WeightedRandom`）与 `BrowserPlatform`、gzip/deflate/br/zstd、Cookie Store、HTTP/HTTPS/SOCKS5/SOCKS5h 代理、Keyed DI、4-RID 单 `.nupkg` 打包与 9/9 CI 矩阵（`impersonate-transport.yml`）。
+- **指纹实测与离线回归套件**：通过 `https://tls.peet.ws/api/all` 线上实测验证 Chrome 149 / Edge 148 / Firefox 151 / Safari 26.4 的 JA4、GREASE、CertComp、ALPS、`X25519MLKEM768`、Akamai H2 与 Header 线序；在 `ImpersonateTransportTests` 新增零外部依赖的本地 TCP TLS `ClientHello` 字节级解析回归测试套件。
+- **`RestFetch.Extensions` 覆盖语义重构**：移除易致 `AddHttpClient` 脑裂的隐式 `TryAdd*`，全部 `Add*` 升级为标准 Last-Write-Wins 原子覆盖，新增 `AddKeyedRestFetchApi`、`AddKeyedHttpClientProxyService`、`AddRestFetchApiWithProxy`、`AddKeyedRestFetchApiWithProxy` 与显式幂等 `TryAddDefaultHttpClientProxyService`。
+- **验证状态**：本地 `dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj` **118/118 全绿**（0 warning, 0 error）；GitHub Actions `Hyper Transport` 与 `Impersonate Transport` 4-OS 矩阵（`win-x64`/`linux-x64`/`linux-arm64`/`osx-arm64`）全绿。

@@ -36,6 +36,8 @@
 - [7. 依赖注入扩展（`RestFetch.Extensions`）](#7-依赖注入扩展restfetchextensions)
 - [8. HTTP 工具库（`RestFetch.WebUtilities`）](#8-http-工具库restfetchwebutilities)
 - [9. 编译期诊断码速查表](#9-编译期诊断码速查表)
+- [10. 原生 Rust Hyper 传输层（`RestFetch.Transport.Hyper`）](#10-原生-rust-hyper-传输层restfetchtransporthyper)
+- [11. 浏览器指纹模拟传输层（`RestFetch.Transport.Impersonate`）](#11-浏览器指纹模拟传输层restfetchtransportimpersonate)
 
 ---
 
@@ -75,6 +77,19 @@
   |---|---|---|---|
   | `Proxy` | `Type` | `typeof(TProxy)` | 只读代理类型 |
   | `ConfigureAwait` | `bool` | `false` | 控制生成代码中 `await Client.SendAsync(...).ConfigureAwait(...)` 的行为 |
+
+#### `[TransportDefaults]`
+- **定义位置**：`RestFetch.Common`（`RestFetch.TransportDefaultsAttribute`，公开可见以便独立传输包引用）
+- **适用目标**：`Class`（`AllowMultiple = false`，`Inherited = true`），标注在自定义 `IHttpClientProxy<TSelf, TResponse>` 实现类上。
+- **作用**：为自定义非 `HttpResponseMessage` 传输代理声明默认处理器套件，使所有使用 `[HttpClientProxy<TProxy>]` 的 API 组自动继承默认异常工厂、重试谓词、请求体序列化器与响应反序列化器，无需逐方法重复标注特性（同时避免 `RF0026`）。方法级/类级显式标注的特性优先级始终高于 `[TransportDefaults]`。
+- **成员**：
+  | 成员 | 类型 | 默认值 | 说明 |
+  |---|---|---|---|
+  | `ExceptionFactory` | `Type?` | `null` | 默认异常工厂（需实现 `IExceptionFactory<TResponse>`） |
+  | `RetryPredicate` | `Type?` | `null` | 默认重试谓词（需实现 `IRetryPredicate<TResponse>`） |
+  | `BodySerializer` | `Type?` | `null` | 默认请求体序列化器（需实现 `IRequestBodySerializer<TRequestBodyContent>`） |
+  | `ResponseDeserializer` | `Type?` | `null` | 默认响应反序列化器：既可指向暴露 `Stream`/`PlainText`/`JsonNode`/`JsonDocument`/`Json`/`ApiResponse`/`AsyncEnumerable` 嵌套类型的完整套件（镜像 `RestFetch.ResponseBodyDeserializer`），也可指向单个 `IResponseBodyDeserializer<TResponse>` |
+  | `AsyncEnumerableDeserializer` | `Type?` | `null` | 当 `ResponseDeserializer` 未提供嵌套 `AsyncEnumerable` 套件时的默认流式反序列化器（`IResponseAsyncEnumerableDeserializer<TResponse>`） |
 
 ### 1.3 参数映射特性
 
@@ -505,32 +520,84 @@ public sealed record ApiResponse<T>(
 
 ## 7. 依赖注入扩展（`RestFetch.Extensions`）
 
-通过 C# 扩展块 `extension(IServiceCollection services)` 提供以下注册方法（底层均使用 `TryAdd*` 实现幂等注册，并以 `typeof(TApiImpl)` 作为 Keyed 服务的 Key）：
+通过 C# 扩展块 `extension(IServiceCollection services)` 提供以下注册方法。所有 **`Add*` 方法均遵循 .NET 标准 Last-Write-Wins（覆盖语义）**，每次调用分配独立的内部 `proxyKey` 与命名 `HttpClient`，确保重复注册或测试宿主覆写（如 `ConfigureTestServices`）时原子替换代理、API 与 `IHttpClientBuilder` 配置，避免 `TryAdd*` + `AddHttpClient` 导致的配置脑裂；仅 `TryAddDefaultHttpClientProxyService` 为显式幂等注册：
 
 ```csharp
+// 默认 HttpClientProxy API 注册（覆盖语义）
 IHttpClientBuilder AddRestFetchApi<TApiImpl>(
-	string? baseAddress = default,
-	string? httpClientName = default,
-	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
+	string? baseAddress = null,
+	string? httpClientName = null,
+	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = null,
+	HttpClientProxyOptions.HttpClientProxyCommonOptions? options = null)
 	where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage>;
 
 IHttpClientBuilder AddRestFetchApi<TApi, TApiImpl>(
-	string? baseAddress = default,
-	string? httpClientName = default,
-	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
+	string? baseAddress = null,
+	string? httpClientName = null,
+	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = null,
+	HttpClientProxyOptions.HttpClientProxyCommonOptions? options = null)
 	where TApi: class
 	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HttpResponseMessage>;
 
-IHttpClientBuilder AddRestFetchApiService<TApiImpl>(
-	string? baseAddress = default,
-	string? httpClientName = default,
-	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = default)
+// 现代 Keyed API 注册（覆盖语义，按 object serviceKey 隔离）
+IHttpClientBuilder AddKeyedRestFetchApi<TApiImpl>(
+	object serviceKey,
+	string? baseAddress = null,
+	string? httpClientName = null,
+	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = null,
+	HttpClientProxyOptions.HttpClientProxyCommonOptions? options = null)
 	where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage>;
+
+IHttpClientBuilder AddKeyedRestFetchApi<TApi, TApiImpl>(
+	object serviceKey,
+	string? baseAddress = null,
+	string? httpClientName = null,
+	Action<TApiImpl, IHttpClientProxyService<HttpResponseMessage>>? configure = null,
+	HttpClientProxyOptions.HttpClientProxyCommonOptions? options = null)
+	where TApi: class
+	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HttpResponseMessage>;
+
+// 绑定到已注册的任意 Keyed IHttpClientProxyService<TResponse>（通用，兼容任意自定义传输层）
+IServiceCollection AddRestFetchApiWithProxy<TApiImpl, TResponse>(
+	object proxyKey,
+	Action<TApiImpl, IHttpClientProxyService<TResponse>>? configure = null)
+	where TResponse: IDisposable
+	where TApiImpl: class, IRestFetchApi<TApiImpl, TResponse>;
+
+IServiceCollection AddRestFetchApiWithProxy<TApi, TApiImpl, TResponse>(
+	object proxyKey,
+	Action<TApiImpl, IHttpClientProxyService<TResponse>>? configure = null)
+	where TResponse: IDisposable
+	where TApi: class
+	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, TResponse>;
+
+IServiceCollection AddKeyedRestFetchApiWithProxy<TApiImpl, TResponse>(
+	object serviceKey,
+	object proxyKey,
+	Action<TApiImpl, IHttpClientProxyService<TResponse>>? configure = null)
+	where TResponse: IDisposable
+	where TApiImpl: class, IRestFetchApi<TApiImpl, TResponse>;
+
+IServiceCollection AddKeyedRestFetchApiWithProxy<TApi, TApiImpl, TResponse>(
+	object serviceKey,
+	object proxyKey,
+	Action<TApiImpl, IHttpClientProxyService<TResponse>>? configure = null)
+	where TResponse: IDisposable
+	where TApi: class
+	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, TResponse>;
+
+// Keyed HttpClientProxy 服务注册与幂等兜底
+IHttpClientBuilder AddKeyedHttpClientProxyService(
+	object proxyKey,
+	string? baseAddress = null,
+	string? httpClientName = null,
+	HttpClientProxyOptions.HttpClientProxyCommonOptions? options = null);
+
+IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = null);
 ```
 
-- `AddRestFetchApi<TApiImpl>`：同时注册 Keyed 与非 Keyed 单例 `TApiImpl`。
-- `AddRestFetchApi<TApi, TApiImpl>`：额外将纯业务契约接口 `TApi` 映射到 `TApiImpl` 单例。**注意**：受限于 C# `CS8920`（含 `static abstract` 成员的接口不可直接作为泛型实参），`TApi` 应为不含 `IRestFetchApi<,>` 的纯契约接口。
-- `AddRestFetchApiService<TApiImpl>`：仅注册 Keyed 服务（Key 为 `typeof(TApiImpl)`）。
+- `AddRestFetchApi<TApi, TApiImpl>` / `AddKeyedRestFetchApi<TApi, TApiImpl>`：将纯业务契约接口 `TApi` 与具体类 `TApiImpl` 指向同一个单例实例。**注意**：受限于 C# `CS8920`（含 `static abstract` 成员的接口不可直接作为泛型实参），`TApi` 应为不含 `IRestFetchApi<,>` 的纯契约接口。
+- `Add*WithProxy`：可复用任意预先通过 Keyed Singleton 注册的 `IHttpClientProxyService<TResponse>`（含自定义传输代理）。
 - 返回的 `IHttpClientBuilder` 可继续链式配置 `ConfigureHttpClient`、`AddHttpMessageHandler` 等标准扩展。
 
 ---
@@ -590,6 +657,136 @@ IHttpClientBuilder AddRestFetchApiService<TApiImpl>(
 | `RF0023` | Error | Hook 类型未实现对应契约接口 | 检查 Hook 实现接口及 `TResponse`/`TRequestBodyContent` 类型参数 |
 | `RF0024` | Error | 多接口继承产生冲突特性声明（如两个基接口声明了不同 `[BaseAddress]`） | 在派生接口上显式重新声明以消歧 |
 | `RF0025` | Error | `partial interface` API 组包含无 HTTP 特性且无默认实现的抽象方法 | 为该方法添加 HTTP 特性或提供默认接口实现 |
-| `RF0026` | Error | 使用自定义非 `HttpResponseMessage` 的 `TResponse` 时缺少显式处理器 | 显式标注 `[Response<...>]`、`[ExceptionFactory<...>]` 等适配自定义 `TResponse` 的处理器 |
+| `RF0026` | Error | 使用自定义非 `HttpResponseMessage` 的 `TResponse` 时缺少默认或显式处理器 | 在自定义代理类上标注 `[TransportDefaults(...)]`，或在 API 方法上显式标注 `[Response<...>]`、`[ExceptionFactory<...>]` 等处理器 |
 | `RF0027` | Warning | 同名重载方法共享运行时 `Add*For(nameof(Method))` 配置键 | 编译期特性按重载独立；运行时 `Add*For` 会广播至所有同名重载，建议需要独立运行时策略时区分方法名 |
 | `RestFetch0100` | Info | JSON 序列化/反序列化未指定 `JsonContext` | 若目标为 Native AOT，请补充 `JsonContext = typeof(...)` 以避免反射回退失败 |
+
+---
+
+## 10. 原生 Rust Hyper 传输层（`RestFetch.Transport.Hyper`）
+
+基于纯 Rust `hyper 1.x` + `rustls 0.23` (`ring`) + `flate2` / `brotli-decompressor` 构建的高吞吐、低托管分配传输包（仅依赖 `RestFetch.Common`，自带 `win-x64` / `linux-x64` / `linux-arm64` / `osx-arm64` 原生动态库 `restfetch_hyper`）。
+
+### 10.1 `HyperProxy` 与默认处理器套件
+
+`HyperProxy` 实现 `IHttpClientProxy<HyperProxy, HyperResponse>` 并内置 `[TransportDefaults]`：
+- `ExceptionFactory = typeof(HyperExceptionFactory)`（非 2xx 映射为 `RestFetchApiException`）
+- `RetryPredicate = typeof(HyperRetryPredicate)`（默认重试 `408`/`429`/`500`/`502`/`503`/`504` 与瞬态传输/尝试超时异常，解析 `Retry-After`）
+- `BodySerializer = typeof(HyperRequestBodySerializer)`（支持 `HyperRequestBody`、`string`、`byte[]`、`ReadOnlyMemory<byte>`、`Stream`、`IStreamFactory`、`IEnumerable<KeyValuePair<string, string>>` 表单及 AOT/反射 JSON 池化序列化）
+- `ResponseDeserializer = typeof(HyperResponseDeserializer)`（完整嵌套套件：`Stream`、`PlainText`、`JsonNode`、`JsonDocument`、`Json`、`ApiResponse`、`AsyncEnumerable`）
+
+构造函数：
+- `HyperProxy()` — 使用默认 `HyperClientOptions`
+- `HyperProxy(HyperClientOptions options)` — 快照配置并初始化独立 Tokio runtime 与连接池
+- `HyperProxy.Create(string? baseAddress)` — `IHttpClientProxy` 静态工厂
+
+### 10.2 `HyperClientOptions` 与 `HyperHttpVersionMode`
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `HttpVersionMode` | `HyperHttpVersionMode` | `Auto` | 协议协商：`Auto`（HTTPS ALPN 自动 H2/H1）、`Http1Only`、`Http2PriorKnowledge`（含明文 `h2c`） |
+| `AutomaticDecompression` | `bool` | `true` | 自动透明解压 `gzip`、`deflate`、`br` |
+| `AllowAutoRedirect` | `bool` | `true` | 自动跟随 301/302/303/307/308 重定向（跨源自动剥离 `Authorization`/`Cookie`） |
+| `MaxAutomaticRedirections` | `byte` | `10` | 最大重定向跳数 |
+| `DangerAcceptInvalidCertificates` | `bool` | `false` | 跳过 TLS 证书校验（仅限开发/测试自签证书） |
+| `MaxIdleConnectionsPerHost` | `int` | `64` | 每主机最大空闲连接数 |
+| `PooledConnectionIdleTimeout` | `TimeSpan` | `90s` | 空闲连接回收超时 |
+| `ConnectTimeout` | `TimeSpan?` | `null` | TCP/TLS 建连超时 |
+| `WorkerThreads` | `int` | `0` | Tokio 工作线程数（`0` 表示跟随逻辑核心数） |
+| `ProxyAddress` | `string?` | `null` | 显式 `http://` / `https://` 代理地址（未设时自动尊重 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`） |
+| `DefaultUserAgent` | `string?` | `null` | 默认 `User-Agent` |
+| `SerializerOptions` | `JsonSerializerOptions?` | `null` | 传输级 JSON 请求体序列化选项 |
+| `DeserializerOptions` | `JsonSerializerOptions?` | `null` | 传输级 JSON 响应体反序列化选项 |
+
+### 10.3 `HyperResponse`、`HyperRequestBody` 与 `HyperTransportException`
+
+- **`HyperResponse`**（`sealed class : IDisposable`）：
+  - 状态与元信息：`StatusCode`、`IsSuccessStatusCode`、`IsStreaming`、`Version`、`ReasonPhrase`、`BodyLength`、`HeaderCount`、`ContentType`、`MediaType`、`ContentLength`
+  - 零拷贝读取：`ReadOnlySpan<byte> BodySpan`（缓冲模式下直指 Rust `Bytes` 内存，仅在 `Dispose()` 前有效）、`TryGetHeaderValue(string name)`（无分配大小写不敏感 ASCII 扫描）、`SnapshotHeaders()`、`ReadAsString()`、`ReadAsStringAsync(CancellationToken)`、`AsStream()`（流式模式下返回带背压的拉模式 `Stream`）
+- **`HyperRequestBody`**（`sealed class : IDisposable`）：池化字节缓冲，自动归还 `ArrayPool<byte>.Shared`；静态工厂 `FromString(string text, string contentType = "text/plain; charset=utf-8")`、`FromBytes(ReadOnlyMemory<byte> bytes, string contentType = "application/octet-stream")`；成员 `ContentType`、`Length`、`AsMemory()`、`AsSpan()`。
+- **`HyperTransportException(int errorCode, string message) : HttpRequestException`**：携带原生 C-ABI 错误码 `ErrorCode`。
+
+### 10.4 Keyed DI 扩展（`HyperServiceCollectionExtensions`）
+
+```csharp
+IServiceCollection TryAddDefaultHyperTransport(Action<HyperClientOptions>? configure = null);
+IServiceCollection AddHyperTransport(Action<HyperClientOptions>? configure = null);
+IServiceCollection AddKeyedHyperTransport(object transportKey, Action<HyperClientOptions>? configure = null);
+
+IServiceCollection AddHyperRestFetchApi<TApiImpl>(
+	string? baseAddress = null,
+	object? transportKey = null,
+	Action<TApiImpl, IHttpClientProxyService<HyperResponse>>? configure = null)
+	where TApiImpl: class, IRestFetchApi<TApiImpl, HyperResponse>;
+
+IServiceCollection AddHyperRestFetchApi<TApi, TApiImpl>(
+	string? baseAddress = null,
+	object? transportKey = null,
+	Action<TApiImpl, IHttpClientProxyService<HyperResponse>>? configure = null)
+	where TApi: class
+	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HyperResponse>;
+
+IServiceCollection AddKeyedHyperRestFetchApi<TApiImpl>(
+	object serviceKey,
+	string? baseAddress = null,
+	object? transportKey = null,
+	Action<TApiImpl, IHttpClientProxyService<HyperResponse>>? configure = null)
+	where TApiImpl: class, IRestFetchApi<TApiImpl, HyperResponse>;
+
+IServiceCollection AddKeyedHyperRestFetchApi<TApi, TApiImpl>(
+	object serviceKey,
+	string? baseAddress = null,
+	object? transportKey = null,
+	Action<TApiImpl, IHttpClientProxyService<HyperResponse>>? configure = null)
+	where TApi: class
+	where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HyperResponse>;
+```
+
+- 省略 `transportKey` 时自动复用默认共享 `HyperProxy`（单 Tokio runtime），并通过轻量级 `ScopedBaseAddressHyperProxy` 视图为每个 API 隔离独立的 `BaseAddress`；所有 `Add*` 方法均为 Last-Write-Wins 覆盖语义。
+
+---
+
+## 11. 浏览器指纹模拟传输层（`RestFetch.Transport.Impersonate`）
+
+基于 Rust `wreq 6` + `wreq-util 3` + **BoringSSL** 的浏览器级 TLS（JA3/JA4、GREASE、Cert Compression、ALPS、Post-Quantum `X25519MLKEM768`、扩展随机排列）与 HTTP/2（Akamai SETTINGS/WINDOW_UPDATE/伪头与 Header 线序）仿真传输包（仅依赖 `RestFetch.Common`，自带 4-RID 原生库 `restfetch_impersonate`，与 `restfetch_hyper` 进程内零符号冲突共存）。
+
+### 11.1 `ImpersonateProxy` 与默认处理器套件
+
+`ImpersonateProxy` 实现 `IHttpClientProxy<ImpersonateProxy, ImpersonateResponse>` 并内置 `[TransportDefaults]`（`ImpersonateExceptionFactory`、`ImpersonateRetryPredicate`、`ImpersonateRequestBodySerializer`、`ImpersonateResponseDeserializer` 完整嵌套套件）。
+
+构造函数：
+- `ImpersonateProxy()` — 默认模拟 `BrowserProfile.Chrome149`
+- `ImpersonateProxy(BrowserProfile profile, BrowserPlatform platform = default)` — 便捷快捷构造
+- `ImpersonateProxy(ImpersonateClientOptions options)` — 完整选项构造
+- `ImpersonateProxy.Create(string? baseAddress)` — `IHttpClientProxy` 静态工厂
+
+### 11.2 `BrowserProfile`、`BrowserPlatform` 与 `ImpersonateClientOptions`
+
+- **`BrowserProfile`**（`readonly record struct BrowserProfile(string Name)`）：
+  - 特殊模式：`None`（关闭指纹模拟，使用普通 BoringSSL 默认配置）、`Random`（等概率随机）、`WeightedRandom`（按真实浏览器份额加权随机）
+  - 预置静态 Profile：`Chrome120`/`Chrome131`/`Chrome136`/`Chrome142`/`Chrome145`/`Chrome147`/`Chrome148`/`Chrome149`、`Edge131`/`Edge136`/`Edge142`/`Edge147`/`Edge148`、`Firefox128`/`Firefox136`/`Firefox142`/`Firefox148`/`Firefox150`/`Firefox151`/`FirefoxAndroid135`、`Safari17Dot6`/`Safari18`/`Safari18Dot5`/`Safari26`/`Safari26Dot2`/`Safari26Dot4`/`SafariIos18Dot1Dot1`/`SafariIos26Dot2`、`Opera120`/`Opera130`/`Opera131`、`OkHttp4Dot12`/`OkHttp5`
+  - 扩展逃生舱：`BrowserProfile.FromName(string name)` 支持直接传入 `wreq-util` 任意 100+ 合法 `emulation-serde` Profile 名称（如 `"chrome_100"`、`"safari_ipad_18"`）
+- **`BrowserPlatform`**（`readonly record struct BrowserPlatform(string Name)`）：`Default`、`Windows`、`MacOS`、`Linux`、`Android`、`Ios`（控制模拟头部的 `Sec-Ch-Ua-Platform` 与 `User-Agent` 平台标识）。
+- **`ImpersonateClientOptions`**（相比 `HyperClientOptions` 新增/差异项）：
+  | 属性 | 类型 | 默认值 | 说明 |
+  |---|---|---|---|
+  | `Profile` | `BrowserProfile` | `BrowserProfile.Chrome149` | 目标浏览器 TLS/HTTP2/Header 指纹档案 |
+  | `Platform` | `BrowserPlatform` | `BrowserPlatform.Default` | 目标操作系统平台 |
+  | `EmulateHttp2` | `bool` | `true` | 是否启用浏览器 HTTP/2 帧设置与伪头顺序仿真 |
+  | `EmulateHeaders` | `bool` | `true` | 是否自动注入目标浏览器的默认请求头及精确线序 |
+  | `HttpVersionMode` | `ImpersonateHttpVersionMode` | `Auto` | `Auto` / `Http1Only` / `Http2PriorKnowledge` |
+  | `AutomaticDecompression` | `bool` | `true` | 自动透明解压 `gzip`、`deflate`、`br`、**`zstd`** |
+  | `EnableCookieStore` | `bool` | `false` | 启用内置跨重定向/跨请求会话 Cookie 存储（默认关闭以保持无状态安全） |
+  | `ProxyAddress` | `string?` | `null` | 支持 `http://`、`https://`、**`socks5://`**、**`socks5h://`**（远端 DNS 解析） |
+  | `DefaultUserAgent` | `string?` | `null` | 显式覆写 `User-Agent`；留空则保留模拟浏览器自带 `User-Agent` |
+  | 其余连接池与序列化属性 | 同 `HyperClientOptions` | — | `AllowAutoRedirect` (`true`)、`MaxAutomaticRedirections` (`10`)、`DangerAcceptInvalidCertificates` (`false`)、`MaxIdleConnectionsPerHost` (`64`)、`PooledConnectionIdleTimeout` (`90s`)、`ConnectTimeout` (`null`)、`WorkerThreads` (`0`)、`SerializerOptions`、`DeserializerOptions` |
+
+### 11.3 `ImpersonateResponse`、`ImpersonateRequestBody` 与 Keyed DI 扩展
+
+- **`ImpersonateResponse`**、**`ImpersonateRequestBody`** 与 **`ImpersonateTransportException`** 拥有与 `Hyper*` 完全对等的零拷贝 `BodySpan`、拉模式 `AsStream()`、池化字节缓冲与原生 `ErrorCode` 契约。
+- **`ImpersonateServiceCollectionExtensions`** 提供完整对等的现代 Keyed DI 注册方法（均支持 `ScopedBaseAddressImpersonateProxy` 隔离 `BaseAddress` 与 Last-Write-Wins 覆盖语义）：
+  - `TryAddDefaultImpersonateTransport(Action<ImpersonateClientOptions>? configure = null)`
+  - `AddImpersonateTransport(Action<ImpersonateClientOptions>? configure = null)`
+  - `AddKeyedImpersonateTransport(object transportKey, Action<ImpersonateClientOptions>? configure = null)`
+  - `AddImpersonateRestFetchApi<TApiImpl>(...)` / `AddImpersonateRestFetchApi<TApi, TApiImpl>(...)`
+  - `AddKeyedImpersonateRestFetchApi<TApiImpl>(...)` / `AddKeyedImpersonateRestFetchApi<TApi, TApiImpl>(...)`
