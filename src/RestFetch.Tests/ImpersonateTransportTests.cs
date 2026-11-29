@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Security;
@@ -236,6 +237,219 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 		Assert.Contains("Chrome/", await defaultApi.EchoFingerprintHeadersAsync(), StringComparison.OrdinalIgnoreCase);
 		Assert.Contains("Firefox/", await ffApi.EchoFingerprintHeadersAsync(), StringComparison.OrdinalIgnoreCase);
 	}
+
+	[Fact]
+	public async Task OfflineTlsClientHelloMatchesExpectedBrowserFingerprintFeatures() {
+		var chrome = await CaptureClientHelloAsync(async url => {
+			using var proxy = new ImpersonateProxy(new ImpersonateClientOptions {
+				Profile = BrowserProfile.Chrome149,
+				Platform = BrowserPlatform.Windows
+			}) { BaseAddress = url };
+			using var api = ImpersonateTestApi.Create(sharedClient: true, proxy).Build();
+			await SendAndIgnoreTlsCloseAsync(() => api.EchoFingerprintHeadersAsync());
+		});
+
+		var firefox = await CaptureClientHelloAsync(async url => {
+			using var proxy = new ImpersonateProxy(new ImpersonateClientOptions {
+				Profile = BrowserProfile.Firefox151,
+				Platform = BrowserPlatform.Linux
+			}) { BaseAddress = url };
+			using var api = ImpersonateTestApi.Create(sharedClient: true, proxy).Build();
+			await SendAndIgnoreTlsCloseAsync(() => api.EchoFingerprintHeadersAsync());
+		});
+
+		var safari = await CaptureClientHelloAsync(async url => {
+			using var proxy = new ImpersonateProxy(new ImpersonateClientOptions {
+				Profile = BrowserProfile.Safari26Dot4,
+				Platform = BrowserPlatform.MacOS
+			}) { BaseAddress = url };
+			using var api = ImpersonateTestApi.Create(sharedClient: true, proxy).Build();
+			await SendAndIgnoreTlsCloseAsync(() => api.EchoFingerprintHeadersAsync());
+		});
+
+		var plain = await CaptureClientHelloAsync(async url => {
+			using var proxy = new ImpersonateProxy(new ImpersonateClientOptions {
+				Profile = BrowserProfile.None
+			}) { BaseAddress = url };
+			using var api = ImpersonateTestApi.Create(sharedClient: true, proxy).Build();
+			await SendAndIgnoreTlsCloseAsync(() => api.EchoFingerprintHeadersAsync());
+		});
+
+		// Chrome 149: GREASE + compress_certificate (0x001b) + ALPS (0x4469 / 0x44cd) + post-quantum X25519MLKEM768 (0x11ec) + h2 ALPN
+		Assert.True(chrome.HasGreaseCipher, "Chrome149 should emit a GREASE cipher suite");
+		Assert.True(chrome.HasGreaseExtension, "Chrome149 should emit GREASE TLS extensions");
+		Assert.True(chrome.HasCertCompression, "Chrome149 should emit compress_certificate (0x001b)");
+		Assert.True(chrome.HasAlps, "Chrome149 should emit ALPS (application_settings)");
+		Assert.Contains((ushort)0x11EC, chrome.SupportedGroups);
+		Assert.Contains("h2", chrome.AlpnProtocols);
+
+		// Firefox 151: NO GREASE, NO ALPS, YES compress_certificate + X25519MLKEM768 + h2 ALPN
+		Assert.False(firefox.HasGreaseCipher, "Firefox151 must not emit GREASE ciphers");
+		Assert.False(firefox.HasAlps, "Firefox151 must not emit Google ALPS");
+		Assert.True(firefox.HasCertCompression, "Firefox151 should emit compress_certificate");
+		Assert.Contains((ushort)0x11EC, firefox.SupportedGroups);
+		Assert.Contains("h2", firefox.AlpnProtocols);
+
+		// Safari 26.4: YES GREASE + compress_certificate, NO ALPS, YES h2 ALPN
+		Assert.True(safari.HasGreaseCipher, "Safari26.4 should emit GREASE ciphers");
+		Assert.True(safari.HasCertCompression, "Safari26.4 should emit compress_certificate");
+		Assert.False(safari.HasAlps, "Safari26.4 must not emit Google ALPS");
+		Assert.Contains("h2", safari.AlpnProtocols);
+
+		// Plain un-emulated BoringSSL baseline: NO GREASE, NO CertComp, NO ALPS
+		Assert.False(plain.HasGreaseCipher);
+		Assert.False(plain.HasCertCompression);
+		Assert.False(plain.HasAlps);
+
+		// All 4 profiles must produce distinct non-GREASE ClientHello structural signatures.
+		var signatures = new HashSet<string>(StringComparer.Ordinal) {
+			chrome.CanonicalSignature,
+			firefox.CanonicalSignature,
+			safari.CanonicalSignature,
+			plain.CanonicalSignature
+		};
+		Assert.Equal(4, signatures.Count);
+	}
+
+	private static async Task SendAndIgnoreTlsCloseAsync(Func<Task<string>> send) {
+		try {
+			_ = await send();
+		} catch {
+			// The capture socket intentionally closes right after receiving ClientHello.
+		}
+	}
+
+	private static async Task<ParsedClientHello> CaptureClientHelloAsync(Func<string, Task> triggerClient) {
+		var listener = new TcpListener(IPAddress.Loopback, 0);
+		listener.Start();
+		var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+		using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+		try {
+			var captureTask = Task.Run(async () => {
+				using var tcp = await listener.AcceptTcpClientAsync(cts.Token);
+				using var stream = tcp.GetStream();
+				var recordHeader = new byte[5];
+				await stream.ReadExactlyAsync(recordHeader, cts.Token);
+				Assert.Equal(0x16, recordHeader[0]); // TLS Handshake record
+				var payloadLen = BinaryPrimitives.ReadUInt16BigEndian(recordHeader.AsSpan(3, 2));
+				var payload = new byte[payloadLen];
+				await stream.ReadExactlyAsync(payload, cts.Token);
+				return ParseClientHello(payload);
+			}, cts.Token);
+
+			await Task.WhenAll(captureTask, triggerClient($"https://127.0.0.1:{port}"));
+			return await captureTask;
+		} finally {
+			listener.Stop();
+		}
+	}
+
+	private static ParsedClientHello ParseClientHello(ReadOnlySpan<byte> handshake) {
+		// Handshake header: 1 byte type (0x01 = ClientHello) + 3 bytes length
+		Assert.Equal(0x01, handshake[0]);
+		var pos = 4;
+
+		// client_version (2) + random (32)
+		pos += 2 + 32;
+
+		// session_id
+		var sessionIdLen = handshake[pos++];
+		pos += sessionIdLen;
+
+		// cipher_suites
+		var cipherBytes = BinaryPrimitives.ReadUInt16BigEndian(handshake.Slice(pos, 2));
+		pos += 2;
+		var ciphers = new List<ushort>(cipherBytes / 2);
+		var hasGreaseCipher = false;
+		for (var i = 0; i < cipherBytes; i += 2) {
+			var cs = BinaryPrimitives.ReadUInt16BigEndian(handshake.Slice(pos + i, 2));
+			if (IsGrease(cs)) {
+				hasGreaseCipher = true;
+			} else {
+				ciphers.Add(cs);
+			}
+		}
+		pos += cipherBytes;
+
+		// compression_methods
+		var compLen = handshake[pos++];
+		pos += compLen;
+
+		// extensions
+		var extTotalLen = BinaryPrimitives.ReadUInt16BigEndian(handshake.Slice(pos, 2));
+		pos += 2;
+		var extEnd = pos + extTotalLen;
+
+		var extensions = new List<ushort>();
+		var supportedGroups = new List<ushort>();
+		var alpnProtocols = new List<string>();
+		var hasGreaseExt = false;
+		var hasCertCompression = false;
+		var hasAlps = false;
+
+		while (pos + 4 <= extEnd) {
+			var extType = BinaryPrimitives.ReadUInt16BigEndian(handshake.Slice(pos, 2));
+			var extLen = BinaryPrimitives.ReadUInt16BigEndian(handshake.Slice(pos + 2, 2));
+			pos += 4;
+			var extData = handshake.Slice(pos, extLen);
+			pos += extLen;
+
+			if (IsGrease(extType)) {
+				hasGreaseExt = true;
+				continue;
+			}
+
+			extensions.Add(extType);
+			switch (extType) {
+				case 0x001B: // compress_certificate (RFC 8879)
+					hasCertCompression = true;
+					break;
+				case 0x4469: // application_settings (old ALPS)
+				case 0x44CD: // application_settings_new (ALPS)
+					hasAlps = true;
+					break;
+				case 0x000A when extData.Length >= 2: // supported_groups
+					var grpLen = BinaryPrimitives.ReadUInt16BigEndian(extData[..2]);
+					for (var g = 2; g + 2 <= Math.Min(extData.Length, 2 + grpLen); g += 2) {
+						var group = BinaryPrimitives.ReadUInt16BigEndian(extData.Slice(g, 2));
+						if (!IsGrease(group)) {
+							supportedGroups.Add(group);
+						}
+					}
+					break;
+				case 0x0010 when extData.Length >= 2: // ALPN
+					var alpnEnd = Math.Min(extData.Length, 2 + BinaryPrimitives.ReadUInt16BigEndian(extData[..2]));
+					var a = 2;
+					while (a < alpnEnd) {
+						var protoLen = extData[a++];
+						if (a + protoLen <= alpnEnd) {
+							alpnProtocols.Add(Encoding.ASCII.GetString(extData.Slice(a, protoLen)));
+						}
+						a += protoLen;
+					}
+					break;
+			}
+		}
+
+		extensions.Sort();
+		var signature = string.Join(',', ciphers.Select(static c => $"{c:X4}"))
+			+ "|" + string.Join(',', extensions.Select(static e => $"{e:X4}"))
+			+ "|" + string.Join(',', supportedGroups.Select(static g => $"{g:X4}"));
+
+		return new ParsedClientHello(hasGreaseCipher, hasGreaseExt, hasCertCompression, hasAlps, supportedGroups, alpnProtocols, signature);
+	}
+
+	private static bool IsGrease(ushort value)
+		=> (value & 0x0F0F) == 0x0A0A && (value >> 8) == (value & 0xFF);
+
+	private sealed record ParsedClientHello(
+		bool HasGreaseCipher,
+		bool HasGreaseExtension,
+		bool HasCertCompression,
+		bool HasAlps,
+		List<ushort> SupportedGroups,
+		List<string> AlpnProtocols,
+		string CanonicalSignature);
 
 	private sealed class ImpersonateLoopbackServer: IAsyncDisposable {
 		private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
