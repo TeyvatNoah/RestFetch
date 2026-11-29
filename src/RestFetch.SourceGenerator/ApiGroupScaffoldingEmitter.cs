@@ -678,14 +678,20 @@ internal static class ApiGroupScaffoldingEmitter {
 				var valExpr = q.ParamName;
 				var indent = "\t\t\t";
 				if (q.NeedsNullCheck) {
-					sb.Append("\t\t\tif (");
-					sb.Append(q.ParamName);
-					sb.Append(" is ");
-					sb.Append(q.ParamTypeName);
-					sb.Append(" __qv_");
-					sb.Append(q.ParamIndex);
-					sb.AppendLine(") {");
-					valExpr = $"__qv_{q.ParamIndex}";
+					if (q.KeepNullableValueType) {
+						sb.Append("\t\t\tif (");
+						sb.Append(q.ParamName);
+						sb.AppendLine(".HasValue) {");
+					} else {
+						sb.Append("\t\t\tif (");
+						sb.Append(q.ParamName);
+						sb.Append(" is ");
+						sb.Append(q.ParamTypeName);
+						sb.Append(" __qv_");
+						sb.Append(q.ParamIndex);
+						sb.AppendLine(") {");
+						valExpr = $"__qv_{q.ParamIndex}";
+					}
 					indent = "\t\t\t\t";
 				}
 

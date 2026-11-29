@@ -59,6 +59,9 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 		[DiagnosticDescriptors.UnimplementedInterfaceMethod.Id] = DiagnosticDescriptors.UnimplementedInterfaceMethod,
 		[DiagnosticDescriptors.CustomResponseRequiresExplicitHandler.Id] = DiagnosticDescriptors.CustomResponseRequiresExplicitHandler,
 		[DiagnosticDescriptors.OverloadResilienceWarning.Id] = DiagnosticDescriptors.OverloadResilienceWarning,
+		[DiagnosticDescriptors.DuplicateAttributeUsage.Id] = DiagnosticDescriptors.DuplicateAttributeUsage,
+		[DiagnosticDescriptors.InvalidTimeoutConfiguration.Id] = DiagnosticDescriptors.InvalidTimeoutConfiguration,
+		[DiagnosticDescriptors.TimeoutRetryBudgetWarning.Id] = DiagnosticDescriptors.TimeoutRetryBudgetWarning,
 		[DiagnosticDescriptors.MissingJsonContextInfo.Id] = DiagnosticDescriptors.MissingJsonContextInfo
 	};
 

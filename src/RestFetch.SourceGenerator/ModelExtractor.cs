@@ -334,6 +334,7 @@ internal static class ModelExtractor {
 			"RestFetch.BeforeSendAttribute`1",
 			"RestFetch.AfterResponseAttribute`1",
 			"RestFetch.ExceptionFactoryAttribute`1",
+			"RestFetch.AllowAnyStatusCodeAttribute",
 			"RestFetch.OnSuccessAttribute`1",
 			"RestFetch.OnErrorAttribute`1",
 			"RestFetch.OnSseEventErrorAttribute`1",
@@ -359,6 +360,24 @@ internal static class ModelExtractor {
 
 			if (values.Count > 1) {
 				diagnostics.Add(new("RF0024", typeLoc, new[] { typeSymbol.Name, attrName }.ToImmutableArray().AsEquatableArray()));
+			}
+		}
+
+		// 若一个父接口声明 [AllowAnyStatusCode] 而另一父接口声明 [ExceptionFactory<T>] 且当前接口未显式覆写, 报冲突 RF0024
+		if (!ownAttrs.Contains("RestFetch.AllowAnyStatusCodeAttribute") && !ownAttrs.Contains("RestFetch.ExceptionFactoryAttribute`1")) {
+			var hasAllowAny = false;
+			var hasExFactory = false;
+			foreach (var b in directBases) {
+				if (FindAttributeInHierarchy(b, "RestFetch.AllowAnyStatusCodeAttribute") is not null) {
+					hasAllowAny = true;
+				}
+				if (FindAttributeInHierarchy(b, "RestFetch.ExceptionFactoryAttribute`1") is not null) {
+					hasExFactory = true;
+				}
+			}
+
+			if (hasAllowAny && hasExFactory) {
+				diagnostics.Add(new("RF0024", typeLoc, new[] { typeSymbol.Name, "RestFetch.AllowAnyStatusCodeAttribute" }.ToImmutableArray().AsEquatableArray()));
 			}
 		}
 
@@ -388,6 +407,13 @@ internal static class ModelExtractor {
 		foreach (var a in sym.GetAttributes()) {
 			if (GetAttributeMetadataName(a) == attrMetadataName) {
 				return a;
+			}
+		}
+
+		if (sym.BaseType is { SpecialType: not SpecialType.System_Object } baseType) {
+			var foundInBase = FindAttributeInHierarchy(baseType, attrMetadataName);
+			if (foundInBase is not null) {
+				return foundInBase;
 			}
 		}
 
@@ -556,7 +582,7 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.TimeoutAttribute":
-					config.Timeout = ParseTimeoutAttribute(attr);
+					config.Timeout = ParseTimeoutAttribute(attr, sym.Name, loc, isOwnerType ? diagnostics : null);
 					break;
 			}
 		}
@@ -722,9 +748,19 @@ internal static class ModelExtractor {
 		Compilation compilation,
 		List<DiagnosticInfo> diagnostics) {
 		var methodLoc = LocationInfo.From(method.Locations.FirstOrDefault());
-		var httpAttr = FindHttpMethodAttribute(method);
+		AttributeData? httpAttr = null;
+		var httpAttrCount = 0;
+		foreach (var attr in method.GetAttributes()) {
+			if (s_httpMethodAttributes.Contains(GetAttributeMetadataName(attr))) {
+				httpAttr ??= attr;
+				++httpAttrCount;
+			}
+		}
 		if (httpAttr is null) {
 			return null;
+		}
+		if (httpAttrCount > 1) {
+			diagnostics.Add(new("RF0028", methodLoc, new[] { "HttpMethod", method.Name }.ToImmutableArray().AsEquatableArray()));
 		}
 
 		var httpMethodName = GetHttpMethodEnumName(httpAttr);
@@ -856,12 +892,16 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.TimeoutAttribute":
-					methodTimeout = ParseTimeoutAttribute(attr);
+					methodTimeout = ParseTimeoutAttribute(attr, method.Name, methodLoc, diagnostics);
 					break;
 
 				case "RestFetch.ResponseAttribute":
 				case "RestFetch.ResponseAttribute`1":
-					responseAttr = attr;
+					if (responseAttr is not null) {
+						diagnostics.Add(new("RF0028", methodLoc, new[] { "[Response]", method.Name }.ToImmutableArray().AsEquatableArray()));
+					} else {
+						responseAttr = attr;
+					}
 					break;
 			}
 		}
@@ -890,6 +930,10 @@ internal static class ModelExtractor {
 
 			var isCt = p.Type.ToDisplayString(s_fullyQualifiedNonNullableFormat) == "global::System.Threading.CancellationToken";
 			var hasRole = false;
+			var hasParamRole = false;
+			var hasQueryRole = false;
+			var hasHeaderRole = false;
+			var hasMetadataRole = false;
 
 			foreach (var attr in p.GetAttributes()) {
 				var metaName = GetAttributeMetadataName(attr);
@@ -897,23 +941,43 @@ internal static class ModelExtractor {
 					case "RestFetch.ParamAttribute":
 					case "RestFetch.ParamAttribute`1":
 						hasRole = true;
-						ExtractParamRole(p, i, attr, method.Name, pLoc, paramRoles, diagnostics);
+						if (hasParamRole) {
+							diagnostics.Add(new("RF0028", pLoc, new[] { "[Param]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							hasParamRole = true;
+							ExtractParamRole(p, i, attr, method.Name, pLoc, paramRoles, diagnostics);
+						}
 						break;
 
 					case "RestFetch.QueryAttribute":
 					case "RestFetch.QueryAttribute`1":
 						hasRole = true;
-						ExtractQueryRole(p, i, attr, method.Name, pLoc, queryParams, compilation, diagnostics);
+						if (hasQueryRole) {
+							diagnostics.Add(new("RF0028", pLoc, new[] { "[Query]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							hasQueryRole = true;
+							ExtractQueryRole(p, i, attr, method.Name, pLoc, queryParams, compilation, diagnostics);
+						}
 						break;
 
 					case "RestFetch.HeaderAttribute":
 						hasRole = true;
-						ExtractHeaderRole(p, i, attr, method.Name, pLoc, dynamicHeaders, diagnostics);
+						if (hasHeaderRole) {
+							diagnostics.Add(new("RF0028", pLoc, new[] { "[Header]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							hasHeaderRole = true;
+							ExtractHeaderRole(p, i, attr, method.Name, pLoc, dynamicHeaders, diagnostics);
+						}
 						break;
 
 					case "RestFetch.MetadataAttribute":
 						hasRole = true;
-						ExtractMetadataRole(p, i, attr, method.Name, pLoc, dynamicMetadata, diagnostics);
+						if (hasMetadataRole) {
+							diagnostics.Add(new("RF0028", pLoc, new[] { "[Metadata]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							hasMetadataRole = true;
+							ExtractMetadataRole(p, i, attr, method.Name, pLoc, dynamicMetadata, diagnostics);
+						}
 						break;
 
 					case "RestFetch.BodyAttribute":
@@ -941,16 +1005,19 @@ internal static class ModelExtractor {
 			}
 		}
 
-		// 校验 [BeforeSend] 与端点传输请求体类型兼容性(ADR-0010 / Q15)
-		if (beforeSend is not null && !beforeSend.IsGenericAny && bodySpec is not null) {
+		// 校验 [BeforeSend] 与端点传输请求体类型兼容性(含无 [Body] 方法, ADR-0010 / Q15)
+		if (beforeSend is not null && !beforeSend.IsGenericAny) {
 			var bsAttr = FindEffectiveBeforeSendAttribute(method, ownerType);
 			if (bsAttr?.AttributeClass is { TypeArguments.Length: 1 } && bsAttr.AttributeClass.TypeArguments[0] is INamedTypeSymbol bsHookSym) {
 				var acceptedBodyType = GetBeforeSendAcceptedBodyType(bsHookSym);
-				var transportType = ResolveTransportBodyTypeSymbol(bodySpec.TransportBodyTypeName, compilation);
+				var expectedTransportBodyTypeName = bodySpec?.TransportBodyTypeName
+					?? classConfig.DefaultTransportBodyTypeName
+					?? "global::System.Net.Http.HttpContent";
+				var transportType = ResolveTransportBodyTypeSymbol(expectedTransportBodyTypeName, compilation);
 				if (acceptedBodyType is not null && transportType is not null) {
 					var conv = compilation.ClassifyConversion(transportType, acceptedBodyType);
 					if (!conv.IsImplicit) {
-						diagnostics.Add(new("RF0023", methodLoc, new[] { bsHookSym.ToDisplayString(), method.Name, $"IBeforeSendHook<{bodySpec.TransportBodyTypeName}> or IBeforeSendHookAny" }.ToImmutableArray().AsEquatableArray()));
+						diagnostics.Add(new("RF0023", methodLoc, new[] { bsHookSym.ToDisplayString(), method.Name, $"IBeforeSendHook<{expectedTransportBodyTypeName}> or IBeforeSendHookAny" }.ToImmutableArray().AsEquatableArray()));
 					}
 				}
 			}
@@ -965,20 +1032,35 @@ internal static class ModelExtractor {
 			return null;
 		}
 
+		var effectiveRetry = methodRetry ?? classConfig.Retry;
+		var effectiveTimeout = methodTimeout ?? classConfig.Timeout;
+
 		// 自定义 TResponse 强校验(Q26 / RF0026)
 		if (!isDefaultHttpResponse) {
 			if (returnSpec.Kind != MethodReturnKind.RawResponse && !allowAnyStatusCode && exceptionFactory is null) {
 				diagnostics.Add(new("RF0026", methodLoc, new[] { ownerType.Name, responseType.Name, method.Name, $"[ExceptionFactory<T>] implementing IExceptionFactory<{responseType.Name}> or [AllowAnyStatusCode]" }.ToImmutableArray().AsEquatableArray()));
 			}
 
-			var effectiveRetry = methodRetry ?? classConfig.Retry;
 			if (effectiveRetry is { Ignore: false, PredicateTypeName: null } && classConfig.DefaultRetryPredicateTypeName is null) {
 				diagnostics.Add(new("RF0026", methodLoc, new[] { ownerType.Name, responseType.Name, method.Name, $"[Retry(Predicate = typeof(...))] implementing IRetryPredicate<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
 			}
 		}
 
-		// 重载配置了 Retry/Timeout 时发警告级诊断(RF0027)
-		if (isOverloaded && ((methodRetry is { Ignore: false }) || (methodTimeout is { Ignore: false }))) {
+		// 编译期 AttemptTimeout * (MaxRetryAttempts + 1) > TotalTimeout 警告(RF0030)
+		if (effectiveTimeout is { Ignore: false, AttemptTimeout: > 0 and var effAtt, TotalTimeout: > 0 and var effTot }
+			&& effAtt <= effTot
+			&& effectiveRetry is { Ignore: false, MaxRetryAttempts: > 0 and var effMaxRetries }
+			&& effAtt * (effMaxRetries + 1) > effTot) {
+			diagnostics.Add(new("RF0030", methodLoc, new[] {
+				method.Name,
+				effAtt.ToString(CultureInfo.InvariantCulture),
+				(effMaxRetries + 1).ToString(CultureInfo.InvariantCulture),
+				effTot.ToString(CultureInfo.InvariantCulture)
+			}.ToImmutableArray().AsEquatableArray()));
+		}
+
+		// 重载配置了(或从类级继承了) Retry/Timeout 时发警告级诊断(RF0027)
+		if (isOverloaded && ((effectiveRetry is { Ignore: false }) || (effectiveTimeout is { Ignore: false }))) {
 			diagnostics.Add(new("RF0027", methodLoc, new[] { method.Name, ownerType.Name }.ToImmutableArray().AsEquatableArray()));
 		}
 
@@ -1056,13 +1138,7 @@ internal static class ModelExtractor {
 		var urlEncode = GetNamedBool(attr, "UrlEncode") ?? true;
 		INamedTypeSymbol? customSerializer = null;
 		if (attr.AttributeClass is { IsGenericType: true, TypeArguments.Length: 1 } && attr.AttributeClass.TypeArguments[0] is INamedTypeSymbol serSym) {
-			var expectedIface = urlEncode ? "RestFetch.IParamEncodeSerializer`2" : "RestFetch.IParamSerializer`2";
-			if (!ImplementsParamSerializerFor(serSym, expectedIface, p.Type)) {
-				var ifaceLabel = urlEncode ? $"IParamEncodeSerializer<{p.Type.Name}, TReturn>" : $"IParamSerializer<{p.Type.Name}, TReturn>";
-				diagnostics.Add(new("RF0022", pLoc, new[] { serSym.ToDisplayString(), p.Name, ifaceLabel }.ToImmutableArray().AsEquatableArray()));
-			} else {
-				customSerializer = serSym;
-			}
+			customSerializer = serSym;
 		}
 
 		paramRoles[alias] = (index, p, attr, alias, urlEncode, customSerializer);
@@ -1118,6 +1194,18 @@ internal static class ModelExtractor {
 				targetType = ResolveMemberChain(entry.Sym.Type, memberChain, entry.Sym.Name, methodName, methodLoc, diagnostics) ?? entry.Sym.Type;
 			}
 
+			string? validatedCustomSerializerType = null;
+			if (entry.CustomSerializer is { } serSym) {
+				var expectedIface = entry.UrlEncode ? "RestFetch.IParamEncodeSerializer`2" : "RestFetch.IParamSerializer`2";
+				if (!ImplementsParamSerializerFor(serSym, expectedIface, targetType)) {
+					var pLoc = LocationInfo.From(entry.Sym.Locations.FirstOrDefault()) ?? methodLoc;
+					var ifaceLabel = entry.UrlEncode ? $"IParamEncodeSerializer<{targetType.Name}, TReturn>" : $"IParamSerializer<{targetType.Name}, TReturn>";
+					diagnostics.Add(new("RF0022", pLoc, new[] { serSym.ToDisplayString(), entry.Sym.Name, ifaceLabel }.ToImmutableArray().AsEquatableArray()));
+				} else {
+					validatedCustomSerializerType = serSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+				}
+			}
+
 			var isString = targetType.SpecialType == SpecialType.System_String;
 			segments.Add(new PathSegmentSpec(
 				IsPlaceholder: true,
@@ -1127,7 +1215,7 @@ internal static class ModelExtractor {
 				MemberPath: memberChain,
 				IsStringType: isString,
 				UrlEncode: entry.UrlEncode,
-				CustomSerializerType: entry.CustomSerializer?.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+				CustomSerializerType: validatedCustomSerializerType,
 				UseEncodeMethod: entry.UrlEncode,
 				AliasKey: entry.Alias));
 
@@ -1244,38 +1332,41 @@ internal static class ModelExtractor {
 
 		var nonNullParamType = StripNullable(p.Type);
 		QueryDispatchKind? dispatchKind = null;
+		ITypeSymbol? matchedType = null;
 
-		if (ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringAppender`1", p.Type, compilation)
-			|| ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringAppender`1", nonNullParamType, compilation)) {
+		if (TryMatchQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringAppender`1", p.Type, nonNullParamType, compilation, out matchedType)) {
 			dispatchKind = QueryDispatchKind.Appender;
 		} else if (!valueOnly) {
-			if (ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IAliasQueryStringSerializer`1", p.Type, compilation)
-				|| ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IAliasQueryStringSerializer`1", nonNullParamType, compilation)) {
+			if (TryMatchQueryInterface(serializerSym, "RestFetch.WebUtilities.IAliasQueryStringSerializer`1", p.Type, nonNullParamType, compilation, out matchedType)) {
 				dispatchKind = QueryDispatchKind.AliasString;
 			}
 		} else {
-			if (ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringSerializer`1", p.Type, compilation)
-				|| ImplementsQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringSerializer`1", nonNullParamType, compilation)) {
+			if (TryMatchQueryInterface(serializerSym, "RestFetch.WebUtilities.IQueryStringSerializer`1", p.Type, nonNullParamType, compilation, out matchedType)) {
 				dispatchKind = QueryDispatchKind.ValueOnlyString;
 			} else if (ImplementsInterfaceByMetadataName(serializerSym, "RestFetch.WebUtilities.IQueryStringSerializer")) {
 				dispatchKind = QueryDispatchKind.ValueOnlyGenericString;
+				matchedType = nonNullParamType;
 			}
 		}
 
-		if (dispatchKind is null) {
+		if (dispatchKind is null || matchedType is null) {
 			diagnostics.Add(new("RF0015", pLoc, new[] { serializerSym.ToDisplayString(), p.Name, p.Type.ToDisplayString(), valueOnly.ToString() }.ToImmutableArray().AsEquatableArray()));
 			return;
 		}
 
-		var needsNullCheck = p.Type.IsReferenceType
-			|| p.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-			|| p.Type.TypeKind == TypeKind.TypeParameter;
+		var isMatchedNullableValueType = matchedType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+		var needsNullCheck = isMatchedNullableValueType
+			? dispatchKind == QueryDispatchKind.Appender
+			: (p.Type.IsReferenceType
+				|| p.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+				|| p.Type.TypeKind == TypeKind.TypeParameter);
 
 		queryParams.Add(new QueryParamSpec(
 			ParamIndex: index,
 			ParamName: p.Name,
-			ParamTypeName: nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+			ParamTypeName: matchedType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(s_fullyQualifiedFormat),
 			NeedsNullCheck: needsNullCheck,
+			KeepNullableValueType: isMatchedNullableValueType,
 			AliasKey: valueOnly ? "" : alias,
 			ValueOnly: valueOnly,
 			SerializerTypeName: serializerSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
@@ -1369,21 +1460,21 @@ internal static class ModelExtractor {
 		var configureAwait = GetNamedBool(attr, "ConfigureAwait") ?? false;
 
 		string? jsonContextTypeName = null;
-		INamedTypeSymbol? jsonCtxSym = null;
-		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is INamedTypeSymbol ctorCtx) {
+		ITypeSymbol? jsonCtxSym = null;
+		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is ITypeSymbol ctorCtx) {
 			jsonCtxSym = ctorCtx;
 		}
 		foreach (var named in attr.NamedArguments) {
-			if (named.Key == "JsonContext" && named.Value.Value is INamedTypeSymbol namedCtx) {
+			if (named.Key == "JsonContext" && named.Value.Value is ITypeSymbol namedCtx) {
 				jsonCtxSym = namedCtx;
 			}
 		}
 
 		if (jsonCtxSym is not null) {
-			if (!DerivesFrom(jsonCtxSym, "System.Text.Json.Serialization.JsonSerializerContext")) {
+			if (jsonCtxSym is not INamedTypeSymbol namedJsonCtx || !DerivesFrom(namedJsonCtx, "System.Text.Json.Serialization.JsonSerializerContext")) {
 				diagnostics.Add(new("RF0019", pLoc, new[] { jsonCtxSym.ToDisplayString(), methodName }.ToImmutableArray().AsEquatableArray()));
 			} else {
-				jsonContextTypeName = jsonCtxSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+				jsonContextTypeName = namedJsonCtx.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 			}
 		}
 
@@ -1398,6 +1489,10 @@ internal static class ModelExtractor {
 
 		if (isJsonBody && explicitTakeArg == false) {
 			diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "JsonBody<T> requires TakeOwnershipOfArgument = true to guarantee ArrayPool buffer return" }.ToImmutableArray().AsEquatableArray()));
+		}
+
+		if (explicitTakeArg == true && nonNullParamType.IsValueType) {
+			diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "TakeOwnershipOfArgument = true requires a reference type implementing IDisposable" }.ToImmutableArray().AsEquatableArray()));
 		}
 
 		var isStream = DerivesFrom(nonNullParamType, "System.IO.Stream");
@@ -1538,23 +1633,23 @@ internal static class ModelExtractor {
 		var configureAwait = responseAttr is not null && (GetNamedBool(responseAttr, "ConfigureAwait") ?? false);
 
 		string? jsonContextTypeName = null;
-		INamedTypeSymbol? jsonCtxSym = null;
+		ITypeSymbol? jsonCtxSym = null;
 		if (responseAttr is not null) {
-			if (responseAttr.ConstructorArguments.Length == 1 && responseAttr.ConstructorArguments[0].Value is INamedTypeSymbol ctorCtx) {
+			if (responseAttr.ConstructorArguments.Length == 1 && responseAttr.ConstructorArguments[0].Value is ITypeSymbol ctorCtx) {
 				jsonCtxSym = ctorCtx;
 			}
 			foreach (var named in responseAttr.NamedArguments) {
-				if (named.Key == "JsonContext" && named.Value.Value is INamedTypeSymbol namedCtx) {
+				if (named.Key == "JsonContext" && named.Value.Value is ITypeSymbol namedCtx) {
 					jsonCtxSym = namedCtx;
 				}
 			}
 		}
 
 		if (jsonCtxSym is not null) {
-			if (!DerivesFrom(jsonCtxSym, "System.Text.Json.Serialization.JsonSerializerContext")) {
+			if (jsonCtxSym is not INamedTypeSymbol namedJsonCtx || !DerivesFrom(namedJsonCtx, "System.Text.Json.Serialization.JsonSerializerContext")) {
 				diagnostics.Add(new("RF0019", methodLoc, new[] { jsonCtxSym.ToDisplayString(), method.Name }.ToImmutableArray().AsEquatableArray()));
 			} else {
-				jsonContextTypeName = jsonCtxSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+				jsonContextTypeName = namedJsonCtx.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 			}
 		}
 
@@ -1912,27 +2007,51 @@ internal static class ModelExtractor {
 		return false;
 	}
 
-	private static TimeoutSpec ParseTimeoutAttribute(AttributeData attr) {
+	private static TimeoutSpec ParseTimeoutAttribute(
+		AttributeData attr,
+		string targetName,
+		LocationInfo? loc,
+		List<DiagnosticInfo>? diagnostics) {
 		double? totalTimeout = null;
 		double? attemptTimeout = null;
 		var ignore = false;
 
-		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is double ctorTotal && ctorTotal >= 0) {
-			totalTimeout = ctorTotal;
+		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is double ctorTotal) {
+			if (double.IsNaN(ctorTotal) || double.IsInfinity(ctorTotal) || ctorTotal < 0) {
+				diagnostics?.Add(new("RF0029", loc, new[] { targetName, "TotalTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+			} else {
+				totalTimeout = ctorTotal;
+			}
 		}
 
 		foreach (var named in attr.NamedArguments) {
 			switch (named.Key) {
 				case "AttemptTimeout":
-					if (named.Value.Value is double at && at >= 0) attemptTimeout = at;
+					if (named.Value.Value is double at) {
+						if (double.IsNaN(at) || double.IsInfinity(at) || at < 0) {
+							diagnostics?.Add(new("RF0029", loc, new[] { targetName, "AttemptTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							attemptTimeout = at;
+						}
+					}
 					break;
 				case "TotalTimeout":
-					if (named.Value.Value is double tt && tt >= 0) totalTimeout = tt;
+					if (named.Value.Value is double tt) {
+						if (double.IsNaN(tt) || double.IsInfinity(tt) || tt < 0) {
+							diagnostics?.Add(new("RF0029", loc, new[] { targetName, "TotalTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+						} else {
+							totalTimeout = tt;
+						}
+					}
 					break;
 				case "Ignore":
 					if (named.Value.Value is bool ig) ignore = ig;
 					break;
 			}
+		}
+
+		if (!ignore && attemptTimeout is > 0 and var aVal && totalTimeout is > 0 and var tVal && aVal > tVal) {
+			diagnostics?.Add(new("RF0029", loc, new[] { targetName, $"AttemptTimeout ({aVal.ToString(CultureInfo.InvariantCulture)}s) cannot exceed TotalTimeout ({tVal.ToString(CultureInfo.InvariantCulture)}s)" }.ToImmutableArray().AsEquatableArray()));
 		}
 
 		return new TimeoutSpec(attemptTimeout, totalTimeout, ignore);
@@ -2094,23 +2213,54 @@ internal static class ModelExtractor {
 		return false;
 	}
 
-	private static bool ImplementsQueryInterface(INamedTypeSymbol serSym, string metadataName, ITypeSymbol paramType, Compilation compilation) {
+	private static bool TryMatchQueryInterface(
+		INamedTypeSymbol serSym,
+		string metadataName,
+		ITypeSymbol paramType,
+		ITypeSymbol nonNullParamType,
+		Compilation compilation,
+		out ITypeSymbol? matchedType) {
+		// 第一轮: 优先匹配非可空目标类型(对值类型要求精确匹配, 避免 int -> int? 隐式转换破坏泛型约束 CS0311)
+		ITypeSymbol? fallbackRefMatch = null;
 		foreach (var iface in serSym.AllInterfaces) {
 			var orig = iface.OriginalDefinition;
 			var ns = orig.ContainingNamespace.IsGlobalNamespace ? "" : orig.ContainingNamespace.ToDisplayString() + ".";
 			var name = $"{ns}{orig.Name}`{orig.Arity}";
 			if (name == metadataName && iface.TypeArguments.Length == 1) {
 				var target = iface.TypeArguments[0];
-				if (SymbolEqualityComparer.Default.Equals(target, paramType)) {
+				if (SymbolEqualityComparer.Default.Equals(target, nonNullParamType)) {
+					matchedType = target;
 					return true;
 				}
-				var conv = compilation.ClassifyConversion(paramType, target);
-				if (conv.IsImplicit && !conv.IsBoxing) {
+				if (fallbackRefMatch is null && !nonNullParamType.IsValueType) {
+					var conv = compilation.ClassifyConversion(nonNullParamType, target);
+					if (conv.IsImplicit && !conv.IsBoxing) {
+						fallbackRefMatch = target;
+					}
+				}
+			}
+		}
+
+		if (fallbackRefMatch is not null) {
+			matchedType = fallbackRefMatch;
+			return true;
+		}
+
+		// 第二轮: 若参数为可空值类型(如 int?), 检查序列化器是否仅实现了 Nullable<T> 变体
+		if (!SymbolEqualityComparer.Default.Equals(paramType, nonNullParamType)) {
+			foreach (var iface in serSym.AllInterfaces) {
+				var orig = iface.OriginalDefinition;
+				var ns = orig.ContainingNamespace.IsGlobalNamespace ? "" : orig.ContainingNamespace.ToDisplayString() + ".";
+				var name = $"{ns}{orig.Name}`{orig.Arity}";
+				if (name == metadataName && iface.TypeArguments.Length == 1
+					&& SymbolEqualityComparer.Default.Equals(iface.TypeArguments[0], paramType)) {
+					matchedType = iface.TypeArguments[0];
 					return true;
 				}
 			}
 		}
 
+		matchedType = null;
 		return false;
 	}
 
@@ -2347,13 +2497,13 @@ internal static class ModelExtractor {
 			return p.Type.IsValueType ? "default" : "null";
 		}
 
-		return val switch {
-			string s => SymbolDisplay.FormatLiteral(s, true),
-			char c => SymbolDisplay.FormatLiteral(c, true),
-			bool b => b ? "true" : "false",
-			IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-			_ => "default"
-		};
+		var nonNullType = StripNullable(p.Type);
+		if (nonNullType.TypeKind == TypeKind.Enum) {
+			var enumTypeName = nonNullType.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+			return $"({enumTypeName})({FormatPrimitiveLiteral(val)})";
+		}
+
+		return FormatPrimitiveLiteral(val);
 	}
 
 	private static string FormatTypedConstant(TypedConstant tc) {
@@ -2361,18 +2511,50 @@ internal static class ModelExtractor {
 			return "null";
 		}
 
-		return tc.Value switch {
-			string s => SymbolDisplay.FormatLiteral(s, true),
-			char c => SymbolDisplay.FormatLiteral(c, true),
-			bool b => b ? "true" : "false",
-			int i => i.ToString(CultureInfo.InvariantCulture),
-			long l => l.ToString(CultureInfo.InvariantCulture) + "L",
-			double d => d.ToString("R", CultureInfo.InvariantCulture) + "D",
-			float f => f.ToString("R", CultureInfo.InvariantCulture) + "F",
-			ITypeSymbol ts => $"typeof({ts.ToDisplayString(s_fullyQualifiedNonNullableFormat)})",
-			_ => "null"
-		};
+		if (tc.Kind == TypedConstantKind.Array) {
+			var elemType = tc.Type is IArrayTypeSymbol arrSym
+				? arrSym.ElementType.ToDisplayString(s_fullyQualifiedFormat)
+				: "object?";
+			var items = string.Join(", ", tc.Values.Select(FormatTypedConstant));
+			return $"new {elemType}[] {{ {items} }}";
+		}
+
+		if (tc.Kind == TypedConstantKind.Enum && tc.Type is not null) {
+			var enumTypeName = tc.Type.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+			return $"({enumTypeName})({FormatPrimitiveLiteral(tc.Value)})";
+		}
+
+		if (tc.Value is ITypeSymbol ts) {
+			return $"typeof({ts.ToDisplayString(s_fullyQualifiedNonNullableFormat)})";
+		}
+
+		return FormatPrimitiveLiteral(tc.Value);
 	}
+
+	private static string FormatPrimitiveLiteral(object? val) => val switch {
+		null => "null",
+		string s => SymbolDisplay.FormatLiteral(s, true),
+		char c => SymbolDisplay.FormatLiteral(c, true),
+		bool b => b ? "true" : "false",
+		sbyte sb => $"(sbyte){sb.ToString(CultureInfo.InvariantCulture)}",
+		byte b => $"(byte){b.ToString(CultureInfo.InvariantCulture)}",
+		short s => $"(short){s.ToString(CultureInfo.InvariantCulture)}",
+		ushort us => $"(ushort){us.ToString(CultureInfo.InvariantCulture)}",
+		int i => i.ToString(CultureInfo.InvariantCulture),
+		uint ui => ui.ToString(CultureInfo.InvariantCulture) + "U",
+		long l => l.ToString(CultureInfo.InvariantCulture) + "L",
+		ulong ul => ul.ToString(CultureInfo.InvariantCulture) + "UL",
+		float f when float.IsNaN(f) => "float.NaN",
+		float f when float.IsPositiveInfinity(f) => "float.PositiveInfinity",
+		float f when float.IsNegativeInfinity(f) => "float.NegativeInfinity",
+		float f => f.ToString("R", CultureInfo.InvariantCulture) + "F",
+		double d when double.IsNaN(d) => "double.NaN",
+		double d when double.IsPositiveInfinity(d) => "double.PositiveInfinity",
+		double d when double.IsNegativeInfinity(d) => "double.NegativeInfinity",
+		double d => d.ToString("R", CultureInfo.InvariantCulture) + "D",
+		decimal m => m.ToString(CultureInfo.InvariantCulture) + "M",
+		_ => "default"
+	};
 
 	private static string BuildHintName(INamedTypeSymbol sym) {
 		var raw = sym.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);

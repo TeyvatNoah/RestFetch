@@ -36,6 +36,11 @@ public ref struct QueryStringBuilderWriter: IQueryStringWriter {
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void AppendFormatted<T>(T value, bool urlEncode) {
+		if (value is bool b) {
+			_builder.Append(b ? "true" : "false");
+			return;
+		}
+
 		if (value is ISpanFormattable formattable) {
 			Span<char> buf = stackalloc char[64];
 			if (formattable.TryFormat(buf, out var written, default, CultureInfo.InvariantCulture)) {
@@ -53,7 +58,7 @@ public ref struct QueryStringBuilderWriter: IQueryStringWriter {
 		var str = Convert.ToString(value, CultureInfo.InvariantCulture);
 		if (!string.IsNullOrEmpty(str)) {
 			if (urlEncode) {
-				AppendEncoded(str.AsSpan());
+				_builder.Append(Uri.EscapeDataString(str));
 			} else {
 				_builder.Append(str);
 			}

@@ -19,7 +19,7 @@ public sealed partial class C20: IRestFetchApi<C20> {
 
 	[Get("/user")]
 	[Retry(10)]
-	[Timeout(AttemptTimeout = 2, TotalTimeout = 10)]
+	[Timeout(AttemptTimeout = 2, TotalTimeout = 30)]
 	public partial Task<User> GetUserById3([Query]int id);
 }
 

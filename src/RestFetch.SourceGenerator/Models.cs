@@ -72,6 +72,7 @@ internal sealed record QueryParamSpec(
 	string ParamName,
 	string ParamTypeName,
 	bool NeedsNullCheck,
+	bool KeepNullableValueType,
 	string AliasKey,
 	bool ValueOnly,
 	string SerializerTypeName,

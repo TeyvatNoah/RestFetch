@@ -221,6 +221,30 @@ internal static class DiagnosticDescriptors {
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
 
+	public static readonly DiagnosticDescriptor DuplicateAttributeUsage = new(
+		"RF0028",
+		"Duplicate attribute usage",
+		"Duplicate {0} attribute on '{1}'",
+		Category,
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor InvalidTimeoutConfiguration = new(
+		"RF0029",
+		"Invalid [Timeout] configuration",
+		"Invalid [Timeout] configuration on '{0}': {1}",
+		Category,
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor TimeoutRetryBudgetWarning = new(
+		"RF0030",
+		"AttemptTimeout * (MaxRetryAttempts + 1) exceeds TotalTimeout",
+		"On '{0}', AttemptTimeout ({1}s) * (MaxRetryAttempts + 1) ({2}) exceeds TotalTimeout ({3}s); later retry attempts may be cut short by TotalTimeout",
+		Category,
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
 	public static readonly DiagnosticDescriptor MissingJsonContextInfo = new(
 		"RestFetch0100",
 		"Missing JsonSerializerContext for AOT JSON serialization",
