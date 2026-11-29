@@ -216,8 +216,14 @@ pub fn create_client(cfg: &RfHyperClientConfig) -> Result<RfHyperClient, String>
         http_connector.set_connect_timeout(Some(Duration::from_millis(cfg.connect_timeout_ms)));
     }
 
-    let tls_config = build_tls_config(cfg.danger_accept_invalid_certs != 0, cfg.http_version_mode)?;
-    let shared_tls = Arc::new(tls_config.clone());
+    let tls_config = build_tls_config(cfg.danger_accept_invalid_certs != 0)?;
+    let mut proxy_tls = tls_config.clone();
+    proxy_tls.alpn_protocols = match cfg.http_version_mode {
+        RF_HTTP_VERSION_1_ONLY => vec![b"http/1.1".to_vec()],
+        RF_HTTP_VERSION_2_PRIOR_KNOWLEDGE => vec![b"h2".to_vec()],
+        _ => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+    let shared_tls = Arc::new(proxy_tls);
     let https_builder = HttpsConnectorBuilder::new()
         .with_tls_config(tls_config)
         .https_or_http();

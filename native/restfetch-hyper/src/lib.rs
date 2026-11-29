@@ -319,4 +319,30 @@ mod tests {
             "https://other.test/ok"
         );
     }
+
+    #[test]
+    fn create_client_http1_and_auto() {
+        for mode in [RF_HTTP_VERSION_AUTO, RF_HTTP_VERSION_1_ONLY, RF_HTTP_VERSION_2_PRIOR_KNOWLEDGE] {
+            let cfg = RfHyperClientConfig {
+                struct_size: std::mem::size_of::<RfHyperClientConfig>() as u32,
+                http_version_mode: mode,
+                auto_decompress: 1,
+                follow_redirects: 1,
+                max_redirects: 10,
+                danger_accept_invalid_certs: 0,
+                _reserved0: 0,
+                _reserved1: 0,
+                pool_max_idle_per_host: 16,
+                pool_idle_timeout_ms: 30_000,
+                connect_timeout_ms: 5_000,
+                worker_threads: 2,
+                _reserved2: 0,
+                proxy_url_ptr: std::ptr::null(),
+                proxy_url_len: 0,
+                user_agent_ptr: std::ptr::null(),
+                user_agent_len: 0,
+            };
+            let _client = client::create_client(&cfg).expect("create_client");
+        }
+    }
 }

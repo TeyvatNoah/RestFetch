@@ -4,8 +4,6 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 
-use crate::abi::RF_HTTP_VERSION_1_ONLY;
-
 #[derive(Debug)]
 struct NoCertificateVerification;
 
@@ -46,13 +44,10 @@ impl ServerCertVerifier for NoCertificateVerification {
     }
 }
 
-pub fn build_tls_config(
-    danger_accept_invalid_certs: bool,
-    http_version_mode: u8,
-) -> Result<ClientConfig, String> {
+pub fn build_tls_config(danger_accept_invalid_certs: bool) -> Result<ClientConfig, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
 
-    let mut config = if danger_accept_invalid_certs {
+    let config = if danger_accept_invalid_certs {
         ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| format!("rustls protocol version init failed: {e}"))?
@@ -74,12 +69,6 @@ pub fn build_tls_config(
             .map_err(|e| format!("rustls protocol version init failed: {e}"))?
             .with_root_certificates(roots)
             .with_no_client_auth()
-    };
-
-    config.alpn_protocols = if http_version_mode == RF_HTTP_VERSION_1_ONLY {
-        vec![b"http/1.1".to_vec()]
-    } else {
-        vec![b"h2".to_vec(), b"http/1.1".to_vec()]
     };
 
     Ok(config)
