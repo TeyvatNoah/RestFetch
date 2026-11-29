@@ -571,7 +571,18 @@ internal static class MethodEmitter {
 		// 零配置快速路径: 不进 Polly, 不借 ResilienceContext
 		sb.Append(indent);
 		sb.AppendLine("if (__pipeline is null) {");
-		EmitSingleAttemptBody(ref sb, group, m, "__resourceManager", "__effectiveCt", attemptStateVar: null, indent + "\t");
+		EmitSingleAttemptBody(
+			ref sb,
+			group,
+			m,
+			rmVar: "__resourceManager",
+			ctVar: "__effectiveCt",
+			attemptStateVar: null,
+			clientExpr: "Client",
+			contextVar: "__context",
+			timeoutOptsExpr: "__timeoutOpts",
+			bodyParamExpr: m.Body?.ParamName,
+			indent + "\t");
 		sb.Append(indent);
 		sb.AppendLine("\t__resp = __attemptResp;");
 		if (!isStreaming) {
@@ -580,13 +591,7 @@ internal static class MethodEmitter {
 		}
 		sb.Append(indent);
 		sb.AppendLine("} else {");
-		// Pipeline / Retry 路径
-		sb.Append(indent);
-		sb.AppendLine("\tvar __baseUrl = __context.Url;");
-		sb.Append(indent);
-		sb.AppendLine("\tvar __hadInitialHeaders = __context.Headers is not null;");
-		sb.Append(indent);
-		sb.AppendLine("\tvar __headerSnap = __context.Headers?.CaptureSnapshot() ?? default;");
+		// Pipeline / Retry 路径 (static async lambda + ValueTuple 状态, 消除每次请求的闭包与委托堆分配)
 		sb.Append(indent);
 		sb.AppendLine("\tvar __attemptRm = new global::RestFetch.ResourceManager(__resourceManager);");
 		if (!isStreaming && m.Return.Kind == MethodReturnKind.RawResponse) {
@@ -596,9 +601,25 @@ internal static class MethodEmitter {
 		sb.Append(indent);
 		sb.AppendLine("\t__resourceManager.TakeOwnership(__attemptRm);");
 		sb.Append(indent);
-		sb.AppendLine("\tvar __attemptState = new global::RestFetch.AttemptExecutionState { HasTotalTimeout = __hasTotalTimeout, TotalDeadlineTimestamp = __totalDeadline, TotalTimeout = __totalTimeout, AttemptResourceManager = __attemptRm };");
+		sb.AppendLine("\tvar __attemptState = new global::RestFetch.AttemptExecutionState {");
 		sb.Append(indent);
-		sb.AppendLine("\tvar __attemptNum = 0;");
+		sb.AppendLine("\t\tHasTotalTimeout = __hasTotalTimeout,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tTotalDeadlineTimestamp = __totalDeadline,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tTotalTimeout = __totalTimeout,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tAttemptResourceManager = __attemptRm,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tBaseUrl = __context.Url,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tHadInitialHeaders = __context.Headers is not null,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tHeaderSnapshot = __context.Headers?.CaptureSnapshot() ?? default,");
+		sb.Append(indent);
+		sb.AppendLine("\t\tTimeoutOptions = __timeoutOpts");
+		sb.Append(indent);
+		sb.AppendLine("\t};");
 		sb.Append(indent);
 		sb.AppendLine("\tvar __rc = global::Polly.ResilienceContextPool.Shared.Get(__effectiveCt);");
 		sb.Append(indent);
@@ -608,34 +629,57 @@ internal static class MethodEmitter {
 		sb.Append(indent);
 		sb.AppendLine("\t\t__rc.Properties.Set(global::RestFetch.ResilienceHelper.AttemptStateKey, __attemptState);");
 		sb.Append(indent);
-		sb.AppendLine("\t\t__resp = await __pipeline.ExecuteAsync(async (__pollyCtx) => {");
+		sb.AppendLine("\t\t__resp = await __pipeline.ExecuteAsync(static async (__pollyCtx, __execState) => {");
 		sb.Append(indent);
-		sb.AppendLine("\t\t\tif (__attemptNum++ > 0) {");
+		if (m.Body is not null) {
+			sb.AppendLine("\t\t\tvar (__execClient, __execCtx, __execAttemptState, __execAttemptRm, __execBody) = __execState;");
+		} else {
+			sb.AppendLine("\t\t\tvar (__execClient, __execCtx, __execAttemptState, __execAttemptRm) = __execState;");
+		}
 		sb.Append(indent);
-		sb.AppendLine("\t\t\t\t__attemptRm.Reset(swallowExceptions: true);");
+		sb.AppendLine("\t\t\tif (__execAttemptState.AttemptNumber++ > 0) {");
 		sb.Append(indent);
-		sb.AppendLine("\t\t\t\t__context.Url = __baseUrl;");
+		sb.AppendLine("\t\t\t\t__execAttemptRm.Reset(swallowExceptions: true);");
 		sb.Append(indent);
-		sb.AppendLine("\t\t\t\tif (!__hadInitialHeaders) __context.Headers = null;");
+		sb.AppendLine("\t\t\t\t__execCtx.Url = __execAttemptState.BaseUrl;");
 		sb.Append(indent);
-		sb.AppendLine("\t\t\t\telse __context.Headers!.RestoreSnapshot(in __headerSnap);");
+		sb.AppendLine("\t\t\t\tif (!__execAttemptState.HadInitialHeaders) __execCtx.Headers = null;");
+		sb.Append(indent);
+		sb.AppendLine("\t\t\t\telse if (__execCtx.Headers is { } __retryHeaders) __retryHeaders.RestoreSnapshot(in __execAttemptState.HeaderSnapshot);");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\t}");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\ttry {");
-		EmitSingleAttemptBody(ref sb, group, m, "__attemptRm", "__pollyCtx.CancellationToken", "__attemptState", indent + "\t\t\t\t");
+		EmitSingleAttemptBody(
+			ref sb,
+			group,
+			m,
+			rmVar: "__execAttemptRm",
+			ctVar: "__pollyCtx.CancellationToken",
+			attemptStateVar: "__execAttemptState",
+			clientExpr: "__execClient",
+			contextVar: "__execCtx",
+			timeoutOptsExpr: "__execAttemptState.TimeoutOptions",
+			bodyParamExpr: m.Body is not null ? "__execBody" : null,
+			indent + "\t\t\t\t");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\t\treturn __attemptResp;");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\t} catch {");
 		sb.Append(indent);
-		sb.AppendLine("\t\t\t\t__attemptRm.Reset(swallowExceptions: true);");
+		sb.AppendLine("\t\t\t\t__execAttemptRm.Reset(swallowExceptions: true);");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\t\tthrow;");
 		sb.Append(indent);
 		sb.AppendLine("\t\t\t}");
 		sb.Append(indent);
-		sb.AppendLine("\t\t}, __rc).ConfigureAwait(false);");
+		if (m.Body is not null) {
+			sb.Append("\t\t}, __rc, (Client, __context, __attemptState, __attemptRm, ");
+			sb.Append(m.Body.ParamName);
+			sb.AppendLine(")).ConfigureAwait(false);");
+		} else {
+			sb.AppendLine("\t\t}, __rc, (Client, __context, __attemptState, __attemptRm)).ConfigureAwait(false);");
+		}
 		if (!isStreaming) {
 			sb.Append(indent);
 			sb.AppendLine("\t\t__resourceManager.TakeOwnership(__resp);");
@@ -657,6 +701,10 @@ internal static class MethodEmitter {
 		string rmVar,
 		string ctVar,
 		string? attemptStateVar,
+		string clientExpr,
+		string contextVar,
+		string timeoutOptsExpr,
+		string? bodyParamExpr,
 		string indent) {
 		var transportBodyType = m.Body?.TransportBodyTypeName ?? group.DefaultTransportBodyTypeName;
 		var sendCfgAwait = group.ProxyConfigureAwait ? "" : ".ConfigureAwait(false)";
@@ -671,9 +719,11 @@ internal static class MethodEmitter {
 		sb.Append(indent);
 		sb.AppendLine("var __attemptTimeout = default(global::System.TimeSpan);");
 		sb.Append(indent);
-		sb.AppendLine("if (__timeoutOpts is { AttemptTimeout: > 0 }) {");
+		sb.Append("if (");
+		sb.Append(timeoutOptsExpr);
+		sb.AppendLine(" is { AttemptTimeout: > 0 } __attemptTimeoutOpts) {");
 		sb.Append(indent);
-		sb.AppendLine("\t__attemptTimeout = global::System.TimeSpan.FromSeconds(__timeoutOpts.AttemptTimeout.Value);");
+		sb.AppendLine("\t__attemptTimeout = global::System.TimeSpan.FromSeconds(__attemptTimeoutOpts.AttemptTimeout.Value);");
 		sb.Append(indent);
 		sb.Append("\t__attemptCts = ");
 		sb.Append(ctVar);
@@ -711,19 +761,20 @@ internal static class MethodEmitter {
 			sb.AppendLine();
 
 			var bodyIndent = indent + "\t";
-			var bodyArgExpr = body.ParamName;
+			var bodyExpr = bodyParamExpr ?? body.ParamName;
+			var bodyArgExpr = bodyExpr;
 			if (body.IsNullableValueType) {
 				// Use HasValue / .Value explicitly so C# 15 union? parameters never trigger union pattern-matching unwrapping.
 				sb.Append(bodyIndent);
 				sb.Append("if (");
-				sb.Append(body.ParamName);
+				sb.Append(bodyExpr);
 				sb.AppendLine(".HasValue) {");
 				bodyIndent += "\t";
-				bodyArgExpr = body.ParamName + ".Value";
+				bodyArgExpr = bodyExpr + ".Value";
 			} else if (body.IsNullable) {
 				sb.Append(bodyIndent);
 				sb.Append("if (");
-				sb.Append(body.ParamName);
+				sb.Append(bodyExpr);
 				sb.AppendLine(" is not null) {");
 				bodyIndent += "\t";
 			}
@@ -745,7 +796,9 @@ internal static class MethodEmitter {
 			sb.Append(bodyArgExpr);
 			sb.Append(", ");
 			sb.Append(jsonCtxArg);
-			sb.Append(", __context, __attemptCt)");
+			sb.Append(", ");
+			sb.Append(contextVar);
+			sb.Append(", __attemptCt)");
 			sb.Append(bodyCfgAwait);
 			sb.AppendLine(";");
 
@@ -779,7 +832,9 @@ internal static class MethodEmitter {
 				sb.Append(transportBodyType);
 				sb.Append('>');
 			}
-			sb.Append("(__body, __context, ");
+			sb.Append("(__body, ");
+			sb.Append(contextVar);
+			sb.Append(", ");
 			sb.Append(rmVar);
 			sb.Append(", __attemptCt)");
 			sb.Append(bsCfgAwait);
@@ -795,9 +850,13 @@ internal static class MethodEmitter {
 		}
 
 		sb.Append(indent);
-		sb.Append("\t__attemptResp = await Client.SendAsync<");
+		sb.Append("\t__attemptResp = await ");
+		sb.Append(clientExpr);
+		sb.Append(".SendAsync<");
 		sb.Append(transportBodyType);
-		sb.Append(">(__body, __context, ");
+		sb.Append(">(__body, ");
+		sb.Append(contextVar);
+		sb.Append(", ");
 		sb.Append(rmVar);
 		sb.Append(", __attemptCt)");
 		sb.Append(sendCfgAwait);
@@ -818,7 +877,9 @@ internal static class MethodEmitter {
 			sb.Append(indent);
 			sb.Append("\t\tawait ");
 			sb.Append(ar.TypeName);
-			sb.Append(".AfterResponse(__attemptResp, __context, ");
+			sb.Append(".AfterResponse(__attemptResp, ");
+			sb.Append(contextVar);
+			sb.Append(", ");
 			sb.Append(rmVar);
 			sb.Append(", __attemptCt)");
 			sb.Append(arCfgAwait);
@@ -838,7 +899,11 @@ internal static class MethodEmitter {
 		sb.Append(ctVar);
 		sb.AppendLine(".IsCancellationRequested) {");
 		sb.Append(indent);
-		sb.AppendLine("\tglobal::RestFetch.ThrowHelper.ThrowTimeout(__context.MethodName, __context.Id, __attemptTimeout, isAttemptTimeout: true, __oce);");
+		sb.Append("\tglobal::RestFetch.ThrowHelper.ThrowTimeout(");
+		sb.Append(contextVar);
+		sb.Append(".MethodName, ");
+		sb.Append(contextVar);
+		sb.AppendLine(".Id, __attemptTimeout, isAttemptTimeout: true, __oce);");
 		sb.Append(indent);
 		sb.AppendLine("\tthrow;");
 		sb.Append(indent);

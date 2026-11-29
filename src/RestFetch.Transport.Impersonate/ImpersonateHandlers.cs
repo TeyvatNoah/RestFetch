@@ -322,7 +322,8 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 
 		foreach (var file in files) {
 			ms.Write(boundaryBytes);
-			var header = $"Content-Disposition: form-data; name=\"{file.Name}\"; filename=\"{file.FileName}\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+			var contentType = string.IsNullOrEmpty(file.ContentType) ? "application/octet-stream" : file.ContentType;
+			var header = $"Content-Disposition: form-data; name=\"{file.Name}\"; filename=\"{file.FileName}\"\r\nContent-Type: {contentType}\r\n\r\n";
 			ms.Write(Encoding.UTF8.GetBytes(header));
 
 			var fs = file.File.OpenRead();

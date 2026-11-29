@@ -9,27 +9,20 @@ namespace RestFetch.SourceGenerator;
 
 [Generator(LanguageNames.CSharp)]
 public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
-	private static readonly string[] s_embeddedAttributeResources = [
-		"RestFetch.AfterResponseAttribute.cs",
-		"RestFetch.AllowAnyStatusCodeAttribute.cs",
-		"RestFetch.BaseAddressAttribute.cs",
-		"RestFetch.BeforeSendAttribute.cs",
-		"RestFetch.BodyAttribute.cs",
-		"RestFetch.ExceptionFactoryAttribute.cs",
-		"RestFetch.HeaderAttribute.cs",
-		"RestFetch.HttpClientProxyAttribute.cs",
-		"RestFetch.HttpMethodAttribute.cs",
-		"RestFetch.IdGeneratorAttribute.cs",
-		"RestFetch.MetadataAttribute.cs",
-		"RestFetch.OnErrorAttribute.cs",
-		"RestFetch.OnSseEventErrorAttribute.cs",
-		"RestFetch.OnSuccessAttribute.cs",
-		"RestFetch.ParamAttribute.cs",
-		"RestFetch.QueryAttribute.cs",
-		"RestFetch.ResponseAttribute.cs",
-		"RestFetch.RetryAttribute.cs",
-		"RestFetch.TimeoutAttribute.cs"
-	];
+	private static readonly string[] s_embeddedAttributeResources = DiscoverEmbeddedAttributeResources();
+
+	private static string[] DiscoverEmbeddedAttributeResources() {
+		var names = typeof(RestFetchSourceGenerator).Assembly.GetManifestResourceNames();
+		var list = new List<string>(names.Length);
+		foreach (var name in names) {
+			if (name.StartsWith("RestFetch.", StringComparison.Ordinal)
+				&& name.EndsWith("Attribute.cs", StringComparison.Ordinal)) {
+				list.Add(name);
+			}
+		}
+		list.Sort(StringComparer.Ordinal);
+		return [.. list];
+	}
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> s_descriptors = new(StringComparer.Ordinal) {
 		[DiagnosticDescriptors.StructApiGroupNotAllowed.Id] = DiagnosticDescriptors.StructApiGroupNotAllowed,
@@ -99,8 +92,8 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 	private static void EmitGroup(SourceProductionContext spc, ApiGroupModel group) {
 		var hasError = false;
 		foreach (var diag in group.Diagnostics) {
+			var location = diag.Location?.ToLocation() ?? Location.None;
 			if (s_descriptors.TryGetValue(diag.Id, out var descriptor)) {
-				var location = diag.Location?.ToLocation() ?? Location.None;
 				var args = new object[diag.Args.Length];
 				for (var i = 0; i < diag.Args.Length; ++i) {
 					args[i] = diag.Args[i];
@@ -109,6 +102,10 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 				if (descriptor.DefaultSeverity == DiagnosticSeverity.Error) {
 					hasError = true;
 				}
+			} else {
+				var detail = diag.Args.Length > 0 ? string.Join(", ", diag.Args) : "(no details)";
+				spc.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnregisteredDiagnostic, location, diag.Id, detail));
+				hasError = true;
 			}
 		}
 

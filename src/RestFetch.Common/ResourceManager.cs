@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 
 namespace RestFetch;
 
@@ -112,6 +113,10 @@ public sealed class ResourceManager: IDisposable {
 		}
 
 		_disposed = true;
+		if (_count == 0) {
+			return;
+		}
+
 		var firstError = DisposeAllCore();
 		if (firstError is not null) {
 			ExceptionDispatchInfo.Capture(firstError).Throw();
@@ -124,42 +129,51 @@ public sealed class ResourceManager: IDisposable {
 		}
 
 		_disposed = true;
+		if (_count == 0) {
+			return;
+		}
+
 		_ = DisposeAllCore();
 	}
 
 	private Exception? DisposeAllCore() {
 		Exception? firstError = null;
-
-		if (_overflow is not null) {
-			for (var i = _overflow.Count - 1; i >= 0; --i) {
-				TryDispose(_overflow[i], ref firstError);
-			}
-
-			_overflow.Clear();
-		}
-
-		var inlineCount = Math.Min(_count, 4);
-		if (inlineCount >= 4 && _slot3 is not null) {
-			TryDispose(_slot3, ref firstError);
-			_slot3 = null;
-		}
-
-		if (inlineCount >= 3 && _slot2 is not null) {
-			TryDispose(_slot2, ref firstError);
-			_slot2 = null;
-		}
-
-		if (inlineCount >= 2 && _slot1 is not null) {
-			TryDispose(_slot1, ref firstError);
-			_slot1 = null;
-		}
-
-		if (inlineCount >= 1 && _slot0 is not null) {
-			TryDispose(_slot0, ref firstError);
-			_slot0 = null;
-		}
-
+		var count = _count;
 		_count = 0;
+
+		var s0 = _slot0;
+		var s1 = _slot1;
+		var s2 = _slot2;
+		var s3 = _slot3;
+		_slot0 = null;
+		_slot1 = null;
+		_slot2 = null;
+		_slot3 = null;
+
+		if (count > 4 && _overflow is { } overflow) {
+			_overflow = null;
+			var span = CollectionsMarshal.AsSpan(overflow);
+			for (var i = span.Length - 1; i >= 0; --i) {
+				TryDispose(span[i], ref firstError);
+			}
+		}
+
+		if (s3 is not null) {
+			TryDispose(s3, ref firstError);
+		}
+
+		if (s2 is not null) {
+			TryDispose(s2, ref firstError);
+		}
+
+		if (s1 is not null) {
+			TryDispose(s1, ref firstError);
+		}
+
+		if (s0 is not null) {
+			TryDispose(s0, ref firstError);
+		}
+
 		return firstError;
 	}
 
