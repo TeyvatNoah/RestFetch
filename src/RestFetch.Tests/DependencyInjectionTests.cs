@@ -116,6 +116,7 @@ public sealed class DependencyInjectionTests {
 	}
 
 	[Fact]
+	[Trait("Category", "Native")]
 	public async Task HyperKeyedDiSharesDefaultRuntimeWithIsolatedBaseAddressesAndSupportsKeyedPools() {
 		await using var server1 = new TinyEchoServer("s1");
 		await using var server2 = new TinyEchoServer("s2");
@@ -163,6 +164,7 @@ public sealed class DependencyInjectionTests {
 	}
 
 	[Fact]
+	[Trait("Category", "Native")]
 	public async Task HyperDiAddApiOverwriteReplacesPreviousRegistration() {
 		await using var server1 = new TinyEchoServer("old");
 		await using var server2 = new TinyEchoServer("new");

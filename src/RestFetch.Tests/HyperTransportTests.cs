@@ -84,6 +84,7 @@ public sealed partial class HyperTestApi: IRestFetchApi<HyperTestApi, HyperRespo
 	public partial Task<string> GetSlowAsync(CancellationToken ct = default);
 }
 
+[Trait("Category", "Native")]
 public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 	private LoopbackHttpServer _server = null!;
 	private HyperProxy _proxy = null!;

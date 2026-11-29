@@ -8,6 +8,11 @@ on:
         required: false
         default: true
         type: boolean
+      force_all:
+        description: 'Force building, packing, and releasing all packages regardless of last commit diff'
+        required: false
+        default: false
+        type: boolean
       force_openapi_cli:
         description: 'Force packing/releasing RestFetch.OpenApi.Cli even if unchanged in last commit'
         required: false
@@ -105,7 +110,7 @@ jobs:
         id: cli_gate
         shell: bash
         run: |
-          if [ "${{ steps.changes.outputs.OpenApiCli }}" = "true" ] || [ "${{ inputs.force_openapi_cli }}" = "true" ]; then
+          if [ "${{ steps.changes.outputs.OpenApiCli }}" = "true" ] || [ "${{ inputs.force_openapi_cli }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -115,7 +120,7 @@ jobs:
         id: hyper_gate
         shell: bash
         run: |
-          if [ "${{ steps.changes.outputs.HyperTransport }}" = "true" ] || [ "${{ inputs.force_hyper_transport }}" = "true" ]; then
+          if [ "${{ steps.changes.outputs.HyperTransport }}" = "true" ] || [ "${{ inputs.force_hyper_transport }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -125,82 +130,82 @@ jobs:
         id: impersonate_gate
         shell: bash
         run: |
-          if [ "${{ steps.changes.outputs.ImpersonateTransport }}" = "true" ] || [ "${{ inputs.force_impersonate_transport }}" = "true" ]; then
+          if [ "${{ steps.changes.outputs.ImpersonateTransport }}" = "true" ] || [ "${{ inputs.force_impersonate_transport }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
+        if: steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
 
       - name: Pack WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
+        if: steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
 
       - name: Publish WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Common
-        if: steps.changes.outputs.Common == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
+        if: steps.changes.outputs.Common == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
 
       - name: Pack Common
-        if: steps.changes.outputs.Common == 'true'
+        if: steps.changes.outputs.Common == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.Common/RestFetch.Common.csproj --no-build
 
       - name: Publish Common
-        if: steps.changes.outputs.Common == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.Common == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
+        if: steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
 
       - name: Pack SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
+        if: steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
 
       - name: Publish SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Extensions
-        if: steps.changes.outputs.Extensions == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
+        if: steps.changes.outputs.Extensions == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
 
       - name: Pack Extensions
-        if: steps.changes.outputs.Extensions == 'true'
+        if: steps.changes.outputs.Extensions == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
 
       - name: Publish Extensions
-        if: steps.changes.outputs.Extensions == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.Extensions == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Core
-        if: steps.changes.outputs.Core == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+        if: steps.changes.outputs.Core == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
 
       - name: Pack Core
-        if: steps.changes.outputs.Core == 'true'
+        if: steps.changes.outputs.Core == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.Core/RestFetch.Core.csproj --no-build
 
       - name: Publish Core
-        if: steps.changes.outputs.Core == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.Core == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build OpenApi
-        if: steps.changes.outputs.OpenApi == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
+        if: steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
 
       - name: Pack OpenApi
-        if: steps.changes.outputs.OpenApi == 'true'
+        if: steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true
         run: dotnet pack -c Release src/RestFetch.OpenApi/RestFetch.OpenApi.csproj --no-build
 
       - name: Publish OpenApi
-        if: steps.changes.outputs.OpenApi == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        if: (steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
   pack-openapi-cli:

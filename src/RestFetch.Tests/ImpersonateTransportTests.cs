@@ -70,6 +70,7 @@ public sealed partial class ImpersonateTestApi: IImpersonateTestContract, IRestF
 	public partial Task<string> GetSlowAsync(CancellationToken ct = default);
 }
 
+[Trait("Category", "Native")]
 public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable {
 	private ImpersonateLoopbackServer _server = null!;
 	private ImpersonateProxy _chromeProxy = null!;
