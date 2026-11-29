@@ -1,91 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- 通用配置 -->
   <PropertyGroup>
-    <!-- 包信息 -->
-		<PackageId>RestFetch.Transport.Impersonate</PackageId>
-		<Version>0.1.0</Version>
-		<!-- <PackageIcon>TODO</PackageIcon> -->
-		<Title>RestFetch.Transport.Impersonate</Title>
-		<!-- 项目类型,DotnetTool,Dependency -->
-		<PackageType>Dependency</PackageType>
-		<Description>RestFetch wreq integration</Description>
+    <PackageId>RestFetch.Transport.Impersonate</PackageId>
+    <Version>0.1.0</Version>
+    <Title>RestFetch.Transport.Impersonate</Title>
+    <PackageType>Dependency</PackageType>
+    <Description>Browser TLS (JA3/JA4 + BoringSSL) and HTTP/2 fingerprint-emulating transport for RestFetch, powered by Rust wreq.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
-		<PackageTags>RestFetch;wreq</PackageTags>
+    <PackageTags>RestFetch;wreq;BoringSSL;Impersonate;JA3;JA4;HTTP2;NativeAOT</PackageTags>
 
-		<!-- <TargetFrameworks>net11.0;netstandard2.1;</TargetFrameworks> -->
     <OutputType>Library</OutputType>
-    <!-- 输出exe,dll文件名 -->
-    <!-- <AssemblyName>$(Exefile)</AssemblyName> -->
-    <!-- 输出目录 -->
-    <!-- <OutputPath>Test\</OutputPath> -->
-		<!-- TODO 在构建时执行代码风格检查,对于依赖了源生成器的项目应该关闭否则导致源生成器生成的代码构建不通过 -->
-		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 
-		<!-- AOT and trim -->
- 		<IsAotCompatible>true</IsAotCompatible>
-		<IsTrimmable>true</IsTrimmable>
+    <!-- AOT and trim -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
 
-    <!-- T4模板 -->
-    <!-- <TransformOnBuild>True</TransformOnBuild>
-    <TransformOutOfDateOnly>True</TransformOutOfDateOnly> -->
-
-		<!-- 用来收集源生成器输出目录的dll给nuget pack使用 -->
-		<!-- <SgOutputDir>../RestFetch.SourceGenerator/bin/$(Configuration)/netstandard2.0</SgOutputDir>
-		<TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackSourceGeneratorDlls</TargetsForTfmSpecificContentInPackage> -->
+    <!-- 原生 Rust 产物路径配置 -->
+    <ImpersonateNativeCrateDir>$(MSBuildThisFileDirectory)../../native/restfetch-impersonate</ImpersonateNativeCrateDir>
+    <ImpersonateNativeReleaseDir>$(ImpersonateNativeCrateDir)/target/release</ImpersonateNativeReleaseDir>
+    <ImpersonateNativeArtifactsDir Condition="'$(ImpersonateNativeArtifactsDir)' == ''">$(ImpersonateNativeCrateDir)/artifacts/runtimes</ImpersonateNativeArtifactsDir>
+    <ImpersonateRequireAllNativeRids Condition="'$(ImpersonateRequireAllNativeRids)' == ''">false</ImpersonateRequireAllNativeRids>
+    <BuildImpersonateNative Condition="'$(BuildImpersonateNative)' == ''">false</BuildImpersonateNative>
   </PropertyGroup>
 
-  <!-- Debug配置 -->
   <PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
-		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-    <!-- pdb文件位置和名称
-    <PdbFile>$(Exefile)</PdbFile> -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
   </PropertyGroup>
 
-  <!-- Release配置 -->
-  <!-- <PropertyGroup Condition="'$(Configuration)'=='RELEASE' Or '$(Configuration)'=='Release'">
-    生成引用程序集
-    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
-    <ProduceOnlyReferenceAssembly>true</ProduceOnlyReferenceAssembly>
+  <ItemGroup>
+    <ProjectReference Include="../RestFetch.Common/RestFetch.Common.csproj" />
+  </ItemGroup>
 
-    生成调试信息
-    pdb文件位置和名称
-    <PdbFile>$(Exefile)</PdbFile>
-  </PropertyGroup> -->
-
-  <Target Name="MSBuildLog" AfterTargets="Build">
-    <Message Text="$(Arch)" />
-    <Message Text="$(RID)" />
-    <Message Text="$(Configuration)" />
-  </Target>
-
-  <!-- T4模板 -->
-  <!-- <ItemGroup>
-		<T4Transform Include="file.tt" />
-		<Compile Update="file.cs">
-			<DesignTime>True</DesignTime>
-			<AutoGen>True</AutoGen>
-			<DependentUpon>file.tt</DependentUpon>
-		</Compile>
-	</ItemGroup> -->
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="LICENSE" Pack="true" PackagePath="\" />
-		<!-- for icon -->
-		<!-- <None Include="images\icon.png" Pack="true" PackagePath="\"/> -->
   </ItemGroup>
-	<!-- 给nuget pack收集源生成器的dll及其依赖项dll并打包到analyzers/dotnet/cs -->
-	<!-- <Target Name="_PackSourceGeneratorDlls">
-		<ItemGroup>
-			<TfmSpecificPackageFile Include="$(SgOutputDir)/*.dll" PackagePath="analyzers/dotnet/cs" />
-		</ItemGroup>
-	</Target> -->
-	<!-- 给本地monorepo开发传递pkg -->
-	<!-- <Target Name="AddSourceGeneratorAsAnalyzerToReferencingProjects" BeforeTargets="GetTargetPath">
-		<ItemGroup>
-			<TargetPathWithTargetPlatformMoniker Include="$(SgOutputDir)/*.dll" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-		</ItemGroup>
-	</Target> -->
+
+  <!-- 多 RID 原生库 NuGet 打包映射 (runtimes/{rid}/native/) -->
+  <ItemGroup>
+    <None Include="$(ImpersonateNativeArtifactsDir)/win-x64/native/restfetch_impersonate.dll"
+          Condition="Exists('$(ImpersonateNativeArtifactsDir)/win-x64/native/restfetch_impersonate.dll')"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(ImpersonateNativeArtifactsDir)/linux-x64/native/librestfetch_impersonate.so"
+          Condition="Exists('$(ImpersonateNativeArtifactsDir)/linux-x64/native/librestfetch_impersonate.so')"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(ImpersonateNativeArtifactsDir)/linux-arm64/native/librestfetch_impersonate.so"
+          Condition="Exists('$(ImpersonateNativeArtifactsDir)/linux-arm64/native/librestfetch_impersonate.so')"
+          Pack="true"
+          PackagePath="runtimes/linux-arm64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(ImpersonateNativeArtifactsDir)/osx-arm64/native/librestfetch_impersonate.dylib"
+          Condition="Exists('$(ImpersonateNativeArtifactsDir)/osx-arm64/native/librestfetch_impersonate.dylib')"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+  </ItemGroup>
+
+  <!-- 本地 Monorepo 开发/测试自动传递当前宿主平台编译出的原生库 -->
+  <ItemGroup>
+    <Content Include="$(ImpersonateNativeReleaseDir)/restfetch_impersonate.dll"
+             Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(ImpersonateNativeReleaseDir)/restfetch_impersonate.dll')"
+             Link="restfetch_impersonate.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+    <Content Include="$(ImpersonateNativeReleaseDir)/librestfetch_impersonate.so"
+             Condition="$([MSBuild]::IsOSPlatform('Linux')) and Exists('$(ImpersonateNativeReleaseDir)/librestfetch_impersonate.so')"
+             Link="librestfetch_impersonate.so"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+    <Content Include="$(ImpersonateNativeReleaseDir)/librestfetch_impersonate.dylib"
+             Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(ImpersonateNativeReleaseDir)/librestfetch_impersonate.dylib')"
+             Link="librestfetch_impersonate.dylib"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_BuildImpersonateNativeCrate"
+          BeforeTargets="AssignTargetPaths;ResolveReferences"
+          Condition="'$(BuildImpersonateNative)' == 'true'">
+    <Exec Command="cargo build --release --manifest-path &quot;$(ImpersonateNativeCrateDir)/Cargo.toml&quot;" />
+  </Target>
+
+  <Target Name="_ValidateImpersonateNativePackageAssets"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(ImpersonateRequireAllNativeRids)' == 'true'">
+    <Error Condition="!Exists('$(ImpersonateNativeArtifactsDir)/win-x64/native/restfetch_impersonate.dll')"
+           Text="Missing native library for win-x64: $(ImpersonateNativeArtifactsDir)/win-x64/native/restfetch_impersonate.dll" />
+    <Error Condition="!Exists('$(ImpersonateNativeArtifactsDir)/linux-x64/native/librestfetch_impersonate.so')"
+           Text="Missing native library for linux-x64: $(ImpersonateNativeArtifactsDir)/linux-x64/native/librestfetch_impersonate.so" />
+    <Error Condition="!Exists('$(ImpersonateNativeArtifactsDir)/linux-arm64/native/librestfetch_impersonate.so')"
+           Text="Missing native library for linux-arm64: $(ImpersonateNativeArtifactsDir)/linux-arm64/native/librestfetch_impersonate.so" />
+    <Error Condition="!Exists('$(ImpersonateNativeArtifactsDir)/osx-arm64/native/librestfetch_impersonate.dylib')"
+           Text="Missing native library for osx-arm64: $(ImpersonateNativeArtifactsDir)/osx-arm64/native/librestfetch_impersonate.dylib" />
+  </Target>
 </Project>
