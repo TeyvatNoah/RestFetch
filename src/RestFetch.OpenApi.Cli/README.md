@@ -50,6 +50,8 @@ rfapi generate --client petstore
       "includeTags": ["Pets"],
       "excludePaths": ["/internal/*"],
       "includeUnusedSchemas": false,
+      "useCSharp15Unions": true,
+      "returnApiResponse": false,
       "clean": true,
       "strict": false,
       "headers": {
@@ -58,6 +60,45 @@ rfapi generate --client petstore
     }
   ]
 }
+```
+
+#### `rfapi.json` `clients[]` 完整字段说明
+
+| 字段 | 类型 | 说明 | 默认值 |
+| --- | --- | --- | --- |
+| `name` | `string` | 客户端标识（供 `--client <name>` 过滤） | — |
+| `input` | `string` | **必填**，本地路径（相对配置文件目录解析）或 `http(s)://` URL | — |
+| `output` | `string` | 输出目录（相对配置文件目录解析） | `./Generated` |
+| `namespace` | `string` | C# 命名空间 | `RestFetch.Generated` |
+| `contextName` | `string` | 自定义 `JsonSerializerContext` 类名 | 由 `info.title` 派生 |
+| `defaultGroup` | `string` | 无 Tag 端点默认分组名 | `Default` |
+| `accessibility` | `string` | `"public"` 或 `"internal"` | `"public"` |
+| `groupByTag` | `bool` | 按首个 Tag 拆分 API 组 | `true` |
+| `singleFile` | `bool` | 合并输出为单个 `.RestFetch.g.cs` | `false` |
+| `immutableCollections` | `bool` | 数组使用 `IReadOnlyList<T>` | `false` |
+| `useCSharp15Unions` | `bool` | 无 `discriminator` 联合与多类型 Schema 生成 C# 15 `union` | `true` |
+| `returnApiResponse` | `bool` | 包装为 `Task<ApiResponse<T?>>` | `false` |
+| `emitBaseAddress` | `bool` | 生成静态 `[BaseAddress]` | `true` |
+| `emitXmlDocs` | `bool` | 生成 XML 注释 | `true` |
+| `ignoreNullValuesWhenWriting` | `bool` | 忽略 `null` 属性写入 | `true` |
+| `includeUnusedSchemas` | `bool` | 设为 `false` 配合过滤启用 DTO Tree-shaking | `true` |
+| `includeTags` / `excludeTags` | `string[]` | Tag 白名单/黑名单（大小写不敏感，`exclude` 优先） | `[]` |
+| `includePaths` / `excludePaths` | `string[]` | 路径 Glob 白名单/黑名单（支持 `*` 与 `?`，`exclude` 优先） | `[]` |
+| `headers` | `object` | 拉取远程 URL 时的 HTTP 请求头（支持 `${ENV_VAR}` 展开） | `{}` |
+| `clean` / `strict` | `bool` | 写入前清理旧 `*.RestFetch.g.cs` / 将 Warning 视为退出码 `2` | `false` |
+
+### 实战示例：从超大型规范（如 GitHub REST API）按需裁剪生成
+
+```bash
+# 仅提取仓库与分支接口，自动对 4,000+ Schema 做 Tree-shaking
+rfapi generate \
+  -i https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json \
+  -o ./Generated/GitHub \
+  -n MyApp.GitHub \
+  --include-path "/repos/{owner}/{repo}" \
+  --include-path "/repos/{owner}/{repo}/branches" \
+  --no-unused-schemas \
+  --clean
 ```
 
 当未传入 `-i|--input` 时，`rfapi generate` 会自动查找当前目录下的 `./rfapi.json`（也可通过 `-c|--config <path>` 指定路径），并支持通过 `--client <name>` 仅生成指定条目，以及用命令行 `-H|--header`、`--clean`、`--strict` 覆盖或追加。
@@ -138,3 +179,8 @@ source <(rfapi completion zsh)
 # Fish
 rfapi completion fish | source
 ```
+
+## 更多参考
+
+- [RestFetch.OpenApi 引擎与 MSBuild 集成说明](../RestFetch.OpenApi/README.md)
+- [OpenAPI 边缘情况与实战踩坑手册](../../docs/OpenApi-Edge-Cases-and-Pitfalls.md)

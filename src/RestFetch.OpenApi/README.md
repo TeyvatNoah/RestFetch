@@ -110,3 +110,75 @@ foreach (var file in result.Files) {
 | `RFOPEN005` | `Warning` | `in: cookie` 参数跳过（RestFetch 默认禁用隐式 Cookie 容器） |
 | `RFOPEN006` | `Info` | 缺失 `servers` 或模板变量无默认值，省略静态 `[BaseAddress]` |
 | `RFOPEN007` | `Warning` | 不支持的非标准 HTTP 动词已跳过 |
+
+---
+
+## 高级能力使用说明（Phase 2 / Phase 3 / C# 15）
+
+### 1. 组合 Schema、多态（`discriminator`）与 C# 15 `union`
+
+- **`allOf` 组合展平**：自动递归合并对象属性、`required` 与 `additionalProperties`，生成单一 `sealed record`。
+- **带 `discriminator` 的多态（`oneOf` / `anyOf` / `allOf`）**：自动识别显式 `discriminator.mapping` 或 OpenAPI 3.1 `const`/单值 `enum` 判别值，生成 `[JsonPolymorphic]` / `[JsonDerivedType]` 抽象基 `record` 与派生 `sealed record`（自动剔除基类重复属性与判别属性，零 `CS0108`；若多个子类共享同一判别值触发 `SYSLIB1242` 风险则自动放弃 `[JsonPolymorphic]` 并转交联合或降级）：
+  ```csharp
+  Animal animal = await petsApi.GetAnimalAsync("cat-1");
+  var sound = animal switch {
+  	Cat c => $"Meow ({c.Lives})",
+  	Dog d => $"Woof ({d.Breed})",
+  	_ => "Unknown"
+  };
+  ```
+- **无 `discriminator` 的 `oneOf` / `anyOf` 与 OpenAPI 3.1 多类型联合（C# 15 `union`）**：
+  - 默认 `UseCSharp15Unions = true`：
+    - 异构 JSON Token（如 `oneOf: [string, integer, boolean, Pet]` 或 `type: ["string", "array", "null"]`）直接生成 `public union Foo(...);`，STJ 源生成器零反射按 JSON Token 路由；
+    - 多对象无 `discriminator`（如 `oneOf: [Pet, ApiError]`）在结构无遮蔽时自动附加 `[JsonUnion(TypeClassifier = typeof(JsonUnionTypeStructuralClassifier))]`；
+    - 同 Token 冲突（如 `integer | number`、`string | uuid`）、对象结构遮蔽或含 `[JsonConverter]` 字符串枚举分支时，自动回退为 `JsonNode` 并输出带原因的 `RFOPEN002`；
+    - 如需兼容非 C# 15 消费端，可设 `UseCSharp15Unions = false`（MSBuild `<UseCSharp15Unions>false</UseCSharp15Unions>`）全部回退 `JsonNode`。
+  ```csharp
+  PetOrError result = await api.SubmitUnionAsync("hello");
+  switch (result.Value) {
+  	case Pet pet:
+  		Console.WriteLine(pet.Name);
+  		break;
+  	case ApiError err:
+  		Console.WriteLine($"{err.Code}: {err.Message}");
+  		break;
+  }
+  ```
+
+### 2. 流式 SSE、Multipart 文件上传与 `ApiResponse<T>`
+
+- **`text/event-stream`（SSE）**：当端点 `200` 响应声明 `text/event-stream` 时，自动生成 `IAsyncEnumerable<SseEvent<T?>>`（OpenAPI 3.2 `itemSchema` 或常规 `schema` 均可识别，自动挂载 `JsonContext`）：
+  ```csharp
+  await foreach (var evt in chatApi.StreamCompletionsAsync(req, ct)) {
+  	Console.Write(evt.Data?.Delta);
+  }
+  ```
+- **`multipart/form-data`**：自动生成 `[Body<RequestBodySerializer.MultipartFormData>] RestFetchFileInfo[]`，直接传入一个或多个 `new RestFetchFileInfo(fileInfo, name: "file")` 即可上传。
+- **`ApiResponse<T?>` 包装**：设置 `ReturnApiResponse = true`（MSBuild `<ReturnApiResponse>true</ReturnApiResponse>`）后，JSON/文本端点返回 `Task<ApiResponse<T?>>`，可读取 `StatusCode`、`Headers` 与 `Content`（`Stream` 与 SSE 方法保持原样）。
+
+### 3. Tag / Path 过滤与大型规范 DTO Tree-shaking
+
+面对 GitHub（13+ MB / 1,200+ 端点）或 OpenAI 这类超大型规范，建议结合 `IncludeTags` / `ExcludeTags` / `IncludePaths` / `ExcludePaths`（支持 `*`、`?` Glob，`Exclude` 优先级高于 `Include`）与 `IncludeUnusedSchemas = false` 仅生成业务需要的最小切片：
+
+```xml
+<ItemGroup>
+  <RestFetchOpenApi Include="api.github.com.json"
+                    Namespace="MyApp.GitHub"
+                    IncludePaths="/repos/{owner}/{repo};/repos/{owner}/{repo}/branches"
+                    IncludeUnusedSchemas="false" />
+</ItemGroup>
+```
+
+### 4. 手写 `partial` 扩展与踩坑参考
+
+生成的每个 API 组均为 `sealed partial class`，可在同命名空间下新增手写伴随文件（无需重复声明 `: IRestFetchApi<...>`）补充鉴权头、重试或生命周期 Hook：
+
+```csharp
+namespace MyApp.GitHub;
+
+[RestFetch.Header("User-Agent", "MyApp/1.0")]
+[RestFetch.Retry(MaxRetryAttempts = 3)]
+public sealed partial class ReposApi;
+```
+
+> 更多真实规范（GitHub / OpenAI）边界处理、STJ `SYSLIB1031`/`SYSLIB1227`/`SYSLIB1242` 与 Native AOT 踩坑细节，见 [OpenAPI 边缘情况与实战踩坑手册](../../docs/OpenApi-Edge-Cases-and-Pitfalls.md)。

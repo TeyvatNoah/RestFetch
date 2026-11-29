@@ -360,23 +360,32 @@ services.AddRestFetchApi<UsersApi>(
 services.AddRestFetchApi<IUsersContract, UsersApi>("https://api.example.com");
 ```
 
-### 10. Native AOT 与裁剪说明
+### 10. Native AOT、裁剪与默认 JSON 策略
 
 - 为所有涉及 JSON 序列化/反序列化的方法显式提供 `[Body(JsonContext = typeof(...))]` 与 `[Response(JsonContext = typeof(...))]`（未提供时源生成器会发出 `RestFetch0100` Info 提示）。
-- 当 `JsonSerializerIsReflectionEnabledByDefault=false`（Native AOT 默认配置）且遗漏 `JsonContext` 时，运行时会立即抛出带有明确修复指引的 `InvalidOperationException`，避免隐晦裁剪崩溃。
+- **双默认 `JsonSerializerOptions` 隔离**：
+  - 传入 `JsonContext` 时，走 `RequestBodySerializer.DefaultAotOptions` / `ResponseBodyDeserializer.DefaultAotOptions` + `JsonOptionsCache` 双单层快速路径（零反射、CamelCase、忽略 null 写入、保留中日韩 CJK 字符不转义，反序列化内置全部 12 种 `EmptyStringTo*Converter` 将 `""` 转为 `null`）。
+  - 未传入 `JsonContext` 时，在 JIT 环境下自动按需回退反射路径（并附加 `JsonStringEnumConverter`）；在 Native AOT（`JsonSerializerIsReflectionEnabledByDefault=false`）下反射默认配置会被 ILLink 彻底裁剪，且运行时立即抛出带修复指引的 `InvalidOperationException`。
 
 ### 11. 从 OpenAPI 3.0 / 3.1 生成客户端（`rfapi` / `RestFetch.OpenApi`）
 
-无需手写 DTO、`JsonSerializerContext` 与 API 声明，使用官方 Native AOT 工具 `rfapi` 直接从 OpenAPI JSON/YAML 生成零反射 RestFetch 客户端：
+无需手写 DTO、`JsonSerializerContext` 与 API 声明，使用官方 Native AOT 工具 `rfapi` 或 MSBuild 编译前置集成直接从 OpenAPI JSON/YAML（兼容 Swagger 2.0）生成零反射 RestFetch 客户端：
 
 ```bash
 dotnet tool install -g RestFetch.OpenApi.Cli
-rfapi generate -i ./openapi.yaml -o ./Generated -n MyApp.Clients --clean
+
+# 单文件/目录直出（支持远程 URL、鉴权头 ${ENV_VAR} 展开、Tag/Path 过滤与 DTO Tree-shaking）
+rfapi generate -i ./openapi.yaml -o ./Generated -n MyApp.Clients --include-tag Pets --no-unused-schemas --clean
+
+# 或初始化多客户端项目配置 rfapi.json（JSONC 注释/尾逗号）后一键批量生成
+rfapi init
+rfapi generate
 ```
 
-- 默认分目录输出 `Models/*.RestFetch.g.cs`（属性式 `sealed record` 与 AOT 安全枚举）、`*JsonContext.RestFetch.g.cs` 与 `Apis/*Api.RestFetch.g.cs`（`sealed partial class : IRestFetchApi<TSelf>`），`--clean` 仅清理 `*.RestFetch.g.cs`，保留手写 `partial` 扩展。
-- **MSBuild 增量集成**：在 `.csproj` 中引入 `<PackageReference Include="RestFetch.OpenApi" PrivateAssets="all" />` 并声明 `<RestFetchOpenApi Include="openapi.yaml" Namespace="MyApp.Clients" />`，即可在 `dotnet build` 编译前自动增量生成并无缝喂给 `RestFetch.SourceGenerator` 与 `System.Text.Json` 源生成。
-- 支持 `rfapi completion bash|zsh|fish|powershell` 自动补全；也可直接引用 [RestFetch.OpenApi](./src/RestFetch.OpenApi/README.md) 在代码中编程调用 `OpenApiCodeGenerator.Generate(...)`。详情见 [RestFetch.OpenApi.Cli 使用说明](./src/RestFetch.OpenApi.Cli/README.md)。
+- **现代 OpenAPI 3.0 / 3.1 完整映射**：支持 `allOf` 组合展平、`discriminator` STJ AOT 多态（`[JsonPolymorphic]` / `[JsonDerivedType]`）、无 `discriminator` 联合与 OpenAPI 3.1 多类型 Schema 自动映射为 **C# 15 `union`**（多对象分支自动附加 `JsonUnionTypeStructuralClassifier`）、`text/event-stream` SSE 流（`IAsyncEnumerable<SseEvent<T?>>`）、`multipart/form-data` 上传（`RestFetchFileInfo[]`）以及可选 `Task<ApiResponse<T?>>` 包装。
+- **工业级真实规范验证**：已通过 **GitHub REST API（13.62 MB / 8,003 文件 / 1,281 端点，含线上实调）** 与 **OpenAI OpenAPI 3.1（1,280 文件 / 148 端点）** 全量零反射编译 `0 Warning(s), 0 Error(s)` 压测。
+- **MSBuild 增量集成**：在 `.csproj` 中引入 `<PackageReference Include="RestFetch.OpenApi" PrivateAssets="all" />` 并声明 `<RestFetchOpenApi Include="openapi.yaml" Namespace="MyApp.Clients" IncludeTags="Pets" IncludeUnusedSchemas="false" />`，即可在 `dotnet build` 编译前自动增量生成并无缝喂给 `RestFetch.SourceGenerator` 与 `System.Text.Json` 源生成。
+- 支持 `rfapi completion bash|zsh|fish|powershell` 自动补全；也可直接引用 [RestFetch.OpenApi](./src/RestFetch.OpenApi/README.md) 编程调用。详见 [CLI 使用说明](./src/RestFetch.OpenApi.Cli/README.md) 与 [OpenAPI 边缘情况与实战踩坑手册](./docs/OpenApi-Edge-Cases-and-Pitfalls.md)。
 
 ---
 
@@ -384,6 +393,7 @@ rfapi generate -i ./openapi.yaml -o ./Generated -n MyApp.Clients --clean
 
 - **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、`RestFetch.WebUtilities` 与编译期诊断码
 - **[OpenAPI 代码生成引擎（RestFetch.OpenApi）](./src/RestFetch.OpenApi/README.md)** 与 **[CLI 工具（rfapi）](./src/RestFetch.OpenApi.Cli/README.md)**
+- **[OpenAPI 边缘情况与实战踩坑手册](./docs/OpenApi-Edge-Cases-and-Pitfalls.md)** — GitHub / OpenAI 全量压测踩坑、C# 15 `union` / STJ / AOT 与 MSBuild 打包避坑指南
 - **[HTTP 请求库设计文档](./docs/HTTP请求库设计文档.md)** — 完整架构设计与执行契约
 - **[架构决策记录（ADR）](./docs/adr/)** 与 **[领域术语表](./GLOSSARY.md)**
 - **[性能基准测试报告](./docs/Benchmark-Report.md)** — 对标 Refit 17.0.0 纯源生成器与裸 `HttpClient` 的 6 路径实测

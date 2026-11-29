@@ -1,9 +1,9 @@
 # RestFetch 实现清单
 
 > 这是一份**按时间累积的实现日志**：每一节的"下一步"是写下当时的计划，后续小节会说明它是否已完成。
-> 当前状态（以本节为准确认）：P0–P4 全部落地；设计文档里只剩三项**用户明确暂缓**的内容——
-> ① 自定义 `Task` 类型（`:1666`）；② OpenAPI 模块（`:2211`、`:28`）；③ u8 `string`（`:2221`，需要改公开接口）。
-> 验证基线：`dotnet build -c Release RestFetch.slnx` 0 warning 0 error；`dotnet test` 101/101。
+> 当前状态（以本节为准确认）：P0–P4 与 OpenAPI 模块（Phase 1–3 + C# 15 `union` + 多平台 Native AOT CLI）已全部落地；设计文档里仅剩两项**用户明确暂缓**的内容——
+> ① 自定义 `Task` 类型（`:1666`）；② u8 `string`（`:2221`，需要改公开接口）。
+> 验证基线：`dotnet build -c Release RestFetch.slnx` 0 warning 0 error；`dotnet test` **103/103**；GitHub（13.62 MB / 8,003 文件）与 OpenAI（1.31 MB OpenAPI 3.1 / 1,280 文件）全量零反射编译 `0 Warning(s), 0 Error(s)`。
 
 来源：本次 grill 会话的决策集合（`docs/HTTP请求库设计文档.md` 已同步，决策理由见 `docs/adr/0001`–`0007`；术语见 `GLOSSARY.md`）。
 顺序按编译依赖排列，同一个 P 阶段内的项目彼此独立，可并行。
@@ -490,3 +490,21 @@
   3. 反射回退的 `IL2026`/`IL3050` **不能**用 `#pragma warning disable` 抑制（裁剪分析作用于 IL，源码 pragma 无效，`ilc` 直接退出码 1），必须用 `[UnconditionalSuppressMessage]`；共 5 处：`JsonBody<T>.SerializeByReflection`、`RequestBodySerializer.Json.CreateByReflection`、`RequestBodySerializer.JsonBuffered.SerializeByReflection`、`ResponseBodyDeserializer.Json.ParseByReflection`、`SseJsonDataMapper<T>.DeserializeByReflection`。
 - **示例项目改动**：`src/RestFetch.Examples/C12.cs` 新增 `[JsonSerializable(typeof(User))] public sealed partial class ExampleJsonContext: JsonSerializerContext`，两个方法加 `[Response(JsonContext = typeof(ExampleJsonContext))]`；`AotSmoke` 属性组里设 `JsonSerializerIsReflectionEnabledByDefault=false`，让冒烟同时验证"所有 JSON 都走源生成 `JsonTypeInfo`"。实测 `dotnet publish ... -r win-x64 -p:AotSmoke=true` 生成的原生可执行文件输出 `User: 114514 - demo`（退出码 0）。
 - **顺带修掉**：`src/RestFetch.Tests`/`src/RestFetch.Examples`/`src/Benchmark` 的 Release 属性组里显式写 `PlatformTarget=anycpu`，导致 `dotnet test -c Release` 报 `Invalid platform type: anycpu. Valid platform types are X86, X64, ...`；删掉该行后由 SDK 使用默认值（需要特指架构时仍用 `-p:Arch=x64`）。
+
+## OpenAPI 编译前置代码生成与 `rfapi` Native AOT CLI（已完成，103/103）
+
+决策依据见 [ADR-0012](./adr/0012-openapi-precompilation-codegen.md)；全过程边缘情况与踩坑记录见 [OpenAPI 边缘情况与实战踩坑手册](./OpenApi-Edge-Cases-and-Pitfalls.md)。
+
+- **Phase 1（MVP）**：纯内存引擎 `RestFetch.OpenApi`（`Microsoft.OpenApi` 3.11.1 + YAML）与 CLI 工具 `RestFetch.OpenApi.Cli`（`rfapi`，.NET 11 RID 专属 Native AOT 打包矩阵 `win-x64`/`osx-arm64`/`linux-x64`/`linux-arm64`/`any` + `openapi-cli.yml` 9/9 CI + `release.yml` 顺序发布）；支持属性式 `sealed record`、`JsonStringEnumConverter<TEnum>`、整数枚举 `x-enumNames`、确定性排序与 `RFOPEN001`–`RFOPEN007` 结构化诊断。
+- **Phase 2（高级 Schema 与响应形态）**：`allOf` 组合展平、`discriminator` 多态（`[JsonPolymorphic]`/`[JsonDerivedType]` + 重复判别值拦截）、OpenAPI 3.1 `const`、`text/event-stream` SSE（`IAsyncEnumerable<SseEvent<T?>>`）、`multipart/form-data`（`RestFetchFileInfo[]`）与 `ReturnApiResponse`（`Task<ApiResponse<T?>>`）。
+- **Phase 3（MSBuild 编译前置增量集成）**：`RestFetchOpenApiGenerateTask` + `build/` / `buildTransitive/` + `build/tasks/net11.0/` 自包含打包；基于确定性 Manifest 与内容对比保时间戳实现零重编增量构建、`@(FileWrites)` 清理与 VS FUTDC。
+- **工程化与 C# 15 `union`**：
+  - Tag/Path Glob 过滤（`IncludeTags`/`ExcludeTags`/`IncludePaths`/`ExcludePaths`）配合 `IncludeUnusedSchemas = false` DTO Tree-shaking；
+  - `rfapi init`、AOT 零反射 JSONC `rfapi.json`、`--client` 选择性生成与远程 `-H|--header` `${ENV_VAR}` 展开；
+  - 无 `discriminator` 的 `oneOf`/`anyOf` 与 OpenAPI 3.1 多类型 Schema 默认映射为 **C# 15 `union`**（多对象无遮蔽自动附加 `JsonUnionTypeStructuralClassifier`，冲突/遮蔽/字符串枚举自动降级 `JsonNode` + `RFOPEN002`，支持 `UseCSharp15Unions = false` / `--no-csharp15-unions` 关闭）。
+- **真实工业规范压测与同步修复**：GitHub REST API（13.62 MB，8,003 文件 / 1,281 端点，含线上零反射实调 `GET /repos/TeyvatNoah/RestFetch`）与 OpenAI OpenAPI 3.1（1.31 MB，1,280 文件 / 148 端点）均实现全链路 `0 Warning(s), 0 Error(s)`，顺手根治了 `SYSLIB1031`、`SYSLIB1227`、`SYSLIB1242`、非致命 OpenAPI lint 容错、路由占位符自动补齐、手写无基类 `partial class` 伴随文件被跳过、`[Body] JsonNode` 误拦及可空值类型 `[Body] TUnion?` C# 15 模式匹配拆包问题。
+
+## Core JSON 默认选项双路径拆分（已完成，103/103）
+
+- `RequestBodySerializer` 与 `ResponseBodyDeserializer` 分别拆分为 `DefaultAotOptions`（零反射、CamelCase、CJK `JavaScriptEncoder`、反序列化内置 12 种 `EmptyStringTo*Converter`）与懒加载 `ReflectionDefaults.Options`（仅在 `JsonSerializer.IsReflectionEnabledByDefault` 为 `true` 时访问，Native AOT 下可被 ILLink 完整裁剪；不传 `JsonContext` 在 AOT 下抛 `ThrowHelper.ThrowAotReflectionUnavailable`，JIT 下正常回退反射）。
+- `JsonOptionsCache` 删除废弃的 `DefaultOptions`，为序列化/反序列化默认 AOT 配置分别维护单层 `ConditionalWeakTable` 快速路径（`GetForDefaultSerializer` / `GetForDefaultDeserializer`）。
