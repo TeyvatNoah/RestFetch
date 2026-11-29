@@ -299,7 +299,7 @@ internal static class ApiGroupScaffoldingEmitter {
 			var mNameLit = SymbolDisplay.FormatLiteral(m.Name, true);
 			var effPred = m.MethodRetry?.PredicateTypeName
 				?? group.ClassRetry?.PredicateTypeName
-				?? (group.IsDefaultHttpResponse ? "global::RestFetch.DefaultRetryPredicate" : null);
+				?? group.DefaultRetryPredicateTypeName;
 			var effOnRetry = m.MethodRetry?.OnRetryTypeName
 				?? group.ClassRetry?.OnRetryTypeName
 				?? $"global::RestFetch.NoOpRetryHandler<{resp}>";
