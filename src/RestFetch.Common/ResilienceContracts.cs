@@ -21,6 +21,7 @@ public sealed class AttemptExecutionState {
 	public long TotalDeadlineTimestamp;
 	public TimeSpan TotalTimeout;
 	public TimeSpan PendingDelay;
+	public ResourceManager? AttemptResourceManager;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public bool IsTotalTimeoutExpired()
@@ -103,6 +104,24 @@ public interface IOnRetry<TResponse> where TResponse: IDisposable {
 }
 
 public interface IOnRetry: IOnRetry<HttpResponseMessage>;
+
+public sealed class NoOpRetryPredicate<TResponse>: IRetryPredicate<TResponse> where TResponse: IDisposable {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static Func<RetryPredicateArguments<TResponse>, ValueTask<bool>> CreateShouldHandle(
+		RetryOptions<TResponse>? retryOptions,
+		HttpMethod httpMethod)
+		=> static _ => ValueTask.FromResult(false);
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static void ValidateRequestBody<TRequestBody>(
+		TRequestBody? body,
+		RetryOptions<TResponse>? retryOptions,
+		ApiContext context) {
+		if (body is Stream) {
+			ThrowHelper.ThrowUnsafeRetryHttpRequestBody(nameof(ValidateRequestBody), typeof(TRequestBody).Name, context.Id);
+		}
+	}
+}
 
 public sealed class NoOpRetryHandler<TResponse>: IOnRetry<TResponse> where TResponse: IDisposable {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

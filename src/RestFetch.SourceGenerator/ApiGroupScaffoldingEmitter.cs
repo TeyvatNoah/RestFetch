@@ -133,14 +133,16 @@ internal static class ApiGroupScaffoldingEmitter {
 		sb.Append(resp);
 		sb.AppendLine(">?[] RetryOptions;");
 		sb.AppendLine("\t\tpublic readonly global::RestFetch.TimeoutOptions?[] TimeoutOptions;");
+		sb.AppendLine("\t\tpublic readonly bool[] UseRuntimeDefaultRetry;");
 		sb.Append("\t\tpublic BuiltConfig(global::Polly.ResiliencePipeline<");
 		sb.Append(resp);
 		sb.Append(">?[] pipelines, global::RestFetch.RetryOptions<");
 		sb.Append(resp);
-		sb.AppendLine(">?[] retryOptions, global::RestFetch.TimeoutOptions?[] timeoutOptions) {");
+		sb.AppendLine(">?[] retryOptions, global::RestFetch.TimeoutOptions?[] timeoutOptions, bool[] useRuntimeDefaultRetry) {");
 		sb.AppendLine("\t\t\tPipelines = pipelines;");
 		sb.AppendLine("\t\t\tRetryOptions = retryOptions;");
 		sb.AppendLine("\t\t\tTimeoutOptions = timeoutOptions;");
+		sb.AppendLine("\t\t\tUseRuntimeDefaultRetry = useRuntimeDefaultRetry;");
 		sb.AppendLine("\t\t}");
 		sb.AppendLine("\t}");
 
@@ -171,6 +173,11 @@ internal static class ApiGroupScaffoldingEmitter {
 		var classDisplay = SymbolDisplay.FormatLiteral(group.FullDisplayName, true);
 
 		sb.AppendLine("\tprivate void EnsureMutable() {");
+		sb.AppendLine("\t\tif (global::System.Threading.Volatile.Read(ref _disposed) != 0) {");
+		sb.Append("\t\t\tglobal::RestFetch.ThrowHelper.ThrowObjectDisposed(");
+		sb.Append(classDisplay);
+		sb.AppendLine(");");
+		sb.AppendLine("\t\t}");
 		sb.AppendLine("\t\tif (global::System.Threading.Volatile.Read(ref _config) is not null) {");
 		sb.Append("\t\t\tglobal::RestFetch.ThrowHelper.ThrowConfigurationFrozen(");
 		sb.Append(classDisplay);
@@ -242,6 +249,11 @@ internal static class ApiGroupScaffoldingEmitter {
 		sb.Append("\tpublic ");
 		sb.Append(self);
 		sb.AppendLine(" Build() {");
+		sb.AppendLine("\t\tif (global::System.Threading.Volatile.Read(ref _disposed) != 0) {");
+		sb.Append("\t\t\tglobal::RestFetch.ThrowHelper.ThrowObjectDisposed(");
+		sb.Append(classDisplay);
+		sb.AppendLine(");");
+		sb.AppendLine("\t\t}");
 		sb.AppendLine("\t\tif (global::System.Threading.Volatile.Read(ref _config) is not null) {");
 		sb.AppendLine("\t\t\treturn this;");
 		sb.AppendLine("\t\t}");
@@ -286,6 +298,10 @@ internal static class ApiGroupScaffoldingEmitter {
 		sb.Append(count);
 		sb.AppendLine("];");
 
+		sb.Append("\t\tvar __useRuntimeDefaultRetry = new bool[");
+		sb.Append(count);
+		sb.AppendLine("];");
+
 		sb.Append("\t\tobject? __classRetry = _retryOptionsDraft ?? ");
 		EmitRetrySpecNew(ref sb, group.ClassRetry, resp);
 		sb.AppendLine(";");
@@ -294,22 +310,41 @@ internal static class ApiGroupScaffoldingEmitter {
 		EmitTimeoutSpecNew(ref sb, group.ClassTimeout);
 		sb.AppendLine(";");
 
+		var defaultPred = group.DefaultRetryPredicateTypeName ?? $"global::RestFetch.NoOpRetryPredicate<{resp}>";
+		var defaultOnRetry = $"global::RestFetch.NoOpRetryHandler<{resp}>";
+
 		foreach (var m in group.Methods) {
 			var idx = m.SlotIndex;
 			var mNameLit = SymbolDisplay.FormatLiteral(m.Name, true);
-			var effPred = m.MethodRetry?.PredicateTypeName
-				?? group.ClassRetry?.PredicateTypeName
-				?? group.DefaultRetryPredicateTypeName;
-			var effOnRetry = m.MethodRetry?.OnRetryTypeName
-				?? group.ClassRetry?.OnRetryTypeName
-				?? $"global::RestFetch.NoOpRetryHandler<{resp}>";
+			// 覆盖而非合并: 方法级 [Retry] 存在时不继承类级 Predicate/OnRetry; 运行时配置胜出时也不回落到编译期 Predicate/OnRetry
+			var compileWinner = m.MethodRetry ?? group.ClassRetry;
+			var compilePred = compileWinner?.PredicateTypeName ?? defaultPred;
+			var compileOnRetry = compileWinner?.OnRetryTypeName ?? defaultOnRetry;
+			var compileDiffersFromDefault = compilePred != defaultPred || compileOnRetry != defaultOnRetry;
 
 			sb.AppendLine("\t\t{");
-			sb.Append("\t\t\tobject? __mRetry = (_methodRetryDraft is not null && _methodRetryDraft.TryGetValue(");
+			sb.AppendLine("\t\t\tobject? __mRetry;");
+			sb.AppendLine("\t\t\tbool __hasRuntimeMethodRetry;");
+			sb.Append("\t\t\tif (_methodRetryDraft is not null && _methodRetryDraft.TryGetValue(");
 			sb.Append(mNameLit);
-			sb.Append(", out var __rt)) ? __rt : (");
+			sb.AppendLine(", out var __rt)) {");
+			sb.AppendLine("\t\t\t\t__hasRuntimeMethodRetry = true;");
+			sb.AppendLine("\t\t\t\t__mRetry = __rt;");
+			sb.AppendLine("\t\t\t} else {");
+			sb.AppendLine("\t\t\t\t__hasRuntimeMethodRetry = false;");
+			sb.Append("\t\t\t\t__mRetry = ");
 			EmitRetrySpecNew(ref sb, m.MethodRetry, resp);
-			sb.AppendLine(" ?? __classRetry);");
+			sb.AppendLine(" ?? __classRetry;");
+			sb.AppendLine("\t\t\t}");
+
+			sb.Append("\t\t\tvar __isRuntimeRetryWinner = __hasRuntimeMethodRetry");
+			if (m.MethodRetry is null) {
+				sb.Append(" || _retryOptionsDraft is not null");
+			}
+			sb.AppendLine(";");
+			sb.Append("\t\t\t__useRuntimeDefaultRetry[");
+			sb.Append(idx);
+			sb.AppendLine("] = __isRuntimeRetryWinner;");
 
 			sb.Append("\t\t\tobject? __mTimeout = (_methodTimeoutDraft is not null && _methodTimeoutDraft.TryGetValue(");
 			sb.Append(mNameLit);
@@ -323,15 +358,16 @@ internal static class ApiGroupScaffoldingEmitter {
 			sb.Append(mNameLit);
 			sb.AppendLine(", out var __mp)) ? __mp : _pipelineDraft;");
 
-			if (effPred is not null) {
-				sb.Append("\t\t\t__pipelines[");
+			if (compileDiffersFromDefault) {
+				sb.AppendLine("\t\t\tif (__isRuntimeRetryWinner) {");
+				sb.Append("\t\t\t\t__pipelines[");
 				sb.Append(idx);
 				sb.Append("] = global::RestFetch.ResilienceHelper.BuildMethodPipeline<");
 				sb.Append(resp);
 				sb.Append(", ");
-				sb.Append(effPred);
+				sb.Append(defaultPred);
 				sb.Append(", ");
-				sb.Append(effOnRetry);
+				sb.Append(defaultOnRetry);
 				sb.Append(">(__mRetry, __mTimeout, __mPipe, global::System.Net.Http.HttpMethod.");
 				sb.Append(m.HttpMethodName);
 				sb.Append(", ");
@@ -339,11 +375,39 @@ internal static class ApiGroupScaffoldingEmitter {
 				sb.Append(", ");
 				sb.Append(mNameLit);
 				sb.AppendLine(");");
+				sb.AppendLine("\t\t\t} else {");
+				sb.Append("\t\t\t\t__pipelines[");
+				sb.Append(idx);
+				sb.Append("] = global::RestFetch.ResilienceHelper.BuildMethodPipeline<");
+				sb.Append(resp);
+				sb.Append(", ");
+				sb.Append(compilePred);
+				sb.Append(", ");
+				sb.Append(compileOnRetry);
+				sb.Append(">(__mRetry, __mTimeout, __mPipe, global::System.Net.Http.HttpMethod.");
+				sb.Append(m.HttpMethodName);
+				sb.Append(", ");
+				sb.Append(classDisplay);
+				sb.Append(", ");
+				sb.Append(mNameLit);
+				sb.AppendLine(");");
+				sb.AppendLine("\t\t\t}");
 			} else {
-				// 自定义 TResponse 且无编译期 Retry 配置: 仅透传手写 pipeline 或 Polly strategy
 				sb.Append("\t\t\t__pipelines[");
 				sb.Append(idx);
-				sb.AppendLine("] = __mPipe;");
+				sb.Append("] = global::RestFetch.ResilienceHelper.BuildMethodPipeline<");
+				sb.Append(resp);
+				sb.Append(", ");
+				sb.Append(defaultPred);
+				sb.Append(", ");
+				sb.Append(defaultOnRetry);
+				sb.Append(">(__mRetry, __mTimeout, __mPipe, global::System.Net.Http.HttpMethod.");
+				sb.Append(m.HttpMethodName);
+				sb.Append(", ");
+				sb.Append(classDisplay);
+				sb.Append(", ");
+				sb.Append(mNameLit);
+				sb.AppendLine(");");
 			}
 
 			sb.Append("\t\t\t__retryOpts[");
@@ -358,7 +422,7 @@ internal static class ApiGroupScaffoldingEmitter {
 			sb.AppendLine("\t\t}");
 		}
 
-		sb.AppendLine("\t\tvar __built = new BuiltConfig(__pipelines, __retryOpts, __timeoutOpts);");
+		sb.AppendLine("\t\tvar __built = new BuiltConfig(__pipelines, __retryOpts, __timeoutOpts, __useRuntimeDefaultRetry);");
 		sb.AppendLine("\t\tglobal::System.Threading.Interlocked.CompareExchange(ref _config, __built, null);");
 		sb.AppendLine("\t\t_retryOptionsDraft = null;");
 		sb.AppendLine("\t\t_timeoutOptionsDraft = null;");
@@ -514,21 +578,32 @@ internal static class ApiGroupScaffoldingEmitter {
 			}
 
 			if (m.MethodBaseAddress is not null) {
-				sb.Append("\t\treturn ");
-				sb.Append(SymbolDisplay.FormatLiteral(m.MethodBaseAddress + staticPath, true));
-				sb.AppendLine(";");
+				if (m.MethodBaseAddress.Length == 0) {
+					sb.AppendLine("\t\tglobal::RestFetch.ThrowHelper.ThrowMissingBaseAddress();");
+					sb.AppendLine("\t\treturn string.Empty;");
+				} else {
+					sb.Append("\t\treturn ");
+					sb.Append(SymbolDisplay.FormatLiteral(m.MethodBaseAddress + staticPath, true));
+					sb.AppendLine(";");
+				}
 				sb.AppendLine("\t}");
 				return;
 			}
 
 			if (group.ClassBaseAddress is not null) {
-				sb.AppendLine("\t\tvar __clientBase = Client.BaseAddress;");
-				sb.Append("\t\tif (__clientBase is null) return ");
-				sb.Append(SymbolDisplay.FormatLiteral(group.ClassBaseAddress + staticPath, true));
-				sb.AppendLine(";");
-				sb.Append("\t\treturn __clientBase + ");
-				sb.Append(SymbolDisplay.FormatLiteral(staticPath, true));
-				sb.AppendLine(";");
+				if (group.ClassBaseAddress.Length == 0) {
+					sb.Append("\t\treturn global::RestFetch.ThrowHelper.EnsureBaseAddress(Client.BaseAddress) + ");
+					sb.Append(SymbolDisplay.FormatLiteral(staticPath, true));
+					sb.AppendLine(";");
+				} else {
+					sb.AppendLine("\t\tvar __clientBase = Client.BaseAddress;");
+					sb.Append("\t\tif (string.IsNullOrEmpty(__clientBase)) return ");
+					sb.Append(SymbolDisplay.FormatLiteral(group.ClassBaseAddress + staticPath, true));
+					sb.AppendLine(";");
+					sb.Append("\t\treturn __clientBase + ");
+					sb.Append(SymbolDisplay.FormatLiteral(staticPath, true));
+					sb.AppendLine(";");
+				}
 				sb.AppendLine("\t}");
 				return;
 			}
@@ -539,11 +614,12 @@ internal static class ApiGroupScaffoldingEmitter {
 
 		if (!m.IsAbsoluteUrl) {
 			if (m.MethodBaseAddress is not null) {
-				sb.Append("\t\t\t__writer.AppendRaw(");
+				sb.Append("\t\t\t__writer.AppendRaw(global::RestFetch.ThrowHelper.EnsureBaseAddress(");
 				sb.Append(SymbolDisplay.FormatLiteral(m.MethodBaseAddress, true));
-				sb.AppendLine(");");
+				sb.AppendLine("));");
 			} else if (group.ClassBaseAddress is not null) {
-				sb.AppendLine("\t\t\t__writer.AppendRaw(global::RestFetch.ThrowHelper.EnsureBaseAddress(Client.BaseAddress ?? CompileTimeBaseAddress));");
+				sb.AppendLine("\t\t\tvar __effectiveBase = Client.BaseAddress;");
+				sb.AppendLine("\t\t\t__writer.AppendRaw(global::RestFetch.ThrowHelper.EnsureBaseAddress(string.IsNullOrEmpty(__effectiveBase) ? CompileTimeBaseAddress : __effectiveBase));");
 			} else {
 				sb.AppendLine("\t\t\t__writer.AppendRaw(global::RestFetch.ThrowHelper.EnsureBaseAddress(Client.BaseAddress));");
 			}
@@ -621,7 +697,7 @@ internal static class ApiGroupScaffoldingEmitter {
 					sb.Append(", ");
 					sb.Append(q.ParamTypeName);
 					sb.Append(", global::RestFetch.WebUtilities.QueryStringBuilderWriter>(ref __writer, ");
-					sb.Append(q.ValueOnly ? "global::System.ReadOnlySpan<char>.Empty" : $"{SymbolDisplay.FormatLiteral(q.AliasKey, true)}.AsSpan()");
+					sb.Append(q.ValueOnly ? "global::System.ReadOnlySpan<char>.Empty" : $"global::System.MemoryExtensions.AsSpan({SymbolDisplay.FormatLiteral(q.AliasKey, true)})");
 					sb.Append(", ");
 					sb.Append(valExpr);
 					sb.AppendLine(");");
@@ -747,10 +823,12 @@ internal static class ApiGroupScaffoldingEmitter {
 				sb.Append("\t\tif (");
 				sb.Append(dh.ParamName);
 				sb.AppendLine(" is not null) {");
+				sb.AppendLine("\t\t\tvar __clearedKeys = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.OrdinalIgnoreCase);");
 				sb.Append("\t\t\tforeach (var (__hk, __hv) in ");
 				sb.Append(dh.ParamName);
 				sb.AppendLine(") {");
-				sb.AppendLine("\t\t\t\t__headers.Set(__hk, __hv);");
+				sb.AppendLine("\t\t\t\tif (__clearedKeys.Add(__hk)) __headers.Remove(__hk);");
+				sb.AppendLine("\t\t\t\t__headers.Add(__hk, __hv);");
 				sb.AppendLine("\t\t\t}");
 				sb.AppendLine("\t\t}");
 			} else if (dh.IsMediaType) {

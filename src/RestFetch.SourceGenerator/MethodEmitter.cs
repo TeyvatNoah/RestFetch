@@ -87,9 +87,11 @@ internal static class MethodEmitter {
 		EmitContextCreation(ref sb, group, m, returnsAsyncEnumerable: false);
 		EmitSendOrPipeline(ref sb, group, m, isStreaming: false);
 
-		// 对于流式/原始响应, TotalTimeout 仅覆盖到收到响应头(Q17)
+		// 对于流式/原始响应, TotalTimeout 仅覆盖到收到响应头(Q17), 释放后将 __effectiveCt 重置回调用方 CancellationToken
 		if (isStreamOrRaw) {
-			sb.AppendLine("\t\t\tif (__totalCts is not null) { __totalCts.Dispose(); __totalCts = null; __hasTotalTimeout = false; }");
+			sb.Append("\t\t\tif (__totalCts is not null) { __totalCts.Dispose(); __totalCts = null; __hasTotalTimeout = false; __effectiveCt = ");
+			sb.Append(callerCt);
+			sb.AppendLine("; }");
 		}
 
 		// ExceptionFactory (原始响应与 [AllowAnyStatusCode] 跳过)
@@ -104,10 +106,23 @@ internal static class MethodEmitter {
 		} else if (m.Return.Kind == MethodReturnKind.RawResponse) {
 			EmitOnSuccessCall(ref sb, m, "default(object?)", "__effectiveCt");
 			sb.AppendLine("\t\t\t__resourceManager.Absolve(__resp);");
+			sb.AppendLine("\t\t\tif (__resp is global::System.Net.Http.HttpResponseMessage __rawHttpResp && __rawHttpResp.RequestMessage is { } __rawReq) {");
+			sb.AppendLine("\t\t\t\t__resourceManager.Absolve(__rawReq);");
+			sb.AppendLine("\t\t\t\t__attemptRmRef?.Absolve(__rawReq);");
+			sb.AppendLine("\t\t\t\tif (__rawReq.Content is { } __rawReqContent) {");
+			sb.AppendLine("\t\t\t\t\t__resourceManager.Absolve(__rawReqContent);");
+			sb.AppendLine("\t\t\t\t\t__attemptRmRef?.Absolve(__rawReqContent);");
+			sb.AppendLine("\t\t\t\t}");
+			sb.AppendLine("\t\t\t}");
 			sb.AppendLine("\t\t\treturn __resp;");
 		} else if (m.Return.Kind == MethodReturnKind.Stream) {
 			EmitDeserializerCall(ref sb, group, m, "__effectiveCt");
-			EmitOnSuccessCall(ref sb, m, "default(object?)", "__effectiveCt");
+			sb.AppendLine("\t\t\ttry {");
+			EmitOnSuccessCall(ref sb, m, "default(object?)", "__effectiveCt", "\t\t\t\t");
+			sb.AppendLine("\t\t\t} catch {");
+			sb.AppendLine("\t\t\t\t__respBody?.Dispose();");
+			sb.AppendLine("\t\t\t\tthrow;");
+			sb.AppendLine("\t\t\t}");
 			sb.AppendLine("\t\t\t__resourceManager.Absolve(__resp);");
 			sb.AppendLine("\t\t\treturn __respBody!;");
 		} else {
@@ -143,7 +158,9 @@ internal static class MethodEmitter {
 			sb.Append(m.TypeArguments);
 			sb.Append('(');
 			EmitStreamCallArgs(ref sb, m, "__ct");
-			sb.AppendLine("));");
+			sb.Append("), ");
+			sb.Append(callerCt);
+			sb.AppendLine(");");
 		} else {
 			sb.Append("\t\treturn new global::RestFetch.SingleUseAsyncEnumerable<");
 			sb.Append(m.Return.InnerTypeName);
@@ -202,6 +219,9 @@ internal static class MethodEmitter {
 		sb.Append("\t\t");
 		sb.Append(group.ResponseTypeName);
 		sb.AppendLine("? __resp = default;");
+		sb.Append("\t\tglobal::System.Collections.Generic.IAsyncEnumerator<global::RestFetch.WebUtilities.SseEventResult<");
+		sb.Append(GetStreamingElementTypeName(m));
+		sb.AppendLine(">> __enumerator = default!;");
 
 		sb.AppendLine("\t\ttry {");
 		sb.AppendLine("\t\t\ttry {");
@@ -227,7 +247,10 @@ internal static class MethodEmitter {
 			EmitExceptionFactoryCall(ref sb, group, m, "__effectiveCt", "\t\t\t\t");
 		}
 		EmitOnSuccessCall(ref sb, m, "default(object?)", "__effectiveCt", "\t\t\t\t");
-		sb.AppendLine("\t\t\t\tif (__totalCts is not null) { __totalCts.Dispose(); __totalCts = null; __hasTotalTimeout = false; }");
+		sb.AppendLine("\t\t\t\tif (__totalCts is not null) { __totalCts.Dispose(); __totalCts = null; __hasTotalTimeout = false; __effectiveCt = __streamCt; }");
+		sb.Append("\t\t\t\t__enumerator = ");
+		EmitStreamingDeserializerCall(ref sb, group, m, "__streamCt");
+		sb.AppendLine(".GetAsyncEnumerator(__streamCt);");
 
 		sb.AppendLine("\t\t\t} catch (global::System.Exception __ex) {");
 		sb.AppendLine("\t\t\t\t__failed = true;");
@@ -241,9 +264,6 @@ internal static class MethodEmitter {
 		sb.AppendLine("\t\t\t}");
 
 		// 进入流式迭代(严禁 yield return 放在 try-catch 内)
-		sb.Append("\t\t\tvar __enumerator = ");
-		EmitStreamingDeserializerCall(ref sb, group, m, "__streamCt");
-		sb.AppendLine(".GetAsyncEnumerator(__streamCt);");
 		sb.AppendLine("\t\t\ttry {");
 		sb.AppendLine("\t\t\t\twhile (true) {");
 		sb.AppendLine("\t\t\t\t\tbool __moved;");
@@ -302,6 +322,26 @@ internal static class MethodEmitter {
 		sb.AppendLine("\t\t\tif (__failed) __resourceManager.DisposeOnError(); else __resourceManager.Dispose();");
 		sb.AppendLine("\t\t}");
 		sb.AppendLine("\t}");
+	}
+
+	private static string GetStreamingElementTypeName(MethodModel m) {
+		var r = m.Return;
+		var nullablePayload = r.IsPayloadValueType ? r.PayloadTypeName : $"{r.PayloadTypeName}?";
+		return r.Kind switch {
+			MethodReturnKind.SseString => "string?",
+			MethodReturnKind.SseJsonNode => "global::System.Text.Json.Nodes.JsonNode?",
+			MethodReturnKind.SseJsonDocument => "global::System.Text.Json.JsonDocument?",
+			MethodReturnKind.SseEvent => "global::RestFetch.WebUtilities.SseEvent",
+			MethodReturnKind.SseEventString => "global::RestFetch.WebUtilities.SseEvent<string?>",
+			MethodReturnKind.SseEventJsonNode => "global::RestFetch.WebUtilities.SseEvent<global::System.Text.Json.Nodes.JsonNode?>",
+			MethodReturnKind.SseEventJsonDocument => "global::RestFetch.WebUtilities.SseEvent<global::System.Text.Json.JsonDocument?>",
+			MethodReturnKind.SseEventJson => $"global::RestFetch.WebUtilities.SseEvent<{nullablePayload}>",
+			MethodReturnKind.SseItemString => "global::System.Net.ServerSentEvents.SseItem<string?>",
+			MethodReturnKind.SseItemJsonNode => "global::System.Net.ServerSentEvents.SseItem<global::System.Text.Json.Nodes.JsonNode?>",
+			MethodReturnKind.SseItemJsonDocument => "global::System.Net.ServerSentEvents.SseItem<global::System.Text.Json.JsonDocument?>",
+			MethodReturnKind.SseItemJson => $"global::System.Net.ServerSentEvents.SseItem<{nullablePayload}>",
+			_ => nullablePayload
+		};
 	}
 
 	private static void EmitStreamCallArgs(ref Utf16ValueStringBuilder sb, MethodModel m, string ctArg) {
@@ -441,43 +481,75 @@ internal static class MethodEmitter {
 
 	private static void EmitSendOrPipeline(ref Utf16ValueStringBuilder sb, ApiGroupModel group, MethodModel m, bool isStreaming, string indent = "\t\t\t") {
 		var resp = group.ResponseTypeName;
-		var effPred = m.MethodRetry?.PredicateTypeName
-			?? group.ClassRetry?.PredicateTypeName
-			?? group.DefaultRetryPredicateTypeName;
+		var defaultPred = group.DefaultRetryPredicateTypeName ?? $"global::RestFetch.NoOpRetryPredicate<{resp}>";
+		var compileWinner = m.MethodRetry ?? group.ClassRetry;
+		var compilePred = compileWinner?.PredicateTypeName ?? defaultPred;
 
 		sb.Append(indent);
 		sb.Append("var __retryOpts = __config.RetryOptions[");
 		sb.Append(m.SlotIndex);
 		sb.AppendLine("];");
 
-		// 前置 Retry 安全校验(每请求、正确单态化, Q5 / ADR-0001)
+		// 前置 Retry 安全校验(每请求、正确单态化, Q5 / ADR-0001, 且严格遵守覆盖而非合并)
 		sb.Append(indent);
 		sb.AppendLine("if (__retryOpts is not null) {");
-		if (effPred is not null) {
+		sb.Append(indent);
+		sb.AppendLine("\tif (__retryOpts.ValidateHttpMethod is not null) __retryOpts.ValidateHttpMethod(__context.HttpMethod, __retryOpts, __context);");
+		if (compilePred != defaultPred) {
 			sb.Append(indent);
-			sb.AppendLine("\tif (__retryOpts.ValidateHttpMethod is not null) __retryOpts.ValidateHttpMethod(__context.HttpMethod, __retryOpts, __context);");
-			sb.Append(indent);
-			sb.Append("\telse global::RestFetch.RetryPredicateHelper.ValidateHttpMethod<");
-			sb.Append(effPred);
+			sb.Append("\telse if (__config.UseRuntimeDefaultRetry[");
+			sb.Append(m.SlotIndex);
+			sb.Append("]) global::RestFetch.RetryPredicateHelper.ValidateHttpMethod<");
+			sb.Append(defaultPred);
 			sb.Append(", ");
 			sb.Append(resp);
 			sb.AppendLine(">(__context.HttpMethod, __retryOpts, __context);");
+			sb.Append(indent);
+			sb.Append("\telse global::RestFetch.RetryPredicateHelper.ValidateHttpMethod<");
+			sb.Append(compilePred);
+			sb.Append(", ");
+			sb.Append(resp);
+			sb.AppendLine(">(__context.HttpMethod, __retryOpts, __context);");
+		} else {
+			sb.Append(indent);
+			sb.Append("\telse global::RestFetch.RetryPredicateHelper.ValidateHttpMethod<");
+			sb.Append(defaultPred);
+			sb.Append(", ");
+			sb.Append(resp);
+			sb.AppendLine(">(__context.HttpMethod, __retryOpts, __context);");
+		}
 
-			if (m.Body is not null) {
+		if (m.Body is not null) {
+			sb.Append(indent);
+			sb.Append("\tif (__retryOpts.ValidateRequestBody is not null) __retryOpts.ValidateRequestBody(");
+			sb.Append(m.Body.ParamName);
+			sb.AppendLine(", __retryOpts, __context);");
+			if (compilePred != defaultPred) {
 				sb.Append(indent);
-				sb.Append("\tif (__retryOpts.ValidateRequestBody is not null) __retryOpts.ValidateRequestBody(");
+				sb.Append("\telse if (__config.UseRuntimeDefaultRetry[");
+				sb.Append(m.SlotIndex);
+				sb.Append("]) ");
+				sb.Append(defaultPred);
+				sb.Append(".ValidateRequestBody(");
 				sb.Append(m.Body.ParamName);
 				sb.AppendLine(", __retryOpts, __context);");
 				sb.Append(indent);
 				sb.Append("\telse ");
-				sb.Append(effPred);
+				sb.Append(compilePred);
 				sb.Append(".ValidateRequestBody(");
 				sb.Append(m.Body.ParamName);
 				sb.AppendLine(", __retryOpts, __context);");
 			} else {
 				sb.Append(indent);
-				sb.AppendLine("\tif (__retryOpts.ValidateRequestBody is not null) __retryOpts.ValidateRequestBody(null, __retryOpts, __context);");
+				sb.Append("\telse ");
+				sb.Append(defaultPred);
+				sb.Append(".ValidateRequestBody(");
+				sb.Append(m.Body.ParamName);
+				sb.AppendLine(", __retryOpts, __context);");
 			}
+		} else {
+			sb.Append(indent);
+			sb.AppendLine("\tif (__retryOpts.ValidateRequestBody is not null) __retryOpts.ValidateRequestBody(null, __retryOpts, __context);");
 		}
 		sb.Append(indent);
 		sb.AppendLine("}");
@@ -490,6 +562,10 @@ internal static class MethodEmitter {
 			sb.Append(indent);
 			sb.Append(resp);
 			sb.AppendLine(" __resp;");
+			if (m.Return.Kind == MethodReturnKind.RawResponse) {
+				sb.Append(indent);
+				sb.AppendLine("global::RestFetch.ResourceManager? __attemptRmRef = null;");
+			}
 		}
 
 		// 零配置快速路径: 不进 Polly, 不借 ResilienceContext
@@ -513,10 +589,14 @@ internal static class MethodEmitter {
 		sb.AppendLine("\tvar __headerSnap = __context.Headers?.CaptureSnapshot() ?? default;");
 		sb.Append(indent);
 		sb.AppendLine("\tvar __attemptRm = new global::RestFetch.ResourceManager(__resourceManager);");
+		if (!isStreaming && m.Return.Kind == MethodReturnKind.RawResponse) {
+			sb.Append(indent);
+			sb.AppendLine("\t__attemptRmRef = __attemptRm;");
+		}
 		sb.Append(indent);
 		sb.AppendLine("\t__resourceManager.TakeOwnership(__attemptRm);");
 		sb.Append(indent);
-		sb.AppendLine("\tvar __attemptState = new global::RestFetch.AttemptExecutionState { HasTotalTimeout = __hasTotalTimeout, TotalDeadlineTimestamp = __totalDeadline, TotalTimeout = __totalTimeout };");
+		sb.AppendLine("\tvar __attemptState = new global::RestFetch.AttemptExecutionState { HasTotalTimeout = __hasTotalTimeout, TotalDeadlineTimestamp = __totalDeadline, TotalTimeout = __totalTimeout, AttemptResourceManager = __attemptRm };");
 		sb.Append(indent);
 		sb.AppendLine("\tvar __attemptNum = 0;");
 		sb.Append(indent);
@@ -715,25 +795,13 @@ internal static class MethodEmitter {
 		}
 
 		sb.Append(indent);
-		sb.AppendLine("\ttry {");
-		sb.Append(indent);
-		sb.Append("\t\t__attemptResp = await Client.SendAsync<");
+		sb.Append("\t__attemptResp = await Client.SendAsync<");
 		sb.Append(transportBodyType);
 		sb.Append(">(__body, __context, ");
 		sb.Append(rmVar);
 		sb.Append(", __attemptCt)");
 		sb.Append(sendCfgAwait);
 		sb.AppendLine(";");
-		sb.Append(indent);
-		sb.Append("\t} catch (global::System.OperationCanceledException __oce) when (__attemptCts is not null && __attemptCts.IsCancellationRequested && !");
-		sb.Append(ctVar);
-		sb.AppendLine(".IsCancellationRequested) {");
-		sb.Append(indent);
-		sb.AppendLine("\t\tglobal::RestFetch.ThrowHelper.ThrowTimeout(__context.MethodName, __context.Id, __attemptTimeout, isAttemptTimeout: true, __oce);");
-		sb.Append(indent);
-		sb.AppendLine("\t\tthrow;");
-		sb.Append(indent);
-		sb.AppendLine("\t}");
 
 		if (attemptStateVar is not null) {
 			sb.Append(indent);
@@ -755,6 +823,14 @@ internal static class MethodEmitter {
 			sb.AppendLine(";");
 		}
 
+		sb.Append(indent);
+		sb.Append("} catch (global::System.OperationCanceledException __oce) when (__attemptCts is not null && __attemptCts.IsCancellationRequested && !");
+		sb.Append(ctVar);
+		sb.AppendLine(".IsCancellationRequested) {");
+		sb.Append(indent);
+		sb.AppendLine("\tglobal::RestFetch.ThrowHelper.ThrowTimeout(__context.MethodName, __context.Id, __attemptTimeout, isAttemptTimeout: true, __oce);");
+		sb.Append(indent);
+		sb.AppendLine("\tthrow;");
 		sb.Append(indent);
 		sb.AppendLine("} finally {");
 		sb.Append(indent);

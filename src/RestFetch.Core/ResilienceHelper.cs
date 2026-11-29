@@ -134,7 +134,18 @@ public static class ResilienceHelper {
 
 				return ValueTask.FromResult<TimeSpan?>(null);
 			},
-			OnRetry = onRetry
+			OnRetry = async args => {
+				try {
+					if (onRetry is not null) {
+						await onRetry(args).ConfigureAwait(false);
+					}
+				} finally {
+					// ADR-0002: 失败尝试的中间资源必须在 IOnRetry 之后、退避延迟之前释放并 Reset()
+					if (args.Context.Properties.TryGetValue(AttemptStateKey, out var state)) {
+						state.AttemptResourceManager?.Reset(swallowExceptions: true);
+					}
+				}
+			}
 		};
 	}
 

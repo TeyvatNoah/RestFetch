@@ -1485,8 +1485,6 @@ internal static class ModelExtractor {
 				serializerTypeName = "global::RestFetch.RequestBodySerializer.ByteMemory";
 			} else if (IsFileUploadType(nonNullParamType)) {
 				serializerTypeName = "global::RestFetch.RequestBodySerializer.MultipartFormData";
-			} else if (IsFormCollectionType(nonNullParamType)) {
-				serializerTypeName = "global::RestFetch.RequestBodySerializer.Form";
 			} else {
 				if (nonNullParamType.SpecialType == SpecialType.System_Object
 					|| (nonNullParamType.TypeKind == TypeKind.Class
@@ -1509,7 +1507,7 @@ internal static class ModelExtractor {
 		return new BodyParamSpec(
 			ParamIndex: index,
 			ParamName: p.Name,
-			ParamTypeName: nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+			ParamTypeName: nonNullParamType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(s_fullyQualifiedFormat),
 			JsonBodyInnerTypeName: jsonBodyInnerTypeName,
 			IsJsonBody: isJsonBody,
 			IsNullable: paramType.IsReferenceType || isNullableValueType,
@@ -1608,6 +1606,7 @@ internal static class ModelExtractor {
 				FullReturnTypeName: fullRetName,
 				InnerTypeName: "void",
 				PayloadTypeName: "void",
+				IsPayloadValueType: false,
 				IsInnerNullable: false,
 				IsInnerGenericParam: false,
 				NeedsNullCheck: false,
@@ -1626,6 +1625,7 @@ internal static class ModelExtractor {
 		var nonNullInner = StripNullable(innerType);
 		var innerTypeName = innerType.ToDisplayString(s_fullyQualifiedFormat);
 		var nonNullInnerName = nonNullInner.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+		var isInnerValueType = nonNullInner.IsValueType;
 		var isInnerGenericParam = nonNullInner.TypeKind == TypeKind.TypeParameter;
 		var isStreaming = wrapper is MethodWrapperKind.AsyncEnumerable or MethodWrapperKind.Observable;
 		var wrapperEnumName = wrapper switch {
@@ -1641,7 +1641,7 @@ internal static class ModelExtractor {
 			if (isStreaming) {
 				if (TryMatchAsyncEnumDeserializer(customDeserializer, responseType, nonNullInner, compilation, out var useGeneric)) {
 					return new ReturnSpec(
-						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam,
 						NeedsNullCheck: false, skipNullableCheck, configureAwait,
 						MethodReturnKind.CustomAsyncEnumerableDeserializer, wrapper, "SseData", wrapperEnumName,
 						customDeserializer.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
@@ -1651,9 +1651,9 @@ internal static class ModelExtractor {
 				return null;
 			} else {
 				if (TryMatchBodyDeserializer(customDeserializer, responseType, nonNullInner, compilation, out var useGeneric)) {
-					var needsNullCheck = !skipNullableCheck && !isInnerNullable && nonNullInner.IsReferenceType;
+					var needsNullCheck = !skipNullableCheck && !isInnerNullable && !nonNullInner.IsValueType;
 					return new ReturnSpec(
-						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam,
 						needsNullCheck, skipNullableCheck, configureAwait,
 						MethodReturnKind.CustomDeserializer, wrapper, "Other", wrapperEnumName,
 						customDeserializer.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
@@ -1667,7 +1667,7 @@ internal static class ModelExtractor {
 		// 原始响应 TResponse
 		if (!isStreaming && SymbolEqualityComparer.Default.Equals(nonNullInner, responseType)) {
 			return new ReturnSpec(
-				fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+				fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam,
 				NeedsNullCheck: false, skipNullableCheck, configureAwait,
 				MethodReturnKind.RawResponse, wrapper, "RawResponse", wrapperEnumName,
 				null, false, null);
@@ -1678,16 +1678,16 @@ internal static class ModelExtractor {
 			if (isStreaming && classConfig.DefaultSimpleAsyncEnumerableDeserializer is { } defaultAsyncDeser) {
 				if (TryMatchAsyncEnumDeserializer(defaultAsyncDeser, responseType, nonNullInner, compilation, out var useGeneric)) {
 					return new ReturnSpec(
-						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam,
 						NeedsNullCheck: false, skipNullableCheck, configureAwait,
 						MethodReturnKind.CustomAsyncEnumerableDeserializer, wrapper, "SseData", wrapperEnumName,
 						defaultAsyncDeser.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
 				}
 			} else if (!isStreaming && classConfig.DefaultSimpleResponseDeserializer is { } defaultRespDeser) {
 				if (TryMatchBodyDeserializer(defaultRespDeser, responseType, nonNullInner, compilation, out var useGeneric)) {
-					var needsNullCheck = !skipNullableCheck && !isInnerNullable && nonNullInner.IsReferenceType;
+					var needsNullCheck = !skipNullableCheck && !isInnerNullable && !nonNullInner.IsValueType;
 					return new ReturnSpec(
-						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam,
 						needsNullCheck, skipNullableCheck, configureAwait,
 						MethodReturnKind.CustomDeserializer, wrapper, "Other", wrapperEnumName,
 						defaultRespDeser.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
@@ -1704,21 +1704,21 @@ internal static class ModelExtractor {
 
 		// 常规 Task<T> / ValueTask<T> 内置返回类型
 		if (nonNullInnerName is "global::System.IO.Stream" or "global::RestFetch.ResponseStream") {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.Stream, wrapper, "Stream", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.Stream, wrapper, "Stream", wrapperEnumName, null, false, null);
 		}
 
-		var needsNull = !skipNullableCheck && !isInnerNullable && nonNullInner.IsReferenceType;
+		var needsNull = !skipNullableCheck && !isInnerNullable && !nonNullInner.IsValueType;
 
 		if (nonNullInner.SpecialType == SpecialType.System_String) {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.String, wrapper, "Text", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.String, wrapper, "Text", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInnerName == "global::System.Text.Json.Nodes.JsonNode") {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.JsonNode, wrapper, "JsonNode", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.JsonNode, wrapper, "JsonNode", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInnerName == "global::System.Text.Json.JsonDocument") {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.JsonDocument, wrapper, "JsonDocument", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.JsonDocument, wrapper, "JsonDocument", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInner is INamedTypeSymbol { OriginalDefinition: { Name: "ApiResponse", Arity: 1 } } apiRespSym
@@ -1738,10 +1738,10 @@ internal static class ModelExtractor {
 						? MethodReturnKind.ApiResponseJsonDocument
 						: MethodReturnKind.ApiResponseJson;
 
-			return new ReturnSpec(fullRetName, innerTypeName, payloadName, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "ApiResponse", wrapperEnumName, null, false, jsonContextTypeName);
+			return new ReturnSpec(fullRetName, innerTypeName, payloadName, payloadSym.IsValueType, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "ApiResponse", wrapperEnumName, null, false, jsonContextTypeName);
 		}
 
-		return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.Json, wrapper, "Other", wrapperEnumName, null, true, jsonContextTypeName);
+		return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.Json, wrapper, "Other", wrapperEnumName, null, true, jsonContextTypeName);
 	}
 
 	private static ReturnSpec ClassifyStreamingReturn(
@@ -1757,19 +1757,19 @@ internal static class ModelExtractor {
 		string wrapperEnumName,
 		string? jsonContextTypeName) {
 		if (nonNullInner.SpecialType == SpecialType.System_String) {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseString, wrapper, "SseData", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, false, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseString, wrapper, "SseData", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInnerName == "global::System.Text.Json.Nodes.JsonNode") {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseJsonNode, wrapper, "SseData", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, false, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseJsonNode, wrapper, "SseData", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInnerName == "global::System.Text.Json.JsonDocument") {
-			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseJsonDocument, wrapper, "SseData", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, false, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.SseJsonDocument, wrapper, "SseData", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInnerName == "global::RestFetch.WebUtilities.SseEvent") {
-			return new ReturnSpec(fullRetName, innerTypeName, "string", isInnerNullable, false, false, skipNullableCheck, configureAwait, MethodReturnKind.SseEvent, wrapper, "SseEvent", wrapperEnumName, null, false, null);
+			return new ReturnSpec(fullRetName, innerTypeName, "string", false, isInnerNullable, false, false, skipNullableCheck, configureAwait, MethodReturnKind.SseEvent, wrapper, "SseEvent", wrapperEnumName, null, false, null);
 		}
 
 		if (nonNullInner is INamedTypeSymbol { OriginalDefinition: { Name: "SseEvent", Arity: 1 } } sseEv
@@ -1783,7 +1783,7 @@ internal static class ModelExtractor {
 					: payloadName == "global::System.Text.Json.JsonDocument"
 						? MethodReturnKind.SseEventJsonDocument
 						: MethodReturnKind.SseEventJson;
-			return new ReturnSpec(fullRetName, innerTypeName, payloadName, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "SseEvent", wrapperEnumName, null, false, jsonContextTypeName);
+			return new ReturnSpec(fullRetName, innerTypeName, payloadName, payloadSym.IsValueType, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "SseEvent", wrapperEnumName, null, false, jsonContextTypeName);
 		}
 
 		if (nonNullInner is INamedTypeSymbol { OriginalDefinition: { Name: "SseItem", Arity: 1 } } sseItem
@@ -1797,10 +1797,10 @@ internal static class ModelExtractor {
 					: payloadName == "global::System.Text.Json.JsonDocument"
 						? MethodReturnKind.SseItemJsonDocument
 						: MethodReturnKind.SseItemJson;
-			return new ReturnSpec(fullRetName, innerTypeName, payloadName, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "SseItem", wrapperEnumName, null, false, jsonContextTypeName);
+			return new ReturnSpec(fullRetName, innerTypeName, payloadName, payloadSym.IsValueType, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "SseItem", wrapperEnumName, null, false, jsonContextTypeName);
 		}
 
-		return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.AsyncEnumerableJsonOrSse, wrapper, "SseData", wrapperEnumName, null, true, jsonContextTypeName);
+		return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, nonNullInner.IsValueType, isInnerNullable, isInnerGenericParam, false, skipNullableCheck, configureAwait, MethodReturnKind.AsyncEnumerableJsonOrSse, wrapper, "SseData", wrapperEnumName, null, true, jsonContextTypeName);
 	}
 
 	private static RetrySpec ParseRetryAttribute(
@@ -1811,15 +1811,19 @@ internal static class ModelExtractor {
 		LocationInfo? loc,
 		List<DiagnosticInfo>? diagnostics) {
 		int? maxAttempts = null;
-		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is int ctorMax && ctorMax >= 0) {
-			maxAttempts = ctorMax;
+		var ignore = false;
+		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is int ctorMax) {
+			if (ctorMax == 0) {
+				ignore = true;
+			} else if (ctorMax > 0) {
+				maxAttempts = ctorMax;
+			}
 		}
 
 		double? delay = null;
 		double? maxDelay = null;
 		bool? useJitter = null;
 		var backoffExpr = "global::Polly.DelayBackoffType.Constant";
-		var ignore = false;
 		var allowUnsafeMethod = false;
 		var allowUnsafeBody = false;
 		string? predicateTypeName = null;
@@ -1828,7 +1832,14 @@ internal static class ModelExtractor {
 		foreach (var named in attr.NamedArguments) {
 			switch (named.Key) {
 				case "MaxRetryAttempts":
-					if (named.Value.Value is int ma && ma >= 0) maxAttempts = ma;
+					if (named.Value.Value is int ma) {
+						if (ma == 0) {
+							ignore = true;
+							maxAttempts = null;
+						} else if (ma > 0) {
+							maxAttempts = ma;
+						}
+					}
 					break;
 				case "Delay":
 					if (named.Value.Value is double d && d >= 0) delay = d;

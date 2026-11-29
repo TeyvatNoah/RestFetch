@@ -155,6 +155,7 @@ internal sealed record ReturnSpec(
 	string FullReturnTypeName,
 	string InnerTypeName,
 	string PayloadTypeName,
+	bool IsPayloadValueType,
 	bool IsInnerNullable,
 	bool IsInnerGenericParam,
 	bool NeedsNullCheck,
