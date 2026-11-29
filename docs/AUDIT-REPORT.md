@@ -2,11 +2,13 @@
 
 > **审查日期**：2026-11-29  
 > **审查范围**：`/docs` 全部设计文档、ADR `0001`–`0012`、`GLOSSARY.md`、`API.md` 与 `src/`、`native/` 全量实现代码。  
-> **复现测试**：所有可单元测试复现的问题均已固化至 [`src/RestFetch.Tests/AuditReproTests.cs`](../src/RestFetch.Tests/AuditReproTests.cs)（共 **32** 条独立回归用例）。  
-> **当前处置状态（2026-11-29 已闭环）**：
-> - **第一类（旧文档未同步）**：`DOC-01`–`DOC-04`、`DOC-06`–`DOC-14` 已全部标注为**文档未同步**并完成文档对齐（提交 `6b4e278`）；
-> - **第二类（设计权衡拍板）**：`ISSUE-04` 确立为**形态 1**（`JsonContext` 仅作纯 AOT 元数据 `IJsonTypeInfoResolver`，并移除 `#if DEBUG WriteIndented = true` 分歧，提交 `d147a6b` / `c05f48b`）；`DOC-05` + `ISSUE-11` 取消 `Form` 自动路由并保留 `FileInfo`/`RestFetchFileInfo` 自动路由 `MultipartFormData`（提交 `6b4e278` / `1844f72`）；`ISSUE-20` 返回原始 `HttpResponseMessage` 时豁免请求对象与内容释放（提交 `1844f72`）；
-> - **第三类（全部 P0/P1/P2 代码缺陷）**：已分批修复完成（提交 `c7ac76b`、`564f03f`、`d147a6b`、`1844f72`、`47158fe`），全部回归测试 **150 / 150 通过**（提交 `ace5abf`），Release/Debug 构建 **0 Warning / 0 Error**。
+> **复现测试**：所有可单元测试复现的问题均已固化至 [`src/RestFetch.Tests/AuditReproTests.cs`](../src/RestFetch.Tests/AuditReproTests.cs)（共 **38** 条独立回归用例）。  
+> **当前处置状态（两轮均已闭环）**：
+> - **第一轮处置（2026-11-29 已闭环）**：
+>   - **第一类（旧文档未同步）**：`DOC-01`–`DOC-04`、`DOC-06`–`DOC-14` 已全部标注为**文档未同步**并完成文档对齐（提交 `6b4e278`）；
+>   - **第二类（设计权衡拍板）**：`ISSUE-04` 确立为**形态 1**（`JsonContext` 仅作纯 AOT 元数据 `IJsonTypeInfoResolver`，并移除 `#if DEBUG WriteIndented = true` 分歧，提交 `d147a6b` / `c05f48b`）；`DOC-05` + `ISSUE-11` 取消 `Form` 自动路由并保留 `FileInfo`/`RestFetchFileInfo` 自动路由 `MultipartFormData`（提交 `6b4e278` / `1844f72`）；`ISSUE-20` 返回原始 `HttpResponseMessage` 时豁免请求对象与内容释放（提交 `1844f72`）；
+>   - **第三类（全部 P0/P1/P2 代码缺陷）**：已分批修复完成（提交 `c7ac76b`、`564f03f`、`d147a6b`、`1844f72`、`47158fe`），第一轮回归测试 **150 / 150 通过**（提交 `ace5abf`），Release/Debug 构建 **0 Warning / 0 Error**。
+> - **第二轮复查与处置（2026-11-30 已闭环）**：针对第一轮修复提交的逐行复核提出 `ISSUE-27`–`ISSUE-32`；经双方核验，其中 **2 处确认为审计误判并撤回**（`ISSUE-28` 与 `ISSUE-32.3` 后半句），其余全部实质问题（`ISSUE-27`、`29`、`30`、`31`、`32.1`、`32.2`、`32.3` 前半句）已修复闭环（提交 `272986d`、`1c50998`、`1bbe9dc`、`9d87546`），全量回归测试 **156 / 156 通过**（仅留 1 处 `[Retry(..., MaxDelay = 0)]` 编译期/运行时边界注记）。
 
 ---
 
@@ -25,7 +27,7 @@
 # 确认原有 118 个测试全部绿色（未受影响）
 dotnet test src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "FullyQualifiedName!~AuditReproTests"
 
-# 运行 32 条审查复现测试（当前 32/32 失败并精确暴露缺陷；修复后应转为全部通过）
+# 运行全部 38 条审查回归测试（均已转绿）
 dotnet test src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "FullyQualifiedName~AuditReproTests"
 ```
 
@@ -421,8 +423,86 @@ dotnet test src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "Full
 | 文档同步 | `6b4e278` | 对齐全部旧文档未同步项（`DOC-01`–`DOC-14`） |
 | 原生传输层 FFI 与处理器 | `c7ac76b`、`564f03f` | `ISSUE-19a/b`、`ISSUE-24`、`ISSUE-26.5`（Hyper/Impersonate `SafeHandle`、槽位锁与 generation 校验、FFI 异常边界、`InTransport` 隔离、`Retry-After`、DI 注册对齐） |
 | 核心运行时与 WebUtilities | `d147a6b` | `ISSUE-03a`、`04`（去 `#if DEBUG` 缩进）、`05`、`06`、`12`–`17`、`26.1`–`26.3`、`26.5`（`HeaderSnapshot`） |
-| 源生成器 P0/P1 | `1844f72` | `ISSUE-01`、`02`、`03b`、`07`–`11`、`18g`、`20`、`21`、`23`、`26.5`（流式 `OnSuccess` 异常释放） |
+| 源生成器 P0/P1 | `1844f72` | `ISSUE-01`、`02`、`03b`、`07`–`11`、`18g`、`20`、`21`、`23`、`25`、`26.5`（流式 `OnSuccess` 异常释放） |
 | 源生成器 P2 诊断与边界 | `47158fe` | `ISSUE-18a`–`18f`、`22`、`26.5`（新增 `RF0028`–`RF0030`，修正 `RetryExample.cs`） |
 | 形态 1 文档与回归测试 | `c05f48b`、`ace5abf` | 形态 1 `JsonContext` 契约文档/XML 注释、`RF0028`–`RF0030` 诊断文档、32 条 `AuditReproTests` 回归用例（Release/Debug **0 Warning / 0 Error**，全量 **150/150 Passed**） |
 
 > 注：`ISSUE-26.4`（`ResilienceHelper.BuildMethodPipeline<TResponse>` 上的 `[DynamicallyAccessedMembers(All)]`）经构建实测系 Polly v8 `AddRetry<TResult>` 的 `IL2091` 强约束要求，属上游依赖限制故予以保留。
+
+---
+
+## 第三部分：第二轮复查发现与闭环记录（2026-11-30）
+
+针对 `6b4e278`–`7653fa1` 修复提交的逐行复核确认第一轮 150/150 回归测试均已通过，同时提出以下 6 项发现。经复核确认其中 **2 处属审计误判（已撤回）**，其余 **5 项实质缺陷与边界项均已修复闭环**（提交 `272986d`、`1c50998`、`1bbe9dc`、`9d87546`）。
+
+### P0 — 严重缺陷（内存泄漏 / FFI 并发安全）
+
+#### ISSUE-27：重试失败尝试返回的 `TResponse` 从未释放，且 `AfterResponse` 抛异常时 `__attemptResp` 泄漏
+- **处置结论**：**已修复并验证通过**（提交 `1bbe9dc`、`9d87546`；回归测试 `AuditReproTests.Issue27RetryDisposesFailedAttemptResponseAndAfterResponseThrowDisposesResponse`）。
+- **涉及位置**：
+  - [`src/RestFetch.Core/ResilienceHelper.cs:137-148`](../src/RestFetch.Core/ResilienceHelper.cs#L137-L148)
+  - [`src/RestFetch.SourceGenerator/MethodEmitter.cs:611-642, 798-824`](../src/RestFetch.SourceGenerator/MethodEmitter.cs#L611-L642)
+- **根因分析**：
+  1. `HttpClientProxy` / `HyperProxy` / `ImpersonateProxy` 的 `SendAsync` 均不把返回的 `TResponse` 注册进 `__attemptRm`；`MethodEmitter` 直到 `__pipeline.ExecuteAsync(...)` 返回最终获胜响应后才调用 `__resourceManager.TakeOwnership(__resp)`（`:641`）。
+  2. `ResilienceHelper.cs:137-148` 的 `OnRetry` 包装器在 `finally` 中仅执行 `state.AttemptResourceManager?.Reset(swallowExceptions: true)`，**未调用 `args.Outcome.Result?.Dispose()`**。
+  3. 每次 HTTP 状态码触发重试（如 `503` / `429` / `502`）时，失败尝试的响应对象均未释放：对 `HttpResponseMessage` 会泄漏响应流与底层连接槽位直至 GC；对**没有终结器**的 `HyperResponse` / `ImpersonateResponse`，`Dispose()` 是调用 `rf_*_response_free` 的唯一途径，每次重试都会导致**永久性 Rust 原生堆内存泄漏**。
+  4. 同理，在 `MethodEmitter.cs:798-824`（含无重试快速路径），若 `AfterResponse` Hook 抛出异常，`__attemptResp` 尚未移交给 `__resourceManager`，也会泄漏未释放。
+
+#### ISSUE-28（已核实为审计误判，撤回）：`AttemptExecutionState.InTransport` 在 `SendAsync` 抛异常后未重置
+- **核实结论**：**审计误判，已撤回（保留编号与回归用例以便追溯）**。  
+  核对 [`src/RestFetch.SourceGenerator/MethodEmitter.cs:696-701`](../src/RestFetch.SourceGenerator/MethodEmitter.cs#L696-L701)，`EmitSingleAttemptBody` 入口在请求体序列化与 `BeforeSend` 之前早已存在 `attemptStateVar.InTransport = false;` 重置逻辑；第二轮审查仅检查了第 790–811 行而漏看了同一方法入口处的第 696–701 行。提交 `9d87546` 补充的 `AuditReproTests.Issue28InTransportResetOnRetryPreventsBeforeSendExceptionRetry` 在不改动生产代码的前提下直接通过。
+
+#### ISSUE-29：`HyperResponse._handle` / `ImpersonateResponse._handle` 仍为裸 `nint`，并发流式读取与 `Dispose()` 存在 Native UAF（附 FFI 回调加固项）
+- **处置结论**：**已修复并验证通过**（提交 `272986d`、`1c50998`）。已引入 `HyperResponseHandle` / `ImpersonateResponseHandle`（`SafeHandle`）保护 `TryGetHeaderValue`、`SnapshotHeaders`、`ReadStreamChunkAsync`；两侧 `InflightOperationTable.cs` 的回调均改为非阻塞 `ctReg.Unregister()` 并置于 `try/finally` 中确保 `MemoryHandle` 与槽位释放。
+- **涉及位置**：
+  - [`src/RestFetch.Transport.Hyper/HyperResponse.cs:16, 189-215, 250-255`](../src/RestFetch.Transport.Hyper/HyperResponse.cs#L189-L215)
+  - [`src/RestFetch.Transport.Impersonate/ImpersonateResponse.cs:185-251`](../src/RestFetch.Transport.Impersonate/ImpersonateResponse.cs#L185-L251)
+  - [`src/RestFetch.Transport.Hyper/InflightOperationTable.cs:420-485`](../src/RestFetch.Transport.Hyper/InflightOperationTable.cs#L420-L485)（及 `RestFetch.Transport.Impersonate/InflightOperationTable.cs` 对应位置）
+- **根因分析**：
+  1. `HyperProxy._client` 与 `ImpersonateProxy._client` 已用 `SafeHandle` 保护，但 `HyperResponse._handle` 与 `ImpersonateResponse._handle` 仍是裸 `nint`。`ReadStreamChunkAsync` 读取 `handle` 后传入 `NativeMethods.BodyRead(rawClient, handle, ...)`（Rust 侧 `lib.rs:218` 解引用 `&*(resp_ptr as *const RfHyperResponse)`），若另一线程并发调用 `Dispose()` 执行 `rf_*_response_free`（`Box::from_raw`），会触发原生 Use-After-Free。
+  2. `InflightOperationTable` 的 `OnSendComplete` / `OnBodyReadComplete` 在 `[UnmanagedCallersOnly]` 的 Tokio 工作线程上调用 `ctReg.Dispose()`，会同步阻塞等待正在执行的 `RequestCancel` 回调完成；既然 `RequestCancel` 已有 generation 校验，改用非阻塞的 `ctReg.Unregister()` 更安全。
+  3. `OnBodyReadComplete` 将 `pinned.Dispose()`、`ctReg.Unregister()`、`s_freeReadSlots.Push(slot)` 放在 `Encoding.UTF8.GetString(...)` 之后且未置于 `finally` 中，若 `GetString` 抛异常会泄漏 pinned `MemoryHandle` 与槽位（`OnSendComplete` 回收槽位同理）。
+
+---
+
+### P1 — 跨传输层契约分叉与修复回归
+
+#### ISSUE-30：`HyperRequestBodySerializer` 与 `ImpersonateRequestBodySerializer` 仍将 `Dictionary<string, string>` 自动路由为 Form
+- **处置结论**：**已修复并验证通过**（提交 `272986d`、`1c50998`、`1bbe9dc`、`9d87546`；回归测试 `AuditReproTests.Issue30HyperAndImpersonateSerializeDictionaryAsJsonAndSupportExplicitForm`）。已移除两侧默认 Form 自动拦截、新增显式 `HyperRequestBodySerializer.Form` / `ImpersonateRequestBodySerializer.Form` 并同步 `API.md`，同时清除了 `ModelExtractor.cs:1534` 残留的 `IsFormCollectionType` 分支。
+- **涉及位置**：
+  - [`src/RestFetch.Transport.Hyper/HyperHandlers.cs:239-241`](../src/RestFetch.Transport.Hyper/HyperHandlers.cs#L239-L241)
+  - [`src/RestFetch.Transport.Impersonate/ImpersonateHandlers.cs:297-299`](../src/RestFetch.Transport.Impersonate/ImpersonateHandlers.cs#L297-L299)
+- **根因分析**：
+  - 第一轮 `DOC-05` + `ISSUE-11` 已拍板取消 `Form` 自动路由，`[Body(JsonContext = ...)] Dictionary<string, string>`（含 OpenAPI `additionalProperties: string`）必须按 JSON 发送。
+  - `ModelExtractor.cs` 已针对 `HttpClientProxy` 移除自动 Form 路由，但 Hyper 与 Impersonate 的默认 Body 序列化器在 JSON 分支之前仍保留了 `if (value is IEnumerable<KeyValuePair<string, string>> formPairs) return SerializeFormUrlEncoded(formPairs);`。
+  - 导致同一个 `[Body(JsonContext = ...)] Dictionary<string, string>` 接口，在 `HttpClientProxy` 下发送 `application/json`，切到 `HyperProxy` / `ImpersonateProxy` 后被劫持发送 `application/x-www-form-urlencoded`（而 `Dictionary<string, string?>` 又走 JSON，造成传输层与可空性双重分裂）。
+
+#### ISSUE-31：动态头集合修复（`ISSUE-02`）丢失 `IsOverride = true` 语义，无法覆盖 `Content-Type` 等已有请求头
+- **处置结论**：**已修复并验证通过**（提交 `1bbe9dc`、`9d87546`；回归测试 `AuditReproTests.Issue31DynamicHeaderCollectionOverridesContentType`）。生成代码已改为首键 `__headers.Set(__hk, __hv)`、后续同名键 `__headers.Add(__hk, __hv)`。
+- **涉及位置**：[`src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs:825-832`](../src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs#L825-L832)
+- **根因分析**：
+  - 原修复代码为 `if (__clearedKeys.Add(__hk)) __headers.Remove(__hk); __headers.Add(__hk, __hv);`。
+  - `__headers.Add` 写入的是 `HeaderEntry(..., isOverride: false)`。当动态头集合传入 `Content-Type` 试图覆盖序列化器写入 `HttpContent.Headers` 的默认 `Content-Type`（如 `application/json; charset=utf-8`）时，`HttpClientProxy.SendAsync`（`:86`）的 `if (header.IsOverride) msg.Content.Headers.Remove(header.Key);` 不会触发，导致追加重复/冲突的 `Content-Type` 头。
+
+---
+
+### P2 — 边界细节与诊断完善
+
+#### ISSUE-32（第二轮代码审查汇总）：生命周期边界、并发锁序与编译期诊断小项
+1. **`Task<HttpResponseMessage>` + `[Body] JsonBody<T>` 的 `ArrayPool` 生命周期边界**（[`src/RestFetch.SourceGenerator/MethodEmitter.cs:109-116`](../src/RestFetch.SourceGenerator/MethodEmitter.cs#L109-L116)）：**已通过文档明确边界**（提交 `9d87546` 更新 `docs/HTTP请求库设计文档.md:1627`，说明 `HttpResponseMessage.Dispose()` 不会释放 `JsonBody<T>`，故 `JsonBody<T>` 仍在方法退出时按 ADR-0008 归还池数组，返回后不可再回读其底层字节）。
+2. **`AsyncEnumerableObservable<T>.SubscriptionState.Dispose()` 持锁调用 `_cts.Cancel()`**（[`src/RestFetch.Common/ResponseStream.cs:161-169`](../src/RestFetch.Common/ResponseStream.cs#L161-L169)）：**已修复并验证通过**（提交 `1bbe9dc`、`9d87546`；通过 `_cancelling`/`_pumpFinished`/`_disposed` 状态机将 `_cts.Cancel()` 与 `_cts.Dispose()` 均移出锁外，回归测试 `Issue32bObservableDisposeDoesNotDeadlockWhenCancellationCallbackWaitsForPump` 通过）。
+3. **`[Retry]` 编译期负数值未报诊断**（[`src/RestFetch.SourceGenerator/ModelExtractor.cs:1910-1945`](../src/RestFetch.SourceGenerator/ModelExtractor.cs#L1910-L1945)）：
+   - **前半句已修复并验证通过**（提交 `1bbe9dc`、`9d87546`；新增 `RF0031` 并在 `API.md` 同步登记，回归测试 `Issue32cNegativeRetryAttributeReportsRF0031` 通过）；
+   - **后半句（称 `ModelExtractor.cs:2060` 的 `FindHttpMethodAttribute` 为死代码）已核实为审计误判并撤回**——该方法在 `CollectCandidateMethods` 中仍有 2 处活跃调用（`ModelExtractor.cs:698` 与 `:725`）。
+
+---
+
+## 第二轮修订与验证闭环记录（2026-11-30）
+
+| 批次 | 提交 | 覆盖范围 |
+|---|---|---|
+| 原生传输层响应句柄与表单对齐 | `272986d`、`1c50998` | `ISSUE-29`、`ISSUE-30`（`HyperResponseHandle`/`ImpersonateResponseHandle` `SafeHandle`、FFI `Unregister()` + `finally` 释放、移除自动 Form 拦截并新增显式 `.Form` 序列化器） |
+| 核心运行时与源生成器 | `1bbe9dc` | `ISSUE-27`、`ISSUE-30`（清残留 `IsFormCollectionType`）、`ISSUE-31`、`ISSUE-32.2`、`ISSUE-32.3`（新增 `RF0031`） |
+| 第二轮回归测试与文档同步 | `9d87546` | `ISSUE-32.1` 设计文档边界说明、`API.md` 同步 `RF0031` 与 `.Form`、新增 6 条 `AuditReproTests` 回归用例（全量 **156/156 Passed**，Release **0 Warning / 0 Error**） |
+
+> 遗留微小注记：`[Retry(..., MaxDelay = 0)]` 在编译期（`ModelExtractor.cs:2002`：`mdVal < (delay ?? 2.0)`）会触发 `RF0031`，而运行时（`ResilienceHelper.cs:98`：`maxDelaySeconds > 0 && maxDelaySeconds < delaySeconds`）将 `MaxDelay = 0` 视为“不设上限”，二者边界略有差异，后续可按预期语义统一。
