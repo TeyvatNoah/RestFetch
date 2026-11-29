@@ -9,7 +9,12 @@
 
 ---
 
-## 一、真实 OpenAPI 3.0 / 3.1 规范边缘情况
+## 一、真实 OpenAPI 3.0 / 3.1 规范解析与 `Microsoft.OpenApi` v3 踩坑
+
+### 1.0 `Microsoft.OpenApi` v3（3.11.1）与 v1/v2 的破坏性差异与 YAML / BOM 探测
+- **YAML 读取器需显式注册**：`Microsoft.OpenApi` v3 不再默认内置 YAML 解析，必须额外引入 `Microsoft.OpenApi.YamlReader` 并在 `OpenApiReaderSettings` 上显式调用 `readerSettings.AddYamlReader()`；同时 `OpenApiDocument.Load(stream, format, settings)` 需要传入 `"json"` 或 `"yaml"`。
+- **UTF-8 BOM 干扰格式探测**：带 BOM（`0xEF 0xBB 0xBF`）的 JSON 规范若直接看首字节会被误判为 YAML；[OpenApiCodeGenerator.cs](../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 的 `DetectFormat` 必须先跳过 UTF-8 BOM 及前导空白，再判断首个有效字节是否为 `'{'`。
+- **`JsonSchemaType` 位掩码与 `OpenApiSchemaReference`**：v3 移除了旧版字符串 `Type` 与 `bool Nullable`，改为 `JsonSchemaType` 位标志（`Null` 作为独立 bit，需用 `(t & JsonSchemaType.Null) != 0` 与 `t & ~JsonSchemaType.Null` 分离可空性与核心类型）；组件引用不再是带 `Reference` 属性的普通 `OpenApiSchema`，而是独立的 `OpenApiSchemaReference`（通过 `schemaRef.Reference.Id` 定位组件键、`schemaRef.Target` 访问解析目标）。
 
 ### 1.1 真实规范自带非致命 OpenAPI Lint 校验错误
 - **现象**：GitHub `api.github.com.json` 存在 3 条 OpenAPI 校验违例（如 `discriminator` 属性未写入 `required`、两条路径签名冲突）；OpenAI `openapi.yaml` 存在 `$recursiveAnchor` / `min_items` 等非标准字段。`Microsoft.OpenApi` 虽然已成功产出完整 `OpenApiDocument`，但仍会向 `readResult.Diagnostic.Errors` 写入条目；原先将其一律作为致命 `RFOPEN001` Error，导致直接中止生成。
