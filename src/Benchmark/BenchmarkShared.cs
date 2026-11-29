@@ -10,6 +10,7 @@ public sealed record BenchmarkUser(int Id, int Age, string Name);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(BenchmarkUser))]
+[JsonSerializable(typeof(List<BenchmarkUser>))]
 public sealed partial class BenchmarkJsonContext: JsonSerializerContext;
 
 internal static class BenchmarkPayloads {
