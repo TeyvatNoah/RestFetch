@@ -22,8 +22,8 @@
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="RestFetch.Core" Version="0.2.16" />
-  <PackageReference Include="RestFetch.OpenApi" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="RestFetch.Core" Version="0.3.0" />
+  <PackageReference Include="RestFetch.OpenApi" Version="0.3.0" PrivateAssets="all" />
 </ItemGroup>
 
 <ItemGroup>

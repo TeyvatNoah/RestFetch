@@ -26,7 +26,7 @@ internal static class Program {
 			return plusIdx > 0 ? info[..plusIdx] : info;
 		}
 
-		return typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+		return typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.3.0";
 	}
 
 	public static Task<int> Main(string[] args)

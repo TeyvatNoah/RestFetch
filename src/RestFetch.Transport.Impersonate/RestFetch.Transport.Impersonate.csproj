@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>RestFetch.Transport.Impersonate</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
     <Title>RestFetch.Transport.Impersonate</Title>
     <PackageType>Dependency</PackageType>
     <Description>Browser TLS (JA3/JA4 + BoringSSL) and HTTP/2 fingerprint-emulating transport for RestFetch, powered by Rust wreq.</Description>

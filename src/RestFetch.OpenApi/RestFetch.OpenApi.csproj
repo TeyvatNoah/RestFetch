@@ -4,7 +4,7 @@
   <PropertyGroup>
     <!-- 包信息 -->
 		<PackageId>RestFetch.OpenApi</PackageId>
-		<Version>0.1.0</Version>
+		<Version>0.3.0</Version>
 		<!-- <PackageIcon>TODO</PackageIcon> -->
 		<Title>RestFetch.OpenApi</Title>
 		<!-- 项目类型,DotnetTool,Dependency -->

@@ -267,15 +267,15 @@
         "type": "Project",
         "dependencies": {
           "Polly.Core": "[8.9.0, )",
-          "RestFetch.WebUtilities": "[0.2.16, )"
+          "RestFetch.WebUtilities": "[0.3.0, )"
         }
       },
       "restfetch.core": {
         "type": "Project",
         "dependencies": {
-          "RestFetch.Common": "[0.2.16, )",
-          "RestFetch.SourceGenerator": "[0.2.16, )",
-          "RestFetch.WebUtilities": "[0.2.16, )",
+          "RestFetch.Common": "[0.3.0, )",
+          "RestFetch.SourceGenerator": "[0.3.0, )",
+          "RestFetch.WebUtilities": "[0.3.0, )",
           "ZString": "[2.6.0, )"
         }
       },
@@ -285,7 +285,7 @@
       "restfetch.transport.hyper": {
         "type": "Project",
         "dependencies": {
-          "RestFetch.Common": "[0.2.16, )"
+          "RestFetch.Common": "[0.3.0, )"
         }
       },
       "restfetch.webutilities": {
