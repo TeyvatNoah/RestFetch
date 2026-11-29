@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      force_hyper_transport:
+        description: 'Force packing/releasing RestFetch.Transport.Hyper even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
       version_suffix:
         description: 'Optional SemVer prerelease suffix for CLI packages (e.g. preview.1)'
         required: false
@@ -36,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       publish_openapi_cli: ${{ steps.cli_gate.outputs.publish }}
+      publish_hyper_transport: ${{ steps.hyper_gate.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,12 +88,25 @@ jobs:
             OpenApiCli:
               - 'src/RestFetch.OpenApi/**'
               - 'src/RestFetch.OpenApi.Cli/**'
+            HyperTransport:
+              - 'native/restfetch-hyper/**'
+              - 'src/RestFetch.Transport.Hyper/**'
 
       - name: Determine OpenApi.Cli Release Gate
         id: cli_gate
         shell: bash
         run: |
           if [ "${{ steps.changes.outputs.OpenApiCli }}" = "true" ] || [ "${{ inputs.force_openapi_cli }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine Hyper Transport Release Gate
+        id: hyper_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.HyperTransport }}" = "true" ] || [ "${{ inputs.force_hyper_transport }}" = "true" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -338,5 +357,111 @@ jobs:
           # Push the RID-agnostic pointer package last.
           for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli.[0-9]*.nupkg; do
             echo "Pushing pointer package: $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done
+
+  build-hyper-native:
+    name: Build Hyper Native (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_hyper_transport == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            lib: restfetch_hyper.dll
+          - os: ubuntu-latest
+            rid: linux-x64
+            lib: librestfetch_hyper.so
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            lib: librestfetch_hyper.so
+          - os: macos-15
+            rid: osx-arm64
+            lib: librestfetch_hyper.dylib
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/restfetch-hyper
+
+      - name: Build Stripped Release cdylib (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --no-default-features --manifest-path native/restfetch-hyper/Cargo.toml
+          mkdir -p "./native-stage/${{ matrix.rid }}/native"
+          cp "native/restfetch-hyper/target/release/${{ matrix.lib }}" "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          ls -lh "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+
+      - name: Upload Release Native Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: hyper-release-native-${{ matrix.rid }}
+          path: ./native-stage
+          if-no-files-found: error
+
+  publish-hyper-transport:
+    name: Pack & Publish RestFetch.Transport.Hyper
+    needs: build-hyper-native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All 4 RID Native Binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: hyper-release-native-*
+          merge-multiple: true
+          path: native/restfetch-hyper/artifacts/runtimes
+
+      - name: Pack & Verify Multi-RID Package
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          ARGS=(pack -c Release -p:HyperRequireAllNativeRids=true -p:RestoreLockedMode=false -o ./release-hyper)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
+          dotnet "${ARGS[@]}" src/RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj
+
+          PKG=$(ls ./release-hyper/RestFetch.Transport.Hyper.*.nupkg | head -n 1)
+          LISTING=$(unzip -Z1 "$PKG")
+          for required in \
+            "lib/net11.0/RestFetch.Transport.Hyper.dll" \
+            "runtimes/win-x64/native/restfetch_hyper.dll" \
+            "runtimes/linux-x64/native/librestfetch_hyper.so" \
+            "runtimes/linux-arm64/native/librestfetch_hyper.so" \
+            "runtimes/osx-arm64/native/librestfetch_hyper.dylib"; do
+            if ! grep -Fxq "$required" <<< "$LISTING"; then
+              echo "ERROR: Missing $required in $PKG"
+              exit 1
+            fi
+          done
+          ls -lh ./release-hyper
+
+      - name: Publish RestFetch.Transport.Hyper to NuGet
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pkg in ./release-hyper/RestFetch.Transport.Hyper.*.nupkg; do
+            echo "Pushing $pkg"
             dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
           done
