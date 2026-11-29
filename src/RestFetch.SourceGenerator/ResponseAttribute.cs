@@ -14,6 +14,11 @@ internal class ResponseAttribute<TDeserializer>: global::System.Attribute {
 	public readonly global::System.Type Deserializer = typeof(TDeserializer);
 	public bool ConfigureAwait = false;
 	public bool SkipNullableCheck = false;
+	/// <summary>
+	/// 指定用于 Native AOT 元数据解析的 <see cref="global::System.Text.Json.Serialization.JsonSerializerContext"/> 派生类型。
+	/// 该类型仅作为纯元数据提供者 (<c>IJsonTypeInfoResolver</c>) 使用，推荐使用裸 Context；
+	/// 反序列化规则统一由运行时 <c>DeserializerOptions</c> 或 RestFetch 默认选项控制，标注在 Context 上的 <c>[JsonSourceGenerationOptions]</c> 不会生效。
+	/// </summary>
 	public global::System.Type? JsonContext { get; set; }
 
 	public ResponseAttribute() { }

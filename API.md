@@ -147,7 +147,7 @@
   | 成员 | 类型 | 默认值 | 说明 |
   |---|---|---|---|
   | `Serializer` | `Type` | `typeof(TSerializer)` | 请求体转换器类型 |
-  | `JsonContext` | `Type?` | `null` | `System.Text.Json.Serialization.JsonSerializerContext` 派生类型（AOT 推荐） |
+  | `JsonContext` | `Type?` | `null` | `System.Text.Json.Serialization.JsonSerializerContext` 派生类型（AOT 推荐；仅作纯元数据 `IJsonTypeInfoResolver` 使用，序列化选项统一由运行时 `SerializerOptions` 或 RestFetch 默认选项控制，`[JsonSourceGenerationOptions]` 不生效） |
   | `ConfigureAwait` | `bool` | `false` | 控制 `await TSerializer.Serialize(...).ConfigureAwait(...)` |
   | `TakeOwnershipOfSerializeResult` | `bool` | `false` | 是否将转换器返回的 `IDisposable` 注册进尝试级 `ResourceManager` 自动释放（内置转换器新创建的 `HttpContent` 由系统自动接管；`RequestBodySerializer.Raw` 透传外部 `HttpContent` 时默认不释放，需显式开启此项才释放） |
   | `TakeOwnershipOfArgument` | `bool` | `false` | 是否在方法入口将原始请求体参数本身注册进请求级 `ResourceManager` 释放（**对 `JsonBody<T>` 参数自动强制为 `true`**） |
@@ -163,7 +163,7 @@
   | 成员 | 类型 | 默认值 | 说明 |
   |---|---|---|---|
   | `Deserializer` | `Type` | `typeof(TDeserializer)` | 响应反序列化器类型；未显式指定泛型参数时按返回类型自动路由（见 [4.3 节](#43-响应反序列化器iresponsebodydeserializer--responsebodydeserializer)） |
-  | `JsonContext` | `Type?` | `null` | `JsonSerializerContext` 派生类型（AOT 推荐） |
+  | `JsonContext` | `Type?` | `null` | `JsonSerializerContext` 派生类型（AOT 推荐；仅作纯元数据 `IJsonTypeInfoResolver` 使用，反序列化选项统一由运行时 `DeserializerOptions` 或 RestFetch 默认选项控制，`[JsonSourceGenerationOptions]` 不生效） |
   | `ConfigureAwait` | `bool` | `false` | 控制反序列化 `await` 的 `ConfigureAwait` |
   | `SkipNullableCheck` | `bool` | `false` | 为 `true` 时关闭“非空返回类型收到 `null` 抛 `ReturnTypeException`”的运行时校验 |
 
@@ -658,7 +658,10 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 | `RF0024` | Error | 多接口继承产生冲突特性声明（如两个基接口声明了不同 `[BaseAddress]`） | 在派生接口上显式重新声明以消歧 |
 | `RF0025` | Error | `partial interface` API 组包含无 HTTP 特性且无默认实现的抽象方法 | 为该方法添加 HTTP 特性或提供默认接口实现 |
 | `RF0026` | Error | 使用自定义非 `HttpResponseMessage` 的 `TResponse` 时缺少默认或显式处理器 | 在自定义代理类上标注 `[TransportDefaults(...)]`，或在 API 方法上显式标注 `[Response<...>]`、`[ExceptionFactory<...>]` 等处理器 |
-| `RF0027` | Warning | 同名重载方法共享运行时 `Add*For(nameof(Method))` 配置键 | 编译期特性按重载独立；运行时 `Add*For` 会广播至所有同名重载，建议需要独立运行时策略时区分方法名 |
+| `RF0027` | Warning | 同名重载方法共享运行时 `Add*For(nameof(Method))` 配置键 | 编译期特性按重载独立；运行时 `Add*For` 会广播至所有同名重载（包含从类型级继承 `[Retry]`/`[Timeout]` 的重载），建议需要独立运行时策略时区分方法名 |
+| `RF0028` | Error | 同一方法或同一参数重复标注了互斥特性 | 移除重复的 `HttpMethod` 特性、`[Response]`/`[Response<T>]` 或同一参数上的重复 `[Param]`/`[Query]`/`[Header]`/`[Metadata]` |
+| `RF0029` | Error | `[Timeout]` 配置非法（负数/非有限数或 `AttemptTimeout > TotalTimeout`） | 修正超时参数为合法非负有限值，并确保 `AttemptTimeout <= TotalTimeout` |
+| `RF0030` | Warning | `AttemptTimeout * (MaxRetryAttempts + 1) > TotalTimeout` | 增大 `TotalTimeout` 或减少重试次数/单次超时，避免后续重试被总超时提前截断 |
 | `RestFetch0100` | Info | JSON 序列化/反序列化未指定 `JsonContext` | 若目标为 Native AOT，请补充 `JsonContext = typeof(...)` 以避免反射回退失败 |
 
 ---

@@ -593,11 +593,12 @@ public interface IStreamFactory {
  [Post("/user")]
  public partial Task<User> CreateUser3([Body(JsonContext = typeof(UserContext))]User user);
  // ...
- [JsonSourceGenerationOptions(WriteIndented = true)]
  [JsonSerializable(typeof(User))]
  internal sealed partial class UserContext: JsonSerializerContext {}
  ```
- 请求侧 JSON 转换器(`RequestBodySerializer.Json`/`JsonBuffered`/`JsonBody<T>`)与响应侧反序列化器完全对称: `HttpClientProxyOptions` 同时提供 `SerializerOptions` 与 `DeserializerOptions`; 未配置全局 `SerializerOptions` 时直接复用 `jsonContext.Options`, 同时配置时通过 `JsonOptionsCache.GetOrCreate(serializerOptions, jsonContext)` 复用缓存的只读 `JsonSerializerOptions`(全局 `SerializerOptions` 优先), 严禁热路径每次 `new JsonSerializerOptions`.
+ 请求侧 JSON 转换器(`RequestBodySerializer.Json`/`JsonBuffered`/`JsonBody<T>` 与原生传输层 `HyperRequestBodySerializer`/`ImpersonateRequestBodySerializer`)与响应侧反序列化器完全对称:
+ - `JsonContext` 仅作为 **AOT 类型元数据提供者(`IJsonTypeInfoResolver`)** 推荐保持裸 `JsonSerializerContext`, 序列化规则(命名策略、缩进、编码器、自定义转换器等)统一由运行时 `SerializerOptions`/`DeserializerOptions` 或 RestFetch 内置默认选项(`DefaultAotOptions`: `CamelCase`、不缩进、忽略 `null`、允许数字字符串等)控制; 标注在 `JsonContext` 上的 `[JsonSourceGenerationOptions]` 不会覆盖运行时或默认选项。
+ - 未配置全局 `SerializerOptions`/`DeserializerOptions` 时通过 `JsonOptionsCache.GetOrCreate(DefaultAotOptions, jsonContext)` 复用只读缓存实例; 配置了全局选项时通过 `JsonOptionsCache.GetOrCreate(userOptions, jsonContext)` 复用只读缓存实例, 严禁热路径每次 `new JsonSerializerOptions`。
 
  #### `ConfigureAwait(false)`
  序列化器的 Hook 是作为 `async` 函数被调用的, 以便支持异步序列化, 对于 Hook 的执行是否需要 `ConfigureAwait(false)`, 可以通过 `ConfigureAwait` 选项配置
@@ -1435,19 +1436,16 @@ public interface IStreamFactory {
  		}
  
  		var userOptions = ((HttpClientProxyOptions?)context.Options)?.DeserializerOptions;
- 		if (jsonContext is not null) {
- 			// 未配置全局 DeserializerOptions 时直接复用 jsonContext.Options(零分配、遵循 [JsonSourceGenerationOptions]);
- 			// 同时配置时按 (userOptions, jsonContext) 查缓存复用已 MakeReadOnly() 的组合实例(全局 DeserializerOptions 优先),
- 			// 严禁在热路径每次请求 new JsonSerializerOptions(会导致 STJ 每次重新构图、性能暴跌)
- 			var effectiveOptions = userOptions is null
- 				? jsonContext.Options
- 				: JsonOptionsCache.GetOrCreate(userOptions, jsonContext);
- 			if (effectiveOptions.TryGetTypeInfo<TResponseBody>(out var typeInfo)) {
- 				return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
- 			}
+ 		// JsonContext 仅作纯 AOT 元数据提供者(IJsonTypeInfoResolver); 选项统一由 userOptions 或内置 DefaultAotOptions 控制,
+ 		// 按 (baseOptions, jsonContext) 查缓存复用已 MakeReadOnly() 的组合实例, 严禁在热路径每次请求 new JsonSerializerOptions
+ 		var effectiveOptions = jsonContext is not null
+ 			? JsonOptionsCache.GetOrCreate(userOptions ?? DefaultAotOptions, jsonContext)
+ 			: (userOptions ?? DefaultAotOptions);
+ 		if (effectiveOptions.TryGetTypeInfo<TResponseBody>(out var typeInfo)) {
+ 			return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
  		}
  
- 		return resp.Content.ReadFromJsonAsync<TResponseBody>(userOptions ?? _options, cancellationToken);
+ 		return resp.Content.ReadFromJsonAsync<TResponseBody>(effectiveOptions, cancellationToken);
  	}
  }
  ```
