@@ -17,6 +17,7 @@ using Polly.Retry;
 using RestFetch.Extensions;
 using RestFetch.SourceGenerator;
 using RestFetch.Transport.Hyper;
+using RestFetch.Transport.Impersonate;
 using RestFetch.WebUtilities;
 
 using Xunit;
@@ -175,6 +176,49 @@ public sealed partial class AuditCoreApi: IRestFetchApi<AuditCoreApi> {
 	[Get("/generic-nonnull")]
 	[Response(JsonContext = typeof(AuditSnakeCaseJsonContext))]
 	public partial Task<T> GetGenericNonNull<T>();
+
+	[Get("/retry-dispose")]
+	[Retry(1, Delay = 0)]
+	public partial Task<string> GetWithRetryDisposal();
+
+	[Get("/after-resp-throw")]
+	[AfterResponse<AuditThrowingAfterResponseHook>]
+	public partial Task<string> GetWithThrowingAfterResponse();
+
+	[Get("/intransport-reset")]
+	[Retry(2, Delay = 0)]
+	[BeforeSend<AuditThrowOnSecondAttemptBeforeSendHook>]
+	public partial Task<string> GetWithBeforeSendThrowOnSecondAttempt();
+
+	[Post("/override-ct")]
+	public partial Task<string> PostWithDynamicHeaders(
+		[Header] IEnumerable<KeyValuePair<string, string>> headers,
+		[Body] string payload);
+}
+
+public sealed class AuditThrowingAfterResponseHook: IAfterResponseHook {
+	public static Task AfterResponse(HttpResponseMessage resp, ApiContext context, ResourceManager resourceManager, CancellationToken token)
+		=> throw new InvalidOperationException("after-response boom");
+}
+
+public sealed class AuditThrowOnSecondAttemptBeforeSendHook: IBeforeSendHook {
+	public static int CallCount;
+
+	public static Task BeforeSend(HttpContent? body, ApiContext context, ResourceManager resourceManager, CancellationToken token) {
+		if (Interlocked.Increment(ref CallCount) == 2) {
+			throw new HttpRequestException("hook boom on attempt 2");
+		}
+		return Task.CompletedTask;
+	}
+}
+
+public sealed class TrackingDisposableHttpResponseMessage(HttpStatusCode statusCode): HttpResponseMessage(statusCode) {
+	public bool IsDisposed { get; private set; }
+
+	protected override void Dispose(bool disposing) {
+		IsDisposed = true;
+		base.Dispose(disposing);
+	}
 }
 
 [BaseAddress("")]
@@ -905,6 +949,188 @@ public sealed class AuditReproTests {
 
 		// MethodEmitter/ModelExtractor 对未约束泛型参数 T 判定 IsReferenceType == false, 导致 204 跳过 ReturnTypeException 校验并返回 null!
 		await Assert.ThrowsAsync<ReturnTypeException>(() => api.GetGenericNonNull<TestUser>());
+	}
+
+	[Fact]
+	public async Task Issue27RetryDisposesFailedAttemptResponseAndAfterResponseThrowDisposesResponse() {
+		// 1) 重试失败尝试返回的 TResponse 必须在 OnRetry 后立即 Dispose
+		var attempt = 0;
+		TrackingDisposableHttpResponseMessage? firstResp = null;
+		TrackingDisposableHttpResponseMessage? secondResp = null;
+		var retryProxy = new TrackingProxy((_, _, _) => {
+			if (Interlocked.Increment(ref attempt) == 1) {
+				firstResp = new TrackingDisposableHttpResponseMessage(HttpStatusCode.ServiceUnavailable) {
+					Content = new StringContent("busy")
+				};
+				return Task.FromResult<HttpResponseMessage>(firstResp);
+			}
+
+			secondResp = new TrackingDisposableHttpResponseMessage(HttpStatusCode.OK) {
+				Content = new StringContent("ok")
+			};
+			return Task.FromResult<HttpResponseMessage>(secondResp);
+		});
+
+		using (var api = AuditCoreApi.Create(retryProxy).Build()) {
+			var res = await api.GetWithRetryDisposal();
+			Assert.Equal("ok", res);
+		}
+		Assert.NotNull(firstResp);
+		Assert.True(firstResp!.IsDisposed);
+		Assert.NotNull(secondResp);
+		Assert.True(secondResp!.IsDisposed);
+
+		// 2) AfterResponse 抛异常时, 尚未移交给 ResourceManager 的 __attemptResp 也必须立即 Dispose
+		TrackingDisposableHttpResponseMessage? afterResp = null;
+		var afterProxy = new TrackingProxy((_, _, _) => {
+			afterResp = new TrackingDisposableHttpResponseMessage(HttpStatusCode.OK) {
+				Content = new StringContent("ok")
+			};
+			return Task.FromResult<HttpResponseMessage>(afterResp);
+		});
+
+		using (var api = AuditCoreApi.Create(afterProxy).Build()) {
+			await Assert.ThrowsAsync<InvalidOperationException>(() => api.GetWithThrowingAfterResponse());
+		}
+		Assert.NotNull(afterResp);
+		Assert.True(afterResp!.IsDisposed);
+	}
+
+	[Fact]
+	public async Task Issue28InTransportResetOnRetryPreventsBeforeSendExceptionRetry() {
+		AuditThrowOnSecondAttemptBeforeSendHook.CallCount = 0;
+		var sendCalls = 0;
+		var proxy = new TrackingProxy((_, _, _) => {
+			Interlocked.Increment(ref sendCalls);
+			throw new HttpRequestException("transport boom on attempt 1");
+		});
+
+		using var api = AuditCoreApi.Create(proxy).Build();
+		var ex = await Assert.ThrowsAsync<HttpRequestException>(() => api.GetWithBeforeSendThrowOnSecondAttempt());
+		Assert.Equal("hook boom on attempt 2", ex.Message);
+		// Attempt 1 在 SendAsync 抛异常后触发重试; Attempt 2 在 BeforeSend 抛 HttpRequestException 时 InTransport 必须已重置为 false, 不得再次重试
+		Assert.Equal(1, sendCalls);
+		Assert.Equal(2, AuditThrowOnSecondAttemptBeforeSendHook.CallCount);
+	}
+
+	[Fact]
+	public async Task Issue30HyperAndImpersonateSerializeDictionaryAsJsonAndSupportExplicitForm() {
+		var dict = new Dictionary<string, string> { ["k1"] = "v 1" };
+		var dummyCtx = new ApiContext(
+			id: new(1L),
+			client: new object(),
+			methodName: "Post",
+			className: "Audit",
+			returnsAsyncEnumerable: false,
+			httpMethod: HttpMethod.Post,
+			options: null,
+			metadata: null,
+			returnTypeInfo: new(typeof(string), false, false, false, ReturnTypeKind.Text, ReturnTypeWrapperKind.TaskT));
+
+		using var hyperJson = await HyperRequestBodySerializer.Serialize(dict, AuditSnakeCaseJsonContext.Default, dummyCtx, CancellationToken.None);
+		Assert.StartsWith("application/json", hyperJson.ContentType, StringComparison.OrdinalIgnoreCase);
+		Assert.Equal("{\"k1\":\"v 1\"}", Encoding.UTF8.GetString(hyperJson.AsSpan()));
+
+		using var hyperForm = await HyperRequestBodySerializer.Form.Serialize(dict, null, dummyCtx, CancellationToken.None);
+		Assert.Equal("application/x-www-form-urlencoded", hyperForm.ContentType);
+		Assert.Equal("k1=v%201", Encoding.UTF8.GetString(hyperForm.AsSpan()));
+
+		using var impJson = await ImpersonateRequestBodySerializer.Serialize(dict, AuditSnakeCaseJsonContext.Default, dummyCtx, CancellationToken.None);
+		Assert.StartsWith("application/json", impJson.ContentType, StringComparison.OrdinalIgnoreCase);
+		Assert.Equal("{\"k1\":\"v 1\"}", Encoding.UTF8.GetString(impJson.AsSpan()));
+
+		using var impForm = await ImpersonateRequestBodySerializer.Form.Serialize(dict, null, dummyCtx, CancellationToken.None);
+		Assert.Equal("application/x-www-form-urlencoded", impForm.ContentType);
+		Assert.Equal("k1=v%201", Encoding.UTF8.GetString(impForm.AsSpan()));
+	}
+
+	[Fact]
+	public async Task Issue31DynamicHeaderCollectionOverridesContentType() {
+		string? observedContentType = null;
+		int contentTypeCount = 0;
+		using var handler = new AuditInterceptHandler((req, _) => {
+			if (req.Content is not null && req.Content.Headers.TryGetValues("Content-Type", out var vals)) {
+				var arr = vals.ToArray();
+				contentTypeCount = arr.Length;
+				observedContentType = arr.FirstOrDefault();
+			}
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+				Content = new StringContent("ok")
+			});
+		});
+
+		using var proxy = new HttpClientProxy(handler) { BaseAddress = "http://127.0.0.1" };
+		using var api = AuditCoreApi.Create(proxy).Build();
+		var dynHeaders = new[] { new KeyValuePair<string, string>("Content-Type", "application/custom+text") };
+		_ = await api.PostWithDynamicHeaders(dynHeaders, "hello");
+
+		Assert.Equal(1, contentTypeCount);
+		Assert.Equal("application/custom+text", observedContentType);
+	}
+
+	[Fact]
+	public async Task Issue32bObservableDisposeDoesNotDeadlockWhenCancellationCallbackWaitsForPump() {
+		using var pumpStarted = new ManualResetEventSlim(false);
+		using var pumpExited = new ManualResetEventSlim(false);
+
+		var observable = new AsyncEnumerableObservable<int>(ct => Iterate(ct, pumpStarted, pumpExited));
+		var sub = observable.Subscribe(new AuditNoOpObserver<int>());
+		Assert.True(pumpStarted.Wait(TimeSpan.FromSeconds(3)));
+
+		var disposeTask = Task.Run(sub.Dispose);
+		await disposeTask.WaitAsync(TimeSpan.FromSeconds(3));
+
+		static async IAsyncEnumerable<int> Iterate(
+			[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+			ManualResetEventSlim started,
+			ManualResetEventSlim exited) {
+			await Task.Yield();
+			using var reg = ct.Register(() => {
+				// 取消回调主动等待 Pump 退出完成 CompleteAndDisposeCts; 若 Dispose 持锁调用 _cts.Cancel() 则必然死锁
+				exited.Wait(TimeSpan.FromSeconds(3));
+			});
+			started.Set();
+			try {
+				await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+			} finally {
+				exited.Set();
+			}
+			yield break;
+		}
+	}
+
+	[Fact]
+	public void Issue32cNegativeRetryAttributeReportsRF0031() {
+		const string code = """
+			using System.Threading.Tasks;
+			using RestFetch;
+
+			namespace GenAudit;
+
+			[BaseAddress("http://example.test")]
+			public sealed partial class BadRetryApi: IRestFetchApi<BadRetryApi> {
+				[Get("/a")]
+				[Retry(-1)]
+				public partial Task<string> NegAttempts();
+
+				[Get("/b")]
+				[Retry(2, Delay = -0.5)]
+				public partial Task<string> NegDelay();
+
+				[Get("/c")]
+				[Retry(2, Delay = 5, MaxDelay = 1)]
+				public partial Task<string> MaxLessThanDelay();
+			}
+			""";
+
+		var (genDiags, _) = RunGenerator(code);
+		Assert.Equal(3, genDiags.Count(d => d.Id == "RF0031" && d.Severity == DiagnosticSeverity.Error));
+	}
+
+	private sealed class AuditNoOpObserver<T>: IObserver<T> {
+		public void OnCompleted() { }
+		public void OnError(Exception error) { }
+		public void OnNext(T value) { }
 	}
 
 	private static (IReadOnlyList<Diagnostic> GeneratorDiagnostics, IReadOnlyList<Diagnostic> CompilationDiagnostics) RunGenerator(string source) {

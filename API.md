@@ -662,6 +662,7 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 | `RF0028` | Error | 同一方法或同一参数重复标注了互斥特性 | 移除重复的 `HttpMethod` 特性、`[Response]`/`[Response<T>]` 或同一参数上的重复 `[Param]`/`[Query]`/`[Header]`/`[Metadata]` |
 | `RF0029` | Error | `[Timeout]` 配置非法（负数/非有限数或 `AttemptTimeout > TotalTimeout`） | 修正超时参数为合法非负有限值，并确保 `AttemptTimeout <= TotalTimeout` |
 | `RF0030` | Warning | `AttemptTimeout * (MaxRetryAttempts + 1) > TotalTimeout` | 增大 `TotalTimeout` 或减少重试次数/单次超时，避免后续重试被总超时提前截断 |
+| `RF0031` | Error | `[Retry]` 配置非法（负数/非有限数或 `MaxDelay < Delay`） | 修正重试次数、延迟与最大延迟为合法非负有限值，并确保 `MaxDelay >= Delay` |
 | `RestFetch0100` | Info | JSON 序列化/反序列化未指定 `JsonContext` | 若目标为 Native AOT，请补充 `JsonContext = typeof(...)` 以避免反射回退失败 |
 
 ---
@@ -675,7 +676,7 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 `HyperProxy` 实现 `IHttpClientProxy<HyperProxy, HyperResponse>` 并内置 `[TransportDefaults]`：
 - `ExceptionFactory = typeof(HyperExceptionFactory)`（非 2xx 映射为 `RestFetchApiException`）
 - `RetryPredicate = typeof(HyperRetryPredicate)`（默认重试 `408`/`429`/`500`/`502`/`503`/`504` 与瞬态传输/尝试超时异常，解析 `Retry-After`）
-- `BodySerializer = typeof(HyperRequestBodySerializer)`（支持 `HyperRequestBody`、`string`、`byte[]`、`ReadOnlyMemory<byte>`、`Stream`、`IStreamFactory`、`IEnumerable<KeyValuePair<string, string>>` 表单及 AOT/反射 JSON 池化序列化）
+- `BodySerializer = typeof(HyperRequestBodySerializer)`（支持 `HyperRequestBody`、`string`、`byte[]`、`ReadOnlyMemory<byte>`、`Stream`、`IStreamFactory`、`FileInfo`/`RestFetchFileInfo` 文件多部分上传及 AOT/反射 JSON 池化序列化；表单提交需显式标注 `[Body<HyperRequestBodySerializer.Form>]`）
 - `ResponseDeserializer = typeof(HyperResponseDeserializer)`（完整嵌套套件：`Stream`、`PlainText`、`JsonNode`、`JsonDocument`、`Json`、`ApiResponse`、`AsyncEnumerable`）
 
 构造函数：
@@ -755,7 +756,7 @@ IServiceCollection AddKeyedHyperRestFetchApi<TApi, TApiImpl>(
 
 ### 11.1 `ImpersonateProxy` 与默认处理器套件
 
-`ImpersonateProxy` 实现 `IHttpClientProxy<ImpersonateProxy, ImpersonateResponse>` 并内置 `[TransportDefaults]`（`ImpersonateExceptionFactory`、`ImpersonateRetryPredicate`、`ImpersonateRequestBodySerializer`、`ImpersonateResponseDeserializer` 完整嵌套套件）。
+`ImpersonateProxy` 实现 `IHttpClientProxy<ImpersonateProxy, ImpersonateResponse>` 并内置 `[TransportDefaults]`（`ImpersonateExceptionFactory`、`ImpersonateRetryPredicate`、`ImpersonateRequestBodySerializer`、`ImpersonateResponseDeserializer` 完整嵌套套件；表单提交需显式标注 `[Body<ImpersonateRequestBodySerializer.Form>]`）。
 
 构造函数：
 - `ImpersonateProxy()` — 默认模拟 `BrowserProfile.Chrome149`
