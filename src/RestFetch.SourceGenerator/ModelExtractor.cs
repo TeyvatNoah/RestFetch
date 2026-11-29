@@ -148,6 +148,9 @@ internal static class ModelExtractor {
 			IsDefaultHttpResponse: isDefaultHttpResponse,
 			ProxyTypeName: classConfig.ProxyTypeName ?? "global::RestFetch.HttpClientProxy",
 			ProxyConfigureAwait: classConfig.ProxyConfigureAwait,
+			DefaultRetryPredicateTypeName: classConfig.DefaultRetryPredicateTypeName ?? (isDefaultHttpResponse ? "global::RestFetch.DefaultRetryPredicate" : null),
+			DefaultTransportBodyTypeName: classConfig.DefaultTransportBodyTypeName ?? "global::System.Net.Http.HttpContent",
+			ResponseDeserializerRoot: classConfig.DefaultResponseDeserializerRoot ?? "global::RestFetch.ResponseBodyDeserializer",
 			ClassBaseAddress: classConfig.BaseAddress,
 			ClassRetry: classConfig.Retry,
 			ClassTimeout: classConfig.Timeout,
@@ -172,6 +175,9 @@ internal static class ModelExtractor {
 			IsDefaultHttpResponse: true,
 			ProxyTypeName: "global::RestFetch.HttpClientProxy",
 			ProxyConfigureAwait: false,
+			DefaultRetryPredicateTypeName: "global::RestFetch.DefaultRetryPredicate",
+			DefaultTransportBodyTypeName: "global::System.Net.Http.HttpContent",
+			ResponseDeserializerRoot: "global::RestFetch.ResponseBodyDeserializer",
 			ClassBaseAddress: null,
 			ClassRetry: null,
 			ClassTimeout: null,
@@ -232,6 +238,13 @@ internal static class ModelExtractor {
 		public string? BaseAddress;
 		public string? ProxyTypeName;
 		public bool ProxyConfigureAwait;
+		public HookSpec? DefaultExceptionFactory;
+		public string? DefaultRetryPredicateTypeName;
+		public INamedTypeSymbol? DefaultBodySerializer;
+		public string? DefaultTransportBodyTypeName;
+		public string? DefaultResponseDeserializerRoot;
+		public INamedTypeSymbol? DefaultSimpleResponseDeserializer;
+		public INamedTypeSymbol? DefaultSimpleAsyncEnumerableDeserializer;
 		public string? IdGeneratorTypeName;
 		public BeforeSendSpec? BeforeSend;
 		public HookSpec? AfterResponse;
@@ -454,6 +467,7 @@ internal static class ModelExtractor {
 						} else {
 							config.ProxyTypeName = proxySym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 							config.ProxyConfigureAwait = GetNamedBool(attr, "ConfigureAwait") ?? false;
+							ExtractTransportDefaults(proxySym, responseType, config);
 						}
 					}
 					break;
@@ -548,6 +562,102 @@ internal static class ModelExtractor {
 		}
 	}
 
+	private static void ExtractTransportDefaults(INamedTypeSymbol proxySym, INamedTypeSymbol responseType, ClassConfig config) {
+		config.DefaultExceptionFactory = null;
+		config.DefaultRetryPredicateTypeName = null;
+		config.DefaultBodySerializer = null;
+		config.DefaultTransportBodyTypeName = null;
+		config.DefaultResponseDeserializerRoot = null;
+		config.DefaultSimpleResponseDeserializer = null;
+		config.DefaultSimpleAsyncEnumerableDeserializer = null;
+
+		AttributeData? defaultsAttr = null;
+		for (var cur = proxySym; cur is not null && cur.SpecialType != SpecialType.System_Object; cur = cur.BaseType) {
+			foreach (var a in cur.GetAttributes()) {
+				if (GetAttributeMetadataName(a) == "RestFetch.TransportDefaultsAttribute") {
+					defaultsAttr = a;
+					break;
+				}
+			}
+
+			if (defaultsAttr is not null) {
+				break;
+			}
+		}
+
+		if (defaultsAttr is null) {
+			return;
+		}
+
+		foreach (var named in defaultsAttr.NamedArguments) {
+			if (named.Value.Value is not INamedTypeSymbol targetSym) {
+				continue;
+			}
+
+			switch (named.Key) {
+				case "ExceptionFactory":
+					if (ImplementsGenericInterfaceWithArg(targetSym, "RestFetch.IExceptionFactory`1", responseType)) {
+						config.DefaultExceptionFactory = new HookSpec(
+							targetSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+							ConfigureAwait: false);
+					}
+					break;
+
+				case "RetryPredicate":
+					if (ImplementsGenericInterfaceWithArg(targetSym, "RestFetch.IRetryPredicate`1", responseType)) {
+						config.DefaultRetryPredicateTypeName = targetSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+					}
+					break;
+
+				case "BodySerializer":
+					foreach (var iface in targetSym.AllInterfaces) {
+						if (iface.OriginalDefinition.ToDisplayString() == "RestFetch.IRequestBodySerializer<TRequestBodyContent>"
+							&& iface.TypeArguments.Length == 1) {
+							config.DefaultBodySerializer = targetSym;
+							config.DefaultTransportBodyTypeName = iface.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat);
+							break;
+						}
+					}
+					break;
+
+				case "ResponseDeserializer":
+					if (IsFullResponseDeserializerSuite(targetSym)) {
+						config.DefaultResponseDeserializerRoot = targetSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+					} else if (ImplementsInterfaceByMetadataName(targetSym, "RestFetch.IResponseBodyDeserializer`1")
+						|| ImplementsInterfaceByMetadataName(targetSym, "RestFetch.IResponseBodyDeserializer`2")) {
+						config.DefaultSimpleResponseDeserializer = targetSym;
+					}
+					break;
+
+				case "AsyncEnumerableDeserializer":
+					if (ImplementsInterfaceByMetadataName(targetSym, "RestFetch.IResponseAsyncEnumerableDeserializer`1")
+						|| ImplementsInterfaceByMetadataName(targetSym, "RestFetch.IResponseAsyncEnumerableDeserializer`2")) {
+						config.DefaultSimpleAsyncEnumerableDeserializer = targetSym;
+					}
+					break;
+			}
+		}
+	}
+
+	private static bool IsFullResponseDeserializerSuite(INamedTypeSymbol type) {
+		var required = new[] { "Stream", "PlainText", "JsonNode", "JsonDocument", "Json", "ApiResponse", "AsyncEnumerable" };
+		foreach (var name in required) {
+			var found = false;
+			foreach (var nested in type.GetTypeMembers(name)) {
+				if (nested.DeclaredAccessibility == Accessibility.Public) {
+					found = true;
+					break;
+				}
+			}
+
+			if (!found) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	private static List<IMethodSymbol> CollectCandidateMethods(
 		INamedTypeSymbol typeSymbol,
 		bool isInterface,
@@ -632,7 +742,7 @@ internal static class ModelExtractor {
 		var idGeneratorTypeName = classConfig.IdGeneratorTypeName ?? "global::RestFetch.RequestIdGenerator";
 		var beforeSend = classConfig.BeforeSend;
 		var afterResponse = classConfig.AfterResponse;
-		var exceptionFactory = classConfig.ExceptionFactory;
+		var exceptionFactory = classConfig.ExceptionFactory ?? classConfig.DefaultExceptionFactory;
 		var allowAnyStatusCode = classConfig.AllowAnyStatusCode;
 		var onSuccess = classConfig.OnSuccess;
 		var onError = classConfig.OnError;
@@ -812,7 +922,7 @@ internal static class ModelExtractor {
 						if (bodySpec is not null) {
 							diagnostics.Add(new("RF0009", pLoc, new[] { method.Name }.ToImmutableArray().AsEquatableArray()));
 						} else {
-							bodySpec = ExtractBodyRole(p, i, attr, method.Name, pLoc, compilation, diagnostics);
+							bodySpec = ExtractBodyRole(p, i, attr, method.Name, pLoc, classConfig, compilation, diagnostics);
 						}
 						break;
 				}
@@ -850,7 +960,7 @@ internal static class ModelExtractor {
 		var pathSegments = ParsePathTemplate(pathTemplate, method.Name, methodLoc, paramRoles, diagnostics);
 
 		// 解析返回类型
-		var returnSpec = ExtractReturnSpec(method, responseAttr, responseType, responseTypeName, isDefaultHttpResponse, methodLoc, compilation, diagnostics);
+		var returnSpec = ExtractReturnSpec(method, responseAttr, responseType, responseTypeName, isDefaultHttpResponse, classConfig, methodLoc, compilation, diagnostics);
 		if (returnSpec is null) {
 			return null;
 		}
@@ -862,7 +972,7 @@ internal static class ModelExtractor {
 			}
 
 			var effectiveRetry = methodRetry ?? classConfig.Retry;
-			if (effectiveRetry is { Ignore: false, PredicateTypeName: null }) {
+			if (effectiveRetry is { Ignore: false, PredicateTypeName: null } && classConfig.DefaultRetryPredicateTypeName is null) {
 				diagnostics.Add(new("RF0026", methodLoc, new[] { ownerType.Name, responseType.Name, method.Name, $"[Retry(Predicate = typeof(...))] implementing IRetryPredicate<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
 			}
 		}
@@ -1250,6 +1360,7 @@ internal static class ModelExtractor {
 		AttributeData attr,
 		string methodName,
 		LocationInfo? pLoc,
+		ClassConfig classConfig,
 		Compilation compilation,
 		List<DiagnosticInfo> diagnostics) {
 		var paramType = p.Type;
@@ -1315,6 +1426,46 @@ internal static class ModelExtractor {
 				diagnostics.Add(new("RF0016", pLoc, new[] { customSer.ToDisplayString(), p.Name, paramType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
 				return null;
 			}
+		} else if (classConfig.DefaultBodySerializer is { } defaultBodySer) {
+			var isDirectTransportBody = classConfig.DefaultTransportBodyTypeName is not null
+				&& nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat) == classConfig.DefaultTransportBodyTypeName;
+			var isKnownNonJsonBody = isDirectTransportBody
+				|| isJsonBody
+				|| isStreamFactory
+				|| isStream
+				|| nonNullParamType.SpecialType == SpecialType.System_String
+				|| nonNullParamType is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte }
+				|| nonNullParamType.ToDisplayString(s_fullyQualifiedNonNullableFormat) == "global::System.ReadOnlyMemory<byte>"
+				|| IsFileUploadType(nonNullParamType)
+				|| IsFormCollectionType(nonNullParamType);
+
+			if (!isKnownNonJsonBody
+				&& (nonNullParamType.SpecialType == SpecialType.System_Object
+					|| (nonNullParamType.TypeKind == TypeKind.Class
+						&& nonNullParamType.IsAbstract
+						&& !HasJsonPolymorphicOrConverterAttribute(nonNullParamType)))) {
+				diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter" }.ToImmutableArray().AsEquatableArray()));
+				return null;
+			}
+
+			serializerTypeName = defaultBodySer.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+			if (TryMatchBodySerializer(defaultBodySer, nonNullParamType, compilation, out var matchedTransport, out var isGenericMethod)) {
+				transportBodyTypeName = matchedTransport.ToDisplayString(s_fullyQualifiedNonNullableFormat);
+				useGenericSerialize = isGenericMethod;
+			} else {
+				diagnostics.Add(new("RF0016", pLoc, new[] { defaultBodySer.ToDisplayString(), p.Name, paramType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+				return null;
+			}
+
+			if (isDirectTransportBody && explicitTakeResult is null) {
+				takeResult = false;
+			}
+
+			if (!isKnownNonJsonBody && jsonContextTypeName is null) {
+				diagnostics.Add(new("RestFetch0100", pLoc, new[] { methodName }.ToImmutableArray().AsEquatableArray()));
+			}
+			// 自定义传输默认序列化器接收完整 JsonBody<T>, 避免按 RestFetch.RequestBodySerializer.JsonBody 解包泛型参数
+			jsonBodyInnerTypeName = null;
 		} else {
 			// 自动选择内置转换器(先拦截 object / 抽象类, ADR-0008)
 			if (isJsonBody) {
@@ -1378,6 +1529,7 @@ internal static class ModelExtractor {
 		INamedTypeSymbol responseType,
 		string responseTypeName,
 		bool isDefaultHttpResponse,
+		ClassConfig classConfig,
 		LocationInfo? methodLoc,
 		Compilation compilation,
 		List<DiagnosticInfo> diagnostics) {
@@ -1521,8 +1673,27 @@ internal static class ModelExtractor {
 				null, false, null);
 		}
 
-		// 自定义 TResponse 必须指定 [Response<T>]
-		if (!isDefaultHttpResponse) {
+		// 自定义 TResponse 必须指定 [Response<T>] 或由传输代理声明 [TransportDefaults]
+		if (!isDefaultHttpResponse && classConfig.DefaultResponseDeserializerRoot is null) {
+			if (isStreaming && classConfig.DefaultSimpleAsyncEnumerableDeserializer is { } defaultAsyncDeser) {
+				if (TryMatchAsyncEnumDeserializer(defaultAsyncDeser, responseType, nonNullInner, compilation, out var useGeneric)) {
+					return new ReturnSpec(
+						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						NeedsNullCheck: false, skipNullableCheck, configureAwait,
+						MethodReturnKind.CustomAsyncEnumerableDeserializer, wrapper, "SseData", wrapperEnumName,
+						defaultAsyncDeser.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
+				}
+			} else if (!isStreaming && classConfig.DefaultSimpleResponseDeserializer is { } defaultRespDeser) {
+				if (TryMatchBodyDeserializer(defaultRespDeser, responseType, nonNullInner, compilation, out var useGeneric)) {
+					var needsNullCheck = !skipNullableCheck && !isInnerNullable && nonNullInner.IsReferenceType;
+					return new ReturnSpec(
+						fullRetName, innerTypeName, nonNullInnerName, isInnerNullable, isInnerGenericParam,
+						needsNullCheck, skipNullableCheck, configureAwait,
+						MethodReturnKind.CustomDeserializer, wrapper, "Other", wrapperEnumName,
+						defaultRespDeser.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
+				}
+			}
+
 			diagnostics.Add(new("RF0026", methodLoc, new[] { method.ContainingType.Name, responseType.Name, method.Name, $"[Response<T>] implementing {(isStreaming ? "IResponseAsyncEnumerableDeserializer" : "IResponseBodyDeserializer")}<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
 			return null;
 		}

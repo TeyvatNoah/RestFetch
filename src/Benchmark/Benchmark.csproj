@@ -64,6 +64,7 @@
 		<ProjectReference Include="../RestFetch.WebUtilities/RestFetch.WebUtilities.csproj" />
 		<!-- 请求热路径基准需要完整运行时（含源生成器注入） -->
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
+		<ProjectReference Include="../RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj" />
 	</ItemGroup>
   <ItemGroup>
 		<PackageReference Include="ZString" />

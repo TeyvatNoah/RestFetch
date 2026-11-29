@@ -106,12 +106,12 @@ internal static class MethodEmitter {
 			sb.AppendLine("\t\t\t__resourceManager.Absolve(__resp);");
 			sb.AppendLine("\t\t\treturn __resp;");
 		} else if (m.Return.Kind == MethodReturnKind.Stream) {
-			EmitDeserializerCall(ref sb, m, "__effectiveCt");
+			EmitDeserializerCall(ref sb, group, m, "__effectiveCt");
 			EmitOnSuccessCall(ref sb, m, "default(object?)", "__effectiveCt");
 			sb.AppendLine("\t\t\t__resourceManager.Absolve(__resp);");
 			sb.AppendLine("\t\t\treturn __respBody!;");
 		} else {
-			EmitDeserializerCall(ref sb, m, "__effectiveCt");
+			EmitDeserializerCall(ref sb, group, m, "__effectiveCt");
 			if (m.Return.NeedsNullCheck) {
 				sb.AppendLine("\t\t\tif (__respBody is null) {");
 				sb.AppendLine("\t\t\t\tglobal::RestFetch.ReturnTypeException.Throw(__context.MethodName, __context.ClassName);");
@@ -242,7 +242,7 @@ internal static class MethodEmitter {
 
 		// 进入流式迭代(严禁 yield return 放在 try-catch 内)
 		sb.Append("\t\t\tvar __enumerator = ");
-		EmitStreamingDeserializerCall(ref sb, m, "__streamCt");
+		EmitStreamingDeserializerCall(ref sb, group, m, "__streamCt");
 		sb.AppendLine(".GetAsyncEnumerator(__streamCt);");
 		sb.AppendLine("\t\t\ttry {");
 		sb.AppendLine("\t\t\t\twhile (true) {");
@@ -443,7 +443,7 @@ internal static class MethodEmitter {
 		var resp = group.ResponseTypeName;
 		var effPred = m.MethodRetry?.PredicateTypeName
 			?? group.ClassRetry?.PredicateTypeName
-			?? (group.IsDefaultHttpResponse ? "global::RestFetch.DefaultRetryPredicate" : null);
+			?? group.DefaultRetryPredicateTypeName;
 
 		sb.Append(indent);
 		sb.Append("var __retryOpts = __config.RetryOptions[");
@@ -578,7 +578,7 @@ internal static class MethodEmitter {
 		string ctVar,
 		string? attemptStateVar,
 		string indent) {
-		var transportBodyType = m.Body?.TransportBodyTypeName ?? "global::System.Net.Http.HttpContent";
+		var transportBodyType = m.Body?.TransportBodyTypeName ?? group.DefaultTransportBodyTypeName;
 		var sendCfgAwait = group.ProxyConfigureAwait ? "" : ".ConfigureAwait(false)";
 
 		// AttemptTimeout linked CTS (ADR-0006)
@@ -783,10 +783,11 @@ internal static class MethodEmitter {
 		sb.AppendLine("}");
 	}
 
-	private static void EmitDeserializerCall(ref Utf16ValueStringBuilder sb, MethodModel m, string ctVar) {
+	private static void EmitDeserializerCall(ref Utf16ValueStringBuilder sb, ApiGroupModel group, MethodModel m, string ctVar) {
 		var r = m.Return;
 		var cfgAwait = r.ConfigureAwait ? "" : ".ConfigureAwait(false)";
 		var jsonCtx = r.JsonContextTypeName is not null ? $"{r.JsonContextTypeName}.Default" : "null";
+		var root = group.ResponseDeserializerRoot;
 
 		sb.Append("\t\t\tvar __respBody = await ");
 		switch (r.Kind) {
@@ -806,49 +807,57 @@ internal static class MethodEmitter {
 				break;
 
 			case MethodReturnKind.Stream:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.Stream.Parse(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".Stream.Parse(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.String:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.PlainText.Parse(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".PlainText.Parse(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.JsonNode:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.JsonNode.Parse(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".JsonNode.Parse(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.JsonDocument:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.JsonDocument.Parse(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".JsonDocument.Parse(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.ApiResponseString:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.ApiResponse.ParseString(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".ApiResponse.ParseString(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.ApiResponseJsonNode:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.ApiResponse.ParseJsonNode(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".ApiResponse.ParseJsonNode(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.ApiResponseJsonDocument:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.ApiResponse.ParseJsonDocument(__resp, __context, null, ");
+				sb.Append(root);
+				sb.Append(".ApiResponse.ParseJsonDocument(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.ApiResponseJson:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.ApiResponse.ParseJson<");
+				sb.Append(root);
+				sb.Append(".ApiResponse.ParseJson<");
 				sb.Append(r.PayloadTypeName);
 				sb.Append(">(__resp, __context, ");
 				sb.Append(jsonCtx);
@@ -858,7 +867,8 @@ internal static class MethodEmitter {
 				break;
 
 			default:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.Json.Parse<");
+				sb.Append(root);
+				sb.Append(".Json.Parse<");
 				sb.Append(r.PayloadTypeName);
 				sb.Append(">(__resp, __context, ");
 				sb.Append(jsonCtx);
@@ -871,9 +881,10 @@ internal static class MethodEmitter {
 		sb.AppendLine(";");
 	}
 
-	private static void EmitStreamingDeserializerCall(ref Utf16ValueStringBuilder sb, MethodModel m, string ctVar) {
+	private static void EmitStreamingDeserializerCall(ref Utf16ValueStringBuilder sb, ApiGroupModel group, MethodModel m, string ctVar) {
 		var r = m.Return;
 		var jsonCtx = r.JsonContextTypeName is not null ? $"{r.JsonContextTypeName}.Default" : "null";
+		var root = group.ResponseDeserializerRoot;
 
 		switch (r.Kind) {
 			case MethodReturnKind.CustomAsyncEnumerableDeserializer:
@@ -892,49 +903,57 @@ internal static class MethodEmitter {
 				break;
 
 			case MethodReturnKind.SseString:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseString(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseString(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseJsonNode:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseJsonNode(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseJsonNode(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseJsonDocument:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseJsonDocument(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseJsonDocument(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseEvent:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseEvent(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseEvent(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseEventString:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseEventString(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseEventString(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseEventJsonNode:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseEventJsonNode(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseEventJsonNode(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseEventJsonDocument:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseEventJsonDocument(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseEventJsonDocument(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseEventJson:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseEventJson<");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseEventJson<");
 				sb.Append(r.PayloadTypeName);
 				sb.Append(">(__resp!, __context!, ");
 				sb.Append(jsonCtx);
@@ -944,25 +963,29 @@ internal static class MethodEmitter {
 				break;
 
 			case MethodReturnKind.SseItemString:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseItemString(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseItemString(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseItemJsonNode:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseItemJsonNode(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseItemJsonNode(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseItemJsonDocument:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseItemJsonDocument(__resp!, __context!, null, ");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseItemJsonDocument(__resp!, __context!, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
 
 			case MethodReturnKind.SseItemJson:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseSseItemJson<");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseSseItemJson<");
 				sb.Append(r.PayloadTypeName);
 				sb.Append(">(__resp!, __context!, ");
 				sb.Append(jsonCtx);
@@ -972,7 +995,8 @@ internal static class MethodEmitter {
 				break;
 
 			default:
-				sb.Append("global::RestFetch.ResponseBodyDeserializer.AsyncEnumerable.ParseJsonOrSse<");
+				sb.Append(root);
+				sb.Append(".AsyncEnumerable.ParseJsonOrSse<");
 				sb.Append(r.PayloadTypeName);
 				sb.Append(">(__resp!, __context!, ");
 				sb.Append(jsonCtx);
