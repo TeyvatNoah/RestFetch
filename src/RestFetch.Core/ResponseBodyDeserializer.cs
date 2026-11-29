@@ -13,6 +13,52 @@ using RestFetch.WebUtilities;
 namespace RestFetch;
 
 public static class ResponseBodyDeserializer {
+	internal static readonly JsonSerializerOptions DefaultAotOptions = new() {
+		IncludeFields = true,
+		RespectRequiredConstructorParameters = true,
+		RespectNullableAnnotations = true,
+		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+		DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+		UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+		UnknownTypeHandling = JsonUnknownTypeHandling.JsonElement,
+		Converters = {
+			new EmptyStringToBoolConverter(),
+			new EmptyStringToByteConverter(),
+			new EmptyStringToSByteConverter(),
+			new EmptyStringToShortConverter(),
+			new EmptyStringToUInt16Converter(),
+			new EmptyStringToIntConverter(),
+			new EmptyStringToUInt32Converter(),
+			new EmptyStringToLongConverter(),
+			new EmptyStringToUInt64Converter(),
+			new EmptyStringToDecimalConverter(),
+			new EmptyStringToFloatConverter(),
+			new EmptyStringToDoubleConverter(),
+		}
+	};
+
+	// 反射默认配置放到独立嵌套类中按需初始化, 且仅在 JsonSerializer.IsReflectionEnabledByDefault 为 true 时访问,
+	// 以便 Native AOT / IL Trimming 彻底裁掉反射回退路径与 JsonStringEnumConverter。
+	private static class ReflectionDefaults {
+		public static readonly JsonSerializerOptions Options = CreateReflectionOptions();
+
+		private static JsonSerializerOptions CreateReflectionOptions() {
+			var options = new JsonSerializerOptions(DefaultAotOptions);
+
+			// 枚举序列化为字符串(默认是数字)。JsonStringEnumConverter 需要动态代码来构造 JsonStringEnumConverter<TEnum>,
+			// 因此 AOT 下不注册; 需要"枚举写成字符串"时请在 JsonSerializerContext 上声明 JsonStringEnumConverter<MyEnum>。
+			if (RuntimeFeature.IsDynamicCodeSupported) {
+				options.Converters.Add(CreateEnumStringConverter());
+			}
+
+			return options;
+		}
+
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported and JsonSerializer.IsReflectionEnabledByDefault.")]
+		private static JsonStringEnumConverter CreateEnumStringConverter() => new(JsonNamingPolicy.CamelCase);
+	}
+
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool IsEmptyBodyResponse(HttpResponseMessage resp)
 		=> resp.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotModified
@@ -31,10 +77,18 @@ public static class ResponseBodyDeserializer {
 	private static JsonSerializerOptions ResolveEffectiveOptions(ApiContext context, JsonSerializerContext? jsonContext) {
 		var userOptions = JsonOptionsCache.ExtractDeserializerOptions(context.Options);
 		if (jsonContext is not null) {
-			return JsonOptionsCache.GetOrCreate(userOptions ?? JsonOptionsCache.DefaultOptions, jsonContext);
+			return userOptions is null
+				? JsonOptionsCache.GetForDefaultDeserializer(jsonContext)
+				: JsonOptionsCache.Get(userOptions, jsonContext);
 		}
 
-		return userOptions ?? JsonOptionsCache.DefaultOptions;
+		if (userOptions is not null) {
+			return userOptions;
+		}
+
+		return JsonSerializer.IsReflectionEnabledByDefault
+			? ReflectionDefaults.Options
+			: DefaultAotOptions;
 	}
 
 	private static KeyValuePair<string, IEnumerable<string>>[] SnapshotHeaders(HttpResponseMessage resp) {

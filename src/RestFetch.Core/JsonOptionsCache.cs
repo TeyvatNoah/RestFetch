@@ -5,24 +5,36 @@ using System.Text.Json.Serialization;
 namespace RestFetch;
 
 internal static class JsonOptionsCache {
-	private static readonly ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions> s_defaultContextCache = new();
+	private static readonly ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions> s_defaultSerializerContextCache = new();
+	private static readonly ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions> s_defaultDeserializerContextCache = new();
 	private static readonly ConditionalWeakTable<JsonSerializerOptions, ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions>> s_cache = new();
 
-	public static readonly JsonSerializerOptions DefaultOptions = CreateDefaultOptions();
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static JsonSerializerOptions GetForDefaultSerializer(JsonSerializerContext jsonContext) {
+		if (s_defaultSerializerContextCache.TryGetValue(jsonContext, out var cached)) {
+			return cached;
+		}
 
-	private static JsonSerializerOptions CreateDefaultOptions() {
-		var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-		return options;
+		return GetOrCreateSlow(s_defaultSerializerContextCache, RequestBodySerializer.DefaultAotOptions, jsonContext);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static JsonSerializerOptions GetForDefaultDeserializer(JsonSerializerContext jsonContext) {
+		if (s_defaultDeserializerContextCache.TryGetValue(jsonContext, out var cached)) {
+			return cached;
+		}
+
+		return GetOrCreateSlow(s_defaultDeserializerContextCache, ResponseBodyDeserializer.DefaultAotOptions, jsonContext);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static JsonSerializerOptions Get(JsonSerializerOptions baseOptions, JsonSerializerContext jsonContext) {
-		if (ReferenceEquals(baseOptions, DefaultOptions)) {
-			if (s_defaultContextCache.TryGetValue(jsonContext, out var defaultCached)) {
-				return defaultCached;
-			}
+		if (ReferenceEquals(baseOptions, RequestBodySerializer.DefaultAotOptions)) {
+			return GetForDefaultSerializer(jsonContext);
+		}
 
-			return GetOrCreateSlow(s_defaultContextCache, baseOptions, jsonContext);
+		if (ReferenceEquals(baseOptions, ResponseBodyDeserializer.DefaultAotOptions)) {
+			return GetForDefaultDeserializer(jsonContext);
 		}
 
 		var perBase = s_cache.GetValue(baseOptions, static _ => new ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions>());
@@ -33,6 +45,7 @@ internal static class JsonOptionsCache {
 		return GetOrCreateSlow(perBase, baseOptions, jsonContext);
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static JsonSerializerOptions GetOrCreateSlow(
 		ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions> table,
 		JsonSerializerOptions baseOptions,

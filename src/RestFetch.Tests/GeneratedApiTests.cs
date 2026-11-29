@@ -111,7 +111,10 @@ public sealed class GeneratedApiTests {
 
 		_ = await api.PostUser(new TestUser(5, 6, "n"));
 
-		Assert.Contains("\"id\":5", proxy.Bodies[0], StringComparison.Ordinal);
+		using var doc = System.Text.Json.JsonDocument.Parse(proxy.Bodies[0]);
+		Assert.Equal(5, doc.RootElement.GetProperty("id").GetInt32());
+		Assert.Equal(6, doc.RootElement.GetProperty("age").GetInt32());
+		Assert.Equal("n", doc.RootElement.GetProperty("name").GetString());
 	}
 
 	[Fact]

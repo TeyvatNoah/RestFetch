@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Unicode;
 
 using Cysharp.Text;
 
@@ -14,13 +15,63 @@ namespace RestFetch;
 public static class RequestBodySerializer {
 	private static MediaTypeHeaderValue CreateJsonMediaType() => new("application/json", "utf-8");
 
+	private static readonly JavaScriptEncoder s_cjkEncoder = JavaScriptEncoder.Create(
+		UnicodeRanges.BasicLatin,
+		UnicodeRanges.CjkUnifiedIdeographs,
+		UnicodeRanges.Hiragana,
+		UnicodeRanges.Katakana,
+		UnicodeRanges.CjkSymbolsandPunctuation);
+
+	internal static readonly JsonSerializerOptions DefaultAotOptions = new() {
+#if DEBUG
+		WriteIndented = true, // 仅开发环境
+#endif
+		IncludeFields = true,
+		Encoder = s_cjkEncoder,
+		RespectNullableAnnotations = true,
+		DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+		DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+		ReferenceHandler = ReferenceHandler.IgnoreCycles,
+		TypeInfoResolver = null,
+	};
+
+	// 反射默认配置放到独立嵌套类中按需初始化, 且仅在 JsonSerializer.IsReflectionEnabledByDefault 为 true 时访问,
+	// 以便 Native AOT / IL Trimming 彻底裁掉反射回退路径与 JsonStringEnumConverter。
+	private static class ReflectionDefaults {
+		public static readonly JsonSerializerOptions Options = CreateReflectionOptions();
+
+		private static JsonSerializerOptions CreateReflectionOptions() {
+			var options = new JsonSerializerOptions(DefaultAotOptions);
+
+			// 枚举序列化为字符串(默认是数字)。JsonStringEnumConverter 需要动态代码来构造 JsonStringEnumConverter<TEnum>,
+			// 因此 AOT 下不注册; 需要"枚举写成字符串"时请在 JsonSerializerContext 上声明 JsonStringEnumConverter<MyEnum>。
+			if (RuntimeFeature.IsDynamicCodeSupported) {
+				options.Converters.Add(CreateEnumStringConverter());
+			}
+
+			return options;
+		}
+
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported and JsonSerializer.IsReflectionEnabledByDefault.")]
+		private static JsonStringEnumConverter CreateEnumStringConverter() => new(JsonNamingPolicy.CamelCase);
+	}
+
 	private static JsonSerializerOptions ResolveEffectiveOptions(ApiContext context, JsonSerializerContext? jsonContext) {
 		var userOptions = JsonOptionsCache.ExtractSerializerOptions(context.Options);
 		if (jsonContext is not null) {
-			return JsonOptionsCache.GetOrCreate(userOptions ?? JsonOptionsCache.DefaultOptions, jsonContext);
+			return userOptions is null
+				? JsonOptionsCache.GetForDefaultSerializer(jsonContext)
+				: JsonOptionsCache.Get(userOptions, jsonContext);
 		}
 
-		return userOptions ?? JsonOptionsCache.DefaultOptions;
+		if (userOptions is not null) {
+			return userOptions;
+		}
+
+		return JsonSerializer.IsReflectionEnabledByDefault
+			? ReflectionDefaults.Options
+			: DefaultAotOptions;
 	}
 
 	public sealed class Json: IRequestBodySerializer {
@@ -47,6 +98,7 @@ public static class RequestBodySerializer {
 
 		[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
 		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		private static JsonContent CreateWithReflection<TRequestBody>(TRequestBody value, JsonSerializerOptions options)
 			=> JsonContent.Create(value, mediaType: null, options);
 	}
