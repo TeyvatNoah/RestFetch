@@ -48,3 +48,25 @@ using var proxy = new HyperProxy(new HyperClientOptions {
 
 using var api = UsersApi.Create(sharedClient: false, proxy).Build();
 ```
+
+## Dependency Injection (Keyed Services)
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using RestFetch.Transport.Hyper;
+
+// Share a single underlying Tokio runtime & connection pool across APIs with independent BaseAddresses:
+services.AddHyperTransport(opts => {
+	opts.ConnectTimeout = TimeSpan.FromSeconds(5);
+	opts.DefaultUserAgent = "MyService/1.0";
+});
+services.AddHyperRestFetchApi<IUsersApi, IUsersApi.Impl>(baseAddress: "https://users.example.com");
+services.AddHyperRestFetchApi<IBillingApi, IBillingApi.Impl>(baseAddress: "https://billing.example.com");
+
+// Or isolate a dedicated keyed transport pool (e.g., proxied / custom TLS):
+services.AddKeyedHyperTransport("proxied", opts => opts.ProxyAddress = "http://127.0.0.1:8080");
+services.AddKeyedHyperRestFetchApi<IUsersApi, IUsersApi.Impl>(
+	serviceKey: "users-proxied",
+	baseAddress: "https://users.example.com",
+	transportKey: "proxied");
+```

@@ -26,31 +26,31 @@ public enum HyperHttpVersionMode: byte {
 /// Configuration options for <see cref="HyperProxy"/>.
 /// </summary>
 public sealed class HyperClientOptions {
-	public HyperHttpVersionMode HttpVersionMode { get; init; } = HyperHttpVersionMode.Auto;
+	public HyperHttpVersionMode HttpVersionMode { get; set; } = HyperHttpVersionMode.Auto;
 
-	public bool AutomaticDecompression { get; init; } = true;
+	public bool AutomaticDecompression { get; set; } = true;
 
-	public bool AllowAutoRedirect { get; init; } = true;
+	public bool AllowAutoRedirect { get; set; } = true;
 
-	public byte MaxAutomaticRedirections { get; init; } = 10;
+	public byte MaxAutomaticRedirections { get; set; } = 10;
 
-	public bool DangerAcceptInvalidCertificates { get; init; }
+	public bool DangerAcceptInvalidCertificates { get; set; }
 
-	public int MaxIdleConnectionsPerHost { get; init; } = 64;
+	public int MaxIdleConnectionsPerHost { get; set; } = 64;
 
-	public TimeSpan PooledConnectionIdleTimeout { get; init; } = TimeSpan.FromSeconds(90);
+	public TimeSpan PooledConnectionIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
 
-	public TimeSpan? ConnectTimeout { get; init; }
+	public TimeSpan? ConnectTimeout { get; set; }
 
-	public int WorkerThreads { get; init; }
+	public int WorkerThreads { get; set; }
 
-	public string? ProxyAddress { get; init; }
+	public string? ProxyAddress { get; set; }
 
-	public string? DefaultUserAgent { get; init; }
+	public string? DefaultUserAgent { get; set; }
 
-	public JsonSerializerOptions? SerializerOptions { get; init; }
+	public JsonSerializerOptions? SerializerOptions { get; set; }
 
-	public JsonSerializerOptions? DeserializerOptions { get; init; }
+	public JsonSerializerOptions? DeserializerOptions { get; set; }
 }
 
 /// <summary>

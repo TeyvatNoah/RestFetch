@@ -74,7 +74,16 @@ public sealed unsafe class HyperProxy: IHttpClientProxy<HyperProxy, HyperRespons
 		return h;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public Task<HyperResponse> SendAsync<TRequestBodyContent>(
+		TRequestBodyContent? body,
+		ApiContext context,
+		ResourceManager resourceManager,
+		CancellationToken token)
+		=> SendWithBaseAddressAsync(BaseAddress, body, context, resourceManager, token);
+
+	internal Task<HyperResponse> SendWithBaseAddressAsync<TRequestBodyContent>(
+		string? baseAddress,
 		TRequestBodyContent? body,
 		ApiContext context,
 		ResourceManager resourceManager,
@@ -82,7 +91,7 @@ public sealed unsafe class HyperProxy: IHttpClientProxy<HyperProxy, HyperRespons
 		var client = GetNativeHandleOrThrow();
 		token.ThrowIfCancellationRequested();
 
-		var url = ResolveFullUrl(BaseAddress, context.Url);
+		var url = ResolveFullUrl(baseAddress, context.Url);
 		var methodStr = context.HttpMethod.Method;
 		var streamMode = ShouldStreamResponse(context);
 
