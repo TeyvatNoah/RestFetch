@@ -127,6 +127,9 @@ internal sealed class OperationMapper {
 		var methodStem = methodName.EndsWith("Async", StringComparison.Ordinal) ? methodName[..^5] : methodName;
 
 		var routeTemplate = CombineRoute(routePrefix, pathKey);
+		var routePlaceholders = ExtractRoutePlaceholders(routeTemplate);
+		var routePlaceholderSet = new HashSet<string>(routePlaceholders, StringComparer.Ordinal);
+		var boundPathNames = new HashSet<string>(StringComparer.Ordinal);
 		var mergedParams = MergeParameters(pathItem.Parameters, operation.Parameters);
 
 		var paramNameAllocator = new UniqueNameAllocator();
@@ -144,6 +147,19 @@ internal sealed class OperationMapper {
 			var paramLocation = $"{location}.parameters.{param.Name}";
 			switch (param.In.Value) {
 				case ParameterLocation.Path: {
+					if (!routePlaceholderSet.Contains(param.Name)) {
+						_diagnostics.Add(new(
+							OpenApiDiagnosticCodes.ParseError,
+							OpenApiDiagnosticSeverity.Warning,
+							paramLocation,
+							$"Path parameter '{param.Name}' does not match any placeholder in route template '{routeTemplate}' and was skipped."));
+						break;
+					}
+
+					if (!boundPathNames.Add(param.Name)) {
+						break;
+					}
+
 					var typeRef = _schemas.ResolveSchema(param.Schema, methodStem + IdentifierHelper.ToPascalCase(param.Name), paramLocation);
 					typeRef = NormalizePathParamType(typeRef);
 					var csName = paramNameAllocator.Allocate(IdentifierHelper.ToCamelCase(param.Name, "param"));
@@ -194,6 +210,24 @@ internal sealed class OperationMapper {
 				default:
 					break;
 			}
+		}
+
+		// Synthesize missing required string [Param] for any route placeholder omitted from the spec's parameters list.
+		foreach (var placeholder in routePlaceholders) {
+			if (!boundPathNames.Add(placeholder)) {
+				continue;
+			}
+
+			var csName = paramNameAllocator.Allocate(IdentifierHelper.ToCamelCase(placeholder, "param"));
+			pathParams.Add(new ApiParamModel(
+				ApiParamRole.Path,
+				csName,
+				placeholder,
+				new TypeRef(TypeRefKind.Primitive, "string", IsValueType: false, IsNullable: false),
+				IsRequired: true,
+				IsNullable: false,
+				ApiBodyKind.None,
+				Description: null));
 		}
 
 		// RequestBody (Q8: 严格遵循 requestBody.Required)
@@ -840,6 +874,34 @@ internal sealed class OperationMapper {
 		"204" => 3,
 		_ => 4
 	};
+
+	private static List<string> ExtractRoutePlaceholders(string routeTemplate) {
+		var result = new List<string>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		var i = 0;
+		while (i < routeTemplate.Length) {
+			var open = routeTemplate.IndexOf('{', i);
+			if (open < 0) {
+				break;
+			}
+
+			var close = routeTemplate.IndexOf('}', open + 1);
+			if (close < 0) {
+				break;
+			}
+
+			var raw = routeTemplate[(open + 1)..close].Trim();
+			var colon = raw.IndexOf(':');
+			var name = colon > 0 ? raw[..colon].Trim() : raw;
+			if (name.Length > 0 && seen.Add(name)) {
+				result.Add(name);
+			}
+
+			i = close + 1;
+		}
+
+		return result;
+	}
 
 	private static string CombineRoute(string? prefix, string path) {
 		var normalizedPath = path.StartsWith('/') ? path : "/" + path;

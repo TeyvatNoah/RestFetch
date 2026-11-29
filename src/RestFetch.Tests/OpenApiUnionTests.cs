@@ -569,6 +569,124 @@ public sealed class OpenApiUnionTests {
 		Assert.Contains(result.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode);
 	}
 
+	[Fact]
+	public void GenerateRejectsDuplicatePolymorphicDiscriminatorValuesAndAvoidsSyslib1242() {
+		// Mirrors OpenAI Responses API `Item` where InputMessage and OutputMessage share discriminator "message".
+		const string DupDiscriminatorSpec = """
+			openapi: 3.1.0
+			info:
+			  title: Dup Discriminator
+			  version: 1.0.0
+			servers:
+			  - url: https://api.dup.example.com
+			paths:
+			  /items:
+			    get:
+			      tags: [Items]
+			      operationId: getItem
+			      responses:
+			        "200":
+			          description: OK
+			          content:
+			            application/json:
+			              schema:
+			                $ref: "#/components/schemas/Item"
+			components:
+			  schemas:
+			    InputMessage:
+			      type: object
+			      required: [type, inputText]
+			      properties:
+			        type:
+			          type: string
+			          const: message
+			        inputText:
+			          type: string
+			    OutputMessage:
+			      type: object
+			      required: [type, outputText]
+			      properties:
+			        type:
+			          type: string
+			          const: message
+			        outputText:
+			          type: string
+			    Item:
+			      oneOf:
+			        - $ref: "#/components/schemas/InputMessage"
+			        - $ref: "#/components/schemas/OutputMessage"
+			      discriminator:
+			        propertyName: type
+			""";
+
+		var result = OpenApiCodeGenerator.Generate(DupDiscriminatorSpec, new OpenApiGeneratorOptions {
+			Namespace = "DupDiscDemo"
+		});
+
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+		var itemFile = Assert.Single(result.Files, f => f.RelativePath == "Models/Item.RestFetch.g.cs");
+		Assert.DoesNotContain("JsonPolymorphic", itemFile.Content);
+		Assert.Contains("JsonUnionTypeStructuralClassifier", itemFile.Content);
+		Assert.Contains("public union Item(global::DupDiscDemo.InputMessage, global::DupDiscDemo.OutputMessage);", itemFile.Content);
+	}
+
+	[Fact]
+	public void GenerateSynthesizesMissingPathParamsSkipsOrphanPathParamsAndUnwrapsSingleBranchUnions() {
+		// Mirrors OpenAI CertificatesApi (/organization/certificates/{certificate_id} with typo param `cert_id`,
+		// omitted `{project_id}` placeholder) and single-branch `oneOf: [X]` (ThreadStreamEvent).
+		const string SloppySpec = """
+			openapi: 3.1.0
+			info:
+			  title: Sloppy Paths
+			  version: 1.0.0
+			servers:
+			  - url: https://api.sloppy.example.com
+			paths:
+			  /orgs/{org_id}/certs/{certificate_id}:
+			    get:
+			      tags: [Certificates]
+			      operationId: getCertificate
+			      parameters:
+			        - name: cert_id
+			          in: path
+			          required: true
+			          schema:
+			            type: string
+			      responses:
+			        "200":
+			          description: OK
+			          content:
+			            application/json:
+			              schema:
+			                $ref: "#/components/schemas/SingleBranchWrapper"
+			components:
+			  schemas:
+			    CertInfo:
+			      type: object
+			      required: [id]
+			      properties:
+			        id:
+			          type: string
+			    SingleBranchWrapper:
+			      oneOf:
+			        - $ref: "#/components/schemas/CertInfo"
+			""";
+
+		var result = OpenApiCodeGenerator.Generate(SloppySpec, new OpenApiGeneratorOptions {
+			Namespace = "SloppyDemo"
+		});
+
+		Assert.False(result.HasErrors, string.Join(Environment.NewLine, result.Diagnostics));
+		Assert.DoesNotContain(result.Diagnostics, d => d.Code == OpenApiDiagnosticCodes.SchemaFallbackToJsonNode);
+		Assert.Contains(result.Diagnostics, d => d.Message.Contains("cert_id", StringComparison.Ordinal));
+
+		var api = Assert.Single(result.Files, f => f.RelativePath == "Apis/CertificatesApi.RestFetch.g.cs");
+		Assert.Contains("[global::RestFetch.Param(\"org_id\")] string orgId", api.Content);
+		Assert.Contains("[global::RestFetch.Param(\"certificate_id\")] string certificateId", api.Content);
+		Assert.DoesNotContain("cert_id", api.Content);
+		Assert.Contains("Task<global::SloppyDemo.CertInfo>", api.Content);
+	}
+
 	private static List<MetadataReference> CollectMetadataReferences() {
 		var refs = new List<MetadataReference>();
 		var trusted = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");

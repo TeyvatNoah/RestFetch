@@ -138,10 +138,12 @@ internal sealed class SchemaResolver {
 				continue;
 			}
 
-			// 校验单继承约束与对象兼容性
+			// 校验单继承约束、对象兼容性与判别值唯一性（STJ SYSLIB1242 要求每个派生类型判别值唯一）
 			var validHierarchy = true;
-			foreach (var subKey in subToWire.Keys) {
-				if (_derivedToBase.ContainsKey(subKey)
+			var seenDiscriminators = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var (subKey, wireVal) in subToWire) {
+				if (!seenDiscriminators.Add(wireVal)
+					|| _derivedToBase.ContainsKey(subKey)
 					|| _polymorphicBases.ContainsKey(subKey)
 					|| !schemas.TryGetValue(subKey, out var subSchema)
 					|| !IsObjectOrAllOfObject(subSchema)) {
@@ -978,20 +980,22 @@ internal sealed class SchemaResolver {
 		hasNullBranch = false;
 
 		var list = schema.OneOf is { Count: > 0 } ? schema.OneOf : schema.AnyOf;
-		if (list is null || list.Count != 2) {
+		if (list is null || list.Count == 0) {
 			return false;
 		}
 
 		IOpenApiSchema? candidate = null;
+		var nonNullCount = 0;
 		foreach (var item in list) {
 			if (item.Type == JsonSchemaType.Null) {
 				hasNullBranch = true;
 			} else {
 				candidate = item;
+				++nonNullCount;
 			}
 		}
 
-		if (hasNullBranch && candidate is not null) {
+		if (nonNullCount == 1 && candidate is not null) {
 			nonNullBranch = candidate;
 			return true;
 		}
