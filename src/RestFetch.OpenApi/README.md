@@ -153,7 +153,7 @@ foreach (var file in result.Files) {
   	Console.Write(evt.Data?.Delta);
   }
   ```
-- **`multipart/form-data`**：自动生成 `[Body<RequestBodySerializer.MultipartFormData>] RestFetchFileInfo[]`，直接传入一个或多个 `new RestFetchFileInfo(fileInfo, name: "file")` 即可上传。
+- **`multipart/form-data`**：自动生成 `[Body<RequestBodySerializer.MultipartFormData>] RestFetchFileInfo[]`，直接传入一个或多个 `new RestFetchFileInfo("file", fileInfo.Name, fileInfo)`（或 `new RestFetchFileInfo(fileInfo)`）即可上传。
 - **`ApiResponse<T?>` 包装**：设置 `ReturnApiResponse = true`（MSBuild `<ReturnApiResponse>true</ReturnApiResponse>`）后，JSON/文本端点返回 `Task<ApiResponse<T?>>`，可读取 `StatusCode`、`Headers` 与 `Content`（`Stream` 与 SSE 方法保持原样）。
 
 ### 3. Tag / Path 过滤与大型规范 DTO Tree-shaking

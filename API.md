@@ -371,8 +371,8 @@ public sealed record ApiResponse<T>(
 
 ### 3.6 请求体与流式辅助类型
 
-- **`JsonBody<T>(T value)`**：实现 `IDisposable`；支持 `T` 隐式转换；首次 `Create(...)` 借助 `[ThreadStatic]` 复用 `Utf8JsonWriter` 将 JSON 写入 `ArrayPool<byte>` 缓冲，后续重试直接复用同一字节切片，`Dispose()` 归还数组池。
-- **`RestFetchFileInfo`**：`readonly struct`，封装表单字段名 `Name`、上传文件名 `FileName` 与 `FileInfo File`；支持 `new RestFetchFileInfo(FileInfo)` 及与 `FileInfo` 的双向隐式转换。
+- **`JsonBody<T>`**：实现 `IDisposable`；提供 `JsonBody(T value)` 与预编码 UTF-8 字节构造 `JsonBody(ReadOnlySpan<byte> utf8Json)`；支持 `T` 隐式转换；首次 `Create(...)` 借助 `[ThreadStatic]` 复用 `Utf8JsonWriter` 将 JSON 写入 `ArrayPool<byte>` 缓冲，后续重试直接复用同一字节切片，`Dispose()` 归还数组池。
+- **`RestFetchFileInfo`**：`readonly struct`，封装表单字段名 `Name`、上传文件名 `FileName`、`FileInfo File` 与可选媒体类型 `string? ContentType`；提供 `(string name, string fileName, FileInfo file, string? contentType = null)` 与 `(FileInfo fileInfo, string? contentType = null)` 构造及与 `FileInfo` 的双向隐式转换。
 - **`IStreamFactory`**：`string ContentType { get; }` + `ValueTask<Stream> CreateAsync(CancellationToken cancellationToken = default)`，用于在重试场景每次尝试按需异步打开新流。
 - **`ResponseStream(Stream inner, IDisposable response)`**：`Stream` 包装器，`Dispose`/`DisposeAsync` 时先释放内部流再释放底层响应对象。
 - **`SingleUseAsyncEnumerable<T>`**：保护流式方法仅允许迭代一次，并自动链接方法级与 `WithCancellation(...)` 两个 `CancellationToken`。
@@ -429,8 +429,20 @@ public sealed record ApiResponse<T>(
 
 ### 4.4 辅助 JSON 转换器
 
-- `EmptyStringToIntConverter`（`JsonConverter<int?>`）：将 JSON 中的空字符串 `""` 宽容反序列化为 `null`
-- `EmptyStringToBoolConverter`（`JsonConverter<bool?>`）：将 JSON 中的空字符串 `""` 宽容反序列化为 `null`
+内置全部 12 种空字符串宽容转换器（将 JSON 中的空字符串 `""` 或 `null` 反序列化为可空基元类型的 `null`，带引号数字如 `"42"` 仍拒绝，序列化时正常输出原值或 `null`），均默认注册在 `ResponseBodyDeserializer.DefaultAotOptions` 中：
+
+- `EmptyStringToSByteConverter`（`JsonConverter<sbyte?>`）
+- `EmptyStringToByteConverter`（`JsonConverter<byte?>`）
+- `EmptyStringToShortConverter`（`JsonConverter<short?>`）
+- `EmptyStringToUInt16Converter`（`JsonConverter<ushort?>`）
+- `EmptyStringToIntConverter`（`JsonConverter<int?>`）
+- `EmptyStringToUInt32Converter`（`JsonConverter<uint?>`）
+- `EmptyStringToLongConverter`（`JsonConverter<long?>`）
+- `EmptyStringToUInt64Converter`（`JsonConverter<ulong?>`）
+- `EmptyStringToDecimalConverter`（`JsonConverter<decimal?>`）
+- `EmptyStringToFloatConverter`（`JsonConverter<float?>`）
+- `EmptyStringToDoubleConverter`（`JsonConverter<double?>`）
+- `EmptyStringToBoolConverter`（`JsonConverter<bool?>`）
 
 ---
 

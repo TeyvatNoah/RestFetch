@@ -56,16 +56,17 @@ using Microsoft.Extensions.DependencyInjection;
 using RestFetch.Transport.Hyper;
 
 // Share a single underlying Tokio runtime & connection pool across APIs with independent BaseAddresses:
+// Note: When registering by interface, TApi must be a pure contract interface that does NOT inherit IRestFetchApi<,> (C# CS8920).
 services.AddHyperTransport(opts => {
 	opts.ConnectTimeout = TimeSpan.FromSeconds(5);
 	opts.DefaultUserAgent = "MyService/1.0";
 });
-services.AddHyperRestFetchApi<IUsersApi, IUsersApi.Impl>(baseAddress: "https://users.example.com");
-services.AddHyperRestFetchApi<IBillingApi, IBillingApi.Impl>(baseAddress: "https://billing.example.com");
+services.AddHyperRestFetchApi<IUsersContract, UsersApi>(baseAddress: "https://users.example.com");
+services.AddHyperRestFetchApi<BillingApi>(baseAddress: "https://billing.example.com");
 
 // Or isolate a dedicated keyed transport pool (e.g., proxied / custom TLS):
 services.AddKeyedHyperTransport("proxied", opts => opts.ProxyAddress = "http://127.0.0.1:8080");
-services.AddKeyedHyperRestFetchApi<IUsersApi, IUsersApi.Impl>(
+services.AddKeyedHyperRestFetchApi<IUsersContract, UsersApi>(
 	serviceKey: "users-proxied",
 	baseAddress: "https://users.example.com",
 	transportKey: "proxied");
