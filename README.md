@@ -194,14 +194,15 @@ public sealed partial class ContentApi: IRestFetchApi<ContentApi> {
 	[Retry(2, AllowUnsafeHttpMethod = true)]
 	public partial Task<string> UploadStream([Body] IStreamFactory streamFactory);
 
-	// Multipart 文件上传 (RestFetchFileInfo 为 FileInfo 附加表单字段名与文件名)
+	// Multipart 文件上传 (RestFetchFileInfo 为 FileInfo 附加表单字段名、文件名与可选 ContentType)
+	// 构造方式: new RestFetchFileInfo("file", fileInfo.Name, fileInfo, "image/png") 或 new RestFetchFileInfo(fileInfo, "image/png")
 	[Post("/files")]
 	public partial Task<string> UploadFile(
 		[Body<RequestBodySerializer.MultipartFormData>] RestFetchFileInfo file);
 }
 ```
 
-> **`JsonBody<T>` 所有权提示**：`JsonBody<T>` 支持从 `T` 隐式转换（可直接传入 `await api.UpdateUser(1, user)`），且请求方法默认接管其所有权并在请求结束时归还池化缓冲区，**切勿在外部再用 `using` 包裹或跨请求复用同一个 `JsonBody<T>` 实例**。
+> **`JsonBody<T>` 所有权与构造提示**：`JsonBody<T>` 同时提供 `JsonBody(T value)`、`JsonBody(ReadOnlySpan<byte> utf8Json)` 以及从 `T` 的隐式转换（可直接传入 `await api.UpdateUser(1, user)`，或显式写成 `new JsonBody<User>(user)`；避免嵌套目标类型 `new(new(...))` 引发 `CS0121`）。请求方法默认接管其所有权并在请求结束时归还池化缓冲区，**切勿在外部再用 `using` 包裹或跨请求复用同一个 `JsonBody<T>` 实例**。
 
 ### 4. 响应类型与反序列化
 
@@ -460,6 +461,7 @@ rfapi generate
 ## 文档与参考
 
 - **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、原生传输层、`RestFetch.WebUtilities` 与编译期诊断码
+- **[AI Agent Skill（skills/restfetch）](./skills/restfetch/SKILL.md)** — 遵循 `agentskills.io` 规范的英文 Agent Skill（渐进披露参考手册，涵盖核心 API、原生传输层、OpenAPI 生成与 `RestFetch.WebUtilities`）
 - **[贡献者与构建发布指南（CONTRIBUTING.md）](./CONTRIBUTING.md)** — 各子项目工具链 Requirements、开发/测试/打包命令参数、Lockfile 管理与多平台发布流程
 - **[原生 Rust 传输层：RestFetch.Transport.Hyper](./src/RestFetch.Transport.Hyper/README.md)** 与 **[RestFetch.Transport.Impersonate](./src/RestFetch.Transport.Impersonate/README.md)**
 - **[原生传输层架构决策、指纹实测与踩坑记录](./docs/Native-Transports-Decisions-and-Pitfalls.md)** — Hyper vs Impersonate 方案 B 选型、`[TransportDefaults]`、Keyed DI、线上 JA4/Akamai H2 对比与 9 类实战踩坑

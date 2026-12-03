@@ -68,15 +68,20 @@
     ```bash
     dotnet restore --use-lock-file --force-evaluate -p:Configuration=Release
     ```
+  - **配置无关依赖约束**：`packages.lock.json` 按目标框架而非 `Configuration` 锁定依赖，因此会向还原图注入隐式包的属性（如 `RestFetch.OpenApi.Cli.csproj` 中的 `<PublishAot>` / `<PublishTrimmed>`）**必须声明在配置无关的 `<PropertyGroup>` 中**（仅 `publish`/`pack` 阶段触发 ILC，不影响 `Debug` 构建速度），否则默认 `Debug` 下执行 `dotnet restore` / `dotnet test` 会因缺少 `Microsoft.DotNet.ILCompiler` / `Microsoft.NET.ILLink.Tasks` 报 `NU1004`。
   - **本地执行跨 RID / Native AOT 打包时**，临时传入 `-p:RestoreLockedMode=false`；注意该操作可能会向本地 `packages.lock.json` 写入 RID 条目，**提交前务必用上述 `--force-evaluate` 命令还原锁文件**。
 
 ### 2. 解决方案全量构建与零警告门禁
 - `Release` 配置在 [Directory.Build.props](./Directory.Build.props) 中强制开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` 与 `<CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>`，禁止随意追加 `<NoWarn>`。
-- 因为 `RestFetch.Examples` 包含多个独立示例入口文件，构建整个解决方案时必须指定 `-p:Entry`：
+- `RestFetch.Examples` 已默认将 `StartupObject` 设为 `RestFetch.Examples.Program`，直接构建或测试整个解决方案无需再手动传入 `-p:Entry`（Debug 与 Release 均支持锁定模式直接还原与构建）：
   ```bash
   # 验证锁定模式 restore + 全部 12 个项目 Release 0 警告构建
   dotnet restore -p:Configuration=Release
-  dotnet build -c Release -p:Entry=./BodyExample.cs RestFetch.slnx --no-restore
+  dotnet build -c Release RestFetch.slnx --no-restore
+
+  # Debug 全量构建与测试同样开箱可用
+  dotnet restore RestFetch.slnx
+  dotnet build -c Debug RestFetch.slnx --no-restore
   ```
 
 ### 3. 本地辅助脚本（`build.ps1` / `build.sh`）
@@ -100,7 +105,7 @@ bash ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
 
 ### 4. 源生成器本地注入与落盘调试
 [Directory.Build.targets](./Directory.Build.targets) 会自动把本地构建出的 `RestFetch.SourceGenerator` DLL 注入所有引用了 `RestFetch.Core` 的项目：
-- **查看生成代码**：命令行临时追加 `-p:EmitCompilerGeneratedFiles=true`，生成文件输出至 `GeneratedFiles/`（**切勿**在库项目的 `.csproj` 中常驻开启该项，否则 `LibraryImportGenerator` 在 Release 切换时会触发 `CS0757`）。
+- **查看生成代码**：命令行临时追加 `-p:EmitCompilerGeneratedFiles=true`，生成文件输出至 `GeneratedFiles/`（**切勿**在任何库项目的 `.csproj` 中常驻开启该项，否则在 `Debug` 落盘后切换到 `Release` 时，SDK 会清空 `$(CompilerGeneratedFilesOutputPath)` 导致默认 glob 重复编译落盘文件，引发 `CS0111` / `CS0757` / `RF0002`；若确需在可执行示例项目中落盘，必须使用字面量 `<Compile Remove="GeneratedFiles/**" />` 排除，而非仅依赖 `$(CompilerGeneratedFilesOutputPath)`）。
 - **静态替换调试**（仅 `RestFetch.Examples`）：传入 `-p:UseStaticGeneratedFiles=true` 可跳过实时生成器并直接编译落盘文件。
 
 ---
@@ -196,13 +201,14 @@ dotnet pack -c Release -p:ImpersonateRequireAllNativeRids=true -p:RestoreLockedM
 ### 4.5 测试、示例与性能基准
 
 #### 单元测试（`RestFetch.Tests`）
-依赖 Rust 动态库的测试统一标注了 `[Trait("Category", "Native")]`，支持按需隔离运行：
+依赖 Rust 动态库的测试统一标注了 `[Trait("Category", "Native")]`，支持按需隔离运行（Debug 与 Release 均已支持锁定模式直接运行）：
 
 ```bash
-# 纯托管测试（无需 Rust 工具链，当前 104 项）
+# 纯托管测试（无需 Rust 工具链，当前 155 项）
 dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "Category!=Native"
+dotnet test -c Debug   src/RestFetch.Tests/RestFetch.Tests.csproj --filter "Category!=Native"
 
-# 全量测试（需先编译两个 Rust 原生库，当前 118 项）
+# 全量测试（需先编译两个 Rust 原生库，当前 170 项，其中 15 项为 Native）
 dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj
 
 # 定向运行单个模块测试
@@ -212,13 +218,19 @@ dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "Full
 ```
 
 #### 示例项目与 Native AOT 冒烟（`RestFetch.Examples`）
+`RestFetch.Examples` 默认入口为 `RestFetch.Examples.Program`（离线 `DemoProxy`，无需后端服务），并内置 `_TrackStartupObjectForIncrementalCompile` 目标跟踪 `StartupObject` 变化，因此连续切换 `-p:Entry` 时会自动增量重编，无需手动 `--no-incremental`：
+
 ```bash
-# 构建并运行指定示例文件
-dotnet run -c Release -p:Entry=./BodyExample.cs --project src/RestFetch.Examples/RestFetch.Examples.csproj
+# 运行默认离线示例（Program.cs）
+dotnet run --project src/RestFetch.Examples/RestFetch.Examples.csproj
+
+# 切换并运行指定示例文件（自动触发增量重编）
+dotnet run -c Release -p:Entry=./AotProbe.cs --project src/RestFetch.Examples/RestFetch.Examples.csproj
+dotnet run -c Release -p:Entry=./HttpClientProxyExample.cs --project src/RestFetch.Examples/RestFetch.Examples.csproj
 
 # Native AOT + Full Trimming + 零反射冒烟验证（需 Tier 2 环境）
 # 注意：不要传 -p:PublishAot=true（会传递到 netstandard2.0 源生成器报 NETSDK1207），请使用项目内开关 -p:AotSmoke=true
-dotnet publish src/RestFetch.Examples/RestFetch.Examples.csproj -c Release -r win-x64 -p:Entry=./BodyExample.cs -p:AotSmoke=true -p:RestoreLockedMode=false --self-contained -o ./artifacts/aot
+dotnet publish src/RestFetch.Examples/RestFetch.Examples.csproj -c Release -r win-x64 -p:Entry=./Program.cs -p:AotSmoke=true -p:RestoreLockedMode=false --self-contained -o ./artifacts/aot
 ```
 
 #### 性能基准测试（`Benchmark`）
@@ -267,7 +279,7 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
    dotnet restore --use-lock-file --force-evaluate -p:Configuration=Release
    cargo build --release --offline --manifest-path native/restfetch-hyper/Cargo.toml
    cargo build --release --offline --manifest-path native/restfetch-impersonate/Cargo.toml
-   dotnet build -c Release -p:Entry=./BodyExample.cs RestFetch.slnx --no-restore
+   dotnet build -c Release RestFetch.slnx --no-restore
    dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --no-build
    ```
 3. **Dry-Run 预检**：推送至 `next` 后，触发 `gh workflow run release.yml --ref next -f dry_run=true -f force_all=true` 确认全部 Job 全绿。
@@ -282,7 +294,7 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
   - 采用 **Conventional Commits**（如 `feat(transport-hyper): ...`、`fix(ci): ...`、`docs: ...`）；
   - 单次提交聚焦单一职责，不含锁文件/自动生成文件的净变更建议控制在 **250–350 行**（原则不超过 **500 行**）。
 - **PR 提交前自检**：
-  - [ ] `dotnet restore -p:Configuration=Release` 锁定模式无 `NU1004`
-  - [ ] `dotnet build -c Release -p:Entry=./BodyExample.cs RestFetch.slnx --no-restore` 0 警告 0 错误
+  - [ ] `dotnet restore RestFetch.slnx`（Debug）与 `dotnet restore -p:Configuration=Release` 锁定模式均无 `NU1004`
+  - [ ] `dotnet build -c Release RestFetch.slnx --no-restore`（含 Debug 后切换 Release）0 警告 0 错误
   - [ ] `dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj` 对应测试全部通过（若新增原生依赖测试已加 `[Trait("Category", "Native")]`）
-  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md) 与 [API.md](./API.md)
+  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md)、[API.md](./API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)
