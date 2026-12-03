@@ -35,8 +35,6 @@
   <!-- Debug配置 -->
   <PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-		<CompilerGeneratedFilesOutputPath>GeneratedFiles</CompilerGeneratedFilesOutputPath>
     <!-- pdb文件位置和名称
     <PdbFile>$(Exefile)</PdbFile> -->
   </PropertyGroup>
