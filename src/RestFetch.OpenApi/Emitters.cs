@@ -19,35 +19,39 @@ internal static class OpenApiCodeEmitter {
 		foreach (var enumModel in spec.Enums) {
 			files.Add(new GeneratedSourceFile(
 				$"Models/{enumModel.Name}.RestFetch.g.cs",
-				EmitEnumFile(spec, enumModel)));
+				EmitFile(spec, enumModel, AppendEnum)));
 		}
 
 		foreach (var objModel in spec.Objects) {
 			files.Add(new GeneratedSourceFile(
 				$"Models/{objModel.Name}.RestFetch.g.cs",
-				EmitObjectFile(spec, objModel)));
+				EmitFile(spec, objModel, AppendObject)));
 		}
 
 		foreach (var unionModel in spec.Unions) {
 			files.Add(new GeneratedSourceFile(
 				$"Models/{unionModel.Name}.RestFetch.g.cs",
-				EmitUnionFile(spec, unionModel)));
+				EmitFile(spec, unionModel, AppendUnion)));
 		}
 
 		if (spec.JsonSerializableTypes.Length > 0) {
 			files.Add(new GeneratedSourceFile(
 				$"{spec.JsonContextName}.RestFetch.g.cs",
-				EmitJsonContextFile(spec)));
+				EmitFile(spec, static (ref sb, s) => AppendJsonContext(ref sb, s))));
 		}
 
 		foreach (var group in spec.ApiGroups) {
 			files.Add(new GeneratedSourceFile(
 				$"Apis/{group.ClassName}.RestFetch.g.cs",
-				EmitApiGroupFile(spec, group)));
+				EmitFile(spec, group, AppendApiGroup)));
 		}
 
 		return files.ToImmutable();
 	}
+
+	private delegate void FileBodyEmitter(ref Utf16ValueStringBuilder sb, OpenApiSpecModel spec);
+
+	private delegate void FileBodyEmitter<in TState>(ref Utf16ValueStringBuilder sb, OpenApiSpecModel spec, TState state);
 
 	private static GeneratedSourceFile EmitSingleFile(OpenApiSpecModel spec) {
 		var sb = ZString.CreateStringBuilder();
@@ -88,70 +92,28 @@ internal static class OpenApiCodeEmitter {
 		}
 	}
 
-	private static string EmitEnumFile(OpenApiSpecModel spec, EnumModel enumModel) {
+	private static string EmitFile(OpenApiSpecModel spec, FileBodyEmitter emit) {
 		var sb = ZString.CreateStringBuilder();
 		try {
 			sb.Append(FileHeader);
 			sb.Append("namespace ");
 			sb.Append(spec.Namespace);
 			sb.Append(";\n\n");
-			AppendEnum(ref sb, spec, enumModel);
+			emit(ref sb, spec);
 			return sb.ToString();
 		} finally {
 			sb.Dispose();
 		}
 	}
 
-	private static string EmitObjectFile(OpenApiSpecModel spec, ObjectModel objModel) {
+	private static string EmitFile<TState>(OpenApiSpecModel spec, TState state, FileBodyEmitter<TState> emit) {
 		var sb = ZString.CreateStringBuilder();
 		try {
 			sb.Append(FileHeader);
 			sb.Append("namespace ");
 			sb.Append(spec.Namespace);
 			sb.Append(";\n\n");
-			AppendObject(ref sb, spec, objModel);
-			return sb.ToString();
-		} finally {
-			sb.Dispose();
-		}
-	}
-
-	private static string EmitUnionFile(OpenApiSpecModel spec, UnionModel unionModel) {
-		var sb = ZString.CreateStringBuilder();
-		try {
-			sb.Append(FileHeader);
-			sb.Append("namespace ");
-			sb.Append(spec.Namespace);
-			sb.Append(";\n\n");
-			AppendUnion(ref sb, spec, unionModel);
-			return sb.ToString();
-		} finally {
-			sb.Dispose();
-		}
-	}
-
-	private static string EmitJsonContextFile(OpenApiSpecModel spec) {
-		var sb = ZString.CreateStringBuilder();
-		try {
-			sb.Append(FileHeader);
-			sb.Append("namespace ");
-			sb.Append(spec.Namespace);
-			sb.Append(";\n\n");
-			AppendJsonContext(ref sb, spec);
-			return sb.ToString();
-		} finally {
-			sb.Dispose();
-		}
-	}
-
-	private static string EmitApiGroupFile(OpenApiSpecModel spec, ApiGroupModel group) {
-		var sb = ZString.CreateStringBuilder();
-		try {
-			sb.Append(FileHeader);
-			sb.Append("namespace ");
-			sb.Append(spec.Namespace);
-			sb.Append(";\n\n");
-			AppendApiGroup(ref sb, spec, group);
+			emit(ref sb, spec, state);
 			return sb.ToString();
 		} finally {
 			sb.Dispose();
