@@ -50,7 +50,7 @@ public static class RestFetchServiceCollectionExtensions {
 			where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage> {
 			var proxyKey = NextProxyKey();
 			var builder = services.AddKeyedHttpClientProxyService(proxyKey, baseAddress, httpClientName, options);
-			services.AddSingleton(provider => CreateFromKeyedProxy(provider, proxyKey, configure));
+			services.AddRestFetchApiWithProxy(proxyKey, configure);
 			return builder;
 		}
 
@@ -67,11 +67,7 @@ public static class RestFetchServiceCollectionExtensions {
 			where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HttpResponseMessage> {
 			var proxyKey = NextProxyKey();
 			var builder = services.AddKeyedHttpClientProxyService(proxyKey, baseAddress, httpClientName, options);
-
-			var token = new object();
-			services.AddKeyedSingleton(token, (provider, _) => CreateFromKeyedProxy(provider, proxyKey, configure));
-			services.AddSingleton(provider => provider.GetRequiredKeyedService<TApiImpl>(token));
-			services.AddSingleton<TApi>(provider => provider.GetRequiredKeyedService<TApiImpl>(token));
+			services.AddRestFetchApiWithProxy<TApi, TApiImpl, HttpResponseMessage>(proxyKey, configure);
 			return builder;
 		}
 
@@ -88,7 +84,7 @@ public static class RestFetchServiceCollectionExtensions {
 			where TApiImpl: class, IRestFetchApi<TApiImpl, HttpResponseMessage> {
 			var proxyKey = NextProxyKey();
 			var builder = services.AddKeyedHttpClientProxyService(proxyKey, baseAddress, httpClientName, options);
-			services.AddKeyedSingleton(serviceKey, (provider, _) => CreateFromKeyedProxy(provider, proxyKey, configure));
+			services.AddKeyedRestFetchApiWithProxy(serviceKey, proxyKey, configure);
 			return builder;
 		}
 
@@ -106,11 +102,7 @@ public static class RestFetchServiceCollectionExtensions {
 			where TApiImpl: class, TApi, IRestFetchApi<TApiImpl, HttpResponseMessage> {
 			var proxyKey = NextProxyKey();
 			var builder = services.AddKeyedHttpClientProxyService(proxyKey, baseAddress, httpClientName, options);
-
-			var token = new object();
-			services.AddKeyedSingleton(token, (provider, _) => CreateFromKeyedProxy(provider, proxyKey, configure));
-			services.AddKeyedSingleton(serviceKey, (provider, _) => provider.GetRequiredKeyedService<TApiImpl>(token));
-			services.AddKeyedSingleton<TApi>(serviceKey, (provider, _) => provider.GetRequiredKeyedService<TApiImpl>(token));
+			services.AddKeyedRestFetchApiWithProxy<TApi, TApiImpl, HttpResponseMessage>(serviceKey, proxyKey, configure);
 			return builder;
 		}
 
