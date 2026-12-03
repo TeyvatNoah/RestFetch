@@ -72,12 +72,12 @@ internal static class ModelExtractor {
 		var typeLoc = LocationInfo.From(tds.Identifier.GetLocation());
 
 		if (typeSymbol.TypeKind == TypeKind.Struct) {
-			diagnostics.Add(new("RF0001", typeLoc, new[] { typeSymbol.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0001", typeLoc, typeSymbol.ToDisplayString());
 			return CreateDiagnosticOnlyModel(typeSymbol, diagnostics);
 		}
 
 		if (!AreAllDeclarationsPartial(typeSymbol)) {
-			diagnostics.Add(new("RF0002", typeLoc, new[] { typeSymbol.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0002", typeLoc, typeSymbol.ToDisplayString());
 			return CreateDiagnosticOnlyModel(typeSymbol, diagnostics);
 		}
 
@@ -359,7 +359,7 @@ internal static class ModelExtractor {
 			}
 
 			if (values.Count > 1) {
-				diagnostics.Add(new("RF0024", typeLoc, new[] { typeSymbol.Name, attrName }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0024", typeLoc, typeSymbol.Name, attrName);
 			}
 		}
 
@@ -377,7 +377,7 @@ internal static class ModelExtractor {
 			}
 
 			if (hasAllowAny && hasExFactory) {
-				diagnostics.Add(new("RF0024", typeLoc, new[] { typeSymbol.Name, "RestFetch.AllowAnyStatusCodeAttribute" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0024", typeLoc, typeSymbol.Name, "RestFetch.AllowAnyStatusCodeAttribute");
 			}
 		}
 
@@ -398,7 +398,7 @@ internal static class ModelExtractor {
 
 		foreach (var kv in headersByKey) {
 			if (kv.Value.Count > 1) {
-				diagnostics.Add(new("RF0024", typeLoc, new[] { typeSymbol.Name, $"[Header(\"{kv.Key}\")]" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0024", typeLoc, typeSymbol.Name, $"[Header(\"{kv.Key}\")]");
 			}
 		}
 	}
@@ -470,14 +470,14 @@ internal static class ModelExtractor {
 					if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ba) {
 						config.BaseAddress = ba;
 					} else if (isOwnerType) {
-						diagnostics.Add(new("RF0005", loc, new[] { sym.Name }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0005", loc, sym.Name);
 					}
 					break;
 
 				case "RestFetch.HeaderAttribute":
 					if (attr.ConstructorArguments.Length != 2 || attr.ConstructorArguments[0].Value is not string hKey) {
 						if (isOwnerType) {
-							diagnostics.Add(new("RF0003", loc, new[] { sym.Name, "Static [Header] on type must use (string key, string? value)" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0003", loc, sym.Name, "Static [Header] on type must use (string key, string? value)");
 						}
 					} else {
 						MergeHeader(config.StaticHeaders, hKey, attr.ConstructorArguments[1].Value as string);
@@ -488,7 +488,7 @@ internal static class ModelExtractor {
 					if (attr.AttributeClass is { TypeArguments.Length: 1 } proxyAttr && proxyAttr.TypeArguments[0] is INamedTypeSymbol proxySym) {
 						if (!ImplementsProxyInterface(proxySym, responseType)) {
 							if (isOwnerType) {
-								diagnostics.Add(new("RF0023", loc, new[] { proxySym.ToDisplayString(), sym.Name, $"IHttpClientProxy<{proxySym.Name}, {responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
+								AddDiagnostic(diagnostics, "RF0023", loc, proxySym.ToDisplayString(), sym.Name, $"IHttpClientProxy<{proxySym.Name}, {responseType.Name}>");
 							}
 						} else {
 							config.ProxyTypeName = proxySym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
@@ -505,47 +505,20 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.BeforeSendAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } bsAttr && bsAttr.TypeArguments[0] is INamedTypeSymbol bsSym) {
-						var isAny = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHookAny");
-						var isTyped = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHook`1");
-						if (!isAny && !isTyped) {
-							if (isOwnerType) {
-								diagnostics.Add(new("RF0023", loc, new[] { bsSym.ToDisplayString(), sym.Name, "IBeforeSendHook, IBeforeSendHook<T>, or IBeforeSendHookAny" }.ToImmutableArray().AsEquatableArray()));
-							}
-						} else {
-							config.BeforeSend = new BeforeSendSpec(
-								bsSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false,
-								isAny);
-						}
+					if (TryParseBeforeSend(attr, sym.Name, loc, isOwnerType ? diagnostics : null, out var typeBeforeSend)) {
+						config.BeforeSend = typeBeforeSend;
 					}
 					break;
 
 				case "RestFetch.AfterResponseAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } arAttr && arAttr.TypeArguments[0] is INamedTypeSymbol arSym) {
-						if (!ImplementsGenericInterfaceWithArg(arSym, "RestFetch.IAfterResponseHook`1", responseType)) {
-							if (isOwnerType) {
-								diagnostics.Add(new("RF0023", loc, new[] { arSym.ToDisplayString(), sym.Name, $"IAfterResponseHook<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
-							}
-						} else {
-							config.AfterResponse = new HookSpec(
-								arSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false);
-						}
+					if (TryParseResponseHook(attr, "RestFetch.IAfterResponseHook`1", "IAfterResponseHook", responseType, sym.Name, loc, isOwnerType ? diagnostics : null, out var typeAfterResponse)) {
+						config.AfterResponse = typeAfterResponse;
 					}
 					break;
 
 				case "RestFetch.ExceptionFactoryAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } efAttr && efAttr.TypeArguments[0] is INamedTypeSymbol efSym) {
-						if (!ImplementsGenericInterfaceWithArg(efSym, "RestFetch.IExceptionFactory`1", responseType)) {
-							if (isOwnerType) {
-								diagnostics.Add(new("RF0023", loc, new[] { efSym.ToDisplayString(), sym.Name, $"IExceptionFactory<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
-							}
-						} else {
-							config.ExceptionFactory = new HookSpec(
-								efSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false);
-						}
+					if (TryParseResponseHook(attr, "RestFetch.IExceptionFactory`1", "IExceptionFactory", responseType, sym.Name, loc, isOwnerType ? diagnostics : null, out var typeExceptionFactory)) {
+						config.ExceptionFactory = typeExceptionFactory;
 					}
 					break;
 
@@ -554,26 +527,20 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.OnSuccessAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						config.OnSuccess = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var typeOnSuccess)) {
+						config.OnSuccess = typeOnSuccess;
 					}
 					break;
 
 				case "RestFetch.OnErrorAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						config.OnError = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var typeOnError)) {
+						config.OnError = typeOnError;
 					}
 					break;
 
 				case "RestFetch.OnSseEventErrorAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						config.OnSseEventError = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var typeOnSseEventError)) {
+						config.OnSseEventError = typeOnSseEventError;
 					}
 					break;
 
@@ -727,7 +694,7 @@ internal static class ModelExtractor {
 				} else if (member.IsAbstract) {
 					// 无默认接口实现(DIM)且无 HttpMethodAttribute 的抽象方法报专用诊断 RF0025
 					var loc = LocationInfo.From(member.Locations.FirstOrDefault());
-					diagnostics.Add(new("RF0025", loc, new[] { typeSymbol.Name, member.Name }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RF0025", loc, typeSymbol.Name, member.Name);
 				}
 			}
 		}
@@ -760,7 +727,7 @@ internal static class ModelExtractor {
 			return null;
 		}
 		if (httpAttrCount > 1) {
-			diagnostics.Add(new("RF0028", methodLoc, new[] { "HttpMethod", method.Name }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0028", methodLoc, "HttpMethod", method.Name);
 		}
 
 		var httpMethodName = GetHttpMethodEnumName(httpAttr);
@@ -794,13 +761,13 @@ internal static class ModelExtractor {
 					if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ba) {
 						methodBaseAddress = ba;
 					} else {
-						diagnostics.Add(new("RF0005", methodLoc, new[] { method.Name }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0005", methodLoc, method.Name);
 					}
 					break;
 
 				case "RestFetch.HeaderAttribute":
 					if (attr.ConstructorArguments.Length != 2 || attr.ConstructorArguments[0].Value is not string hKey) {
-						diagnostics.Add(new("RF0003", methodLoc, new[] { method.Name, "Static [Header] on method must use (string key, string? value)" }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0003", methodLoc, method.Name, "Static [Header] on method must use (string key, string? value)");
 					} else {
 						MergeHeader(staticHeaders, hKey, attr.ConstructorArguments[1].Value as string);
 					}
@@ -808,7 +775,7 @@ internal static class ModelExtractor {
 
 				case "RestFetch.MetadataAttribute":
 					if (attr.ConstructorArguments.Length != 2 || attr.ConstructorArguments[0].Value is not string mKey) {
-						diagnostics.Add(new("RF0004", methodLoc, new[] { method.Name, "Static [Metadata] on method must use (string key, object? value)" }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0004", methodLoc, method.Name, "Static [Metadata] on method must use (string key, object? value)");
 					} else {
 						MergeMetadata(staticMetadata, mKey, FormatTypedConstant(attr.ConstructorArguments[1]));
 					}
@@ -821,41 +788,20 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.BeforeSendAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } bsAttr && bsAttr.TypeArguments[0] is INamedTypeSymbol bsSym) {
-						var isAny = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHookAny");
-						var isTyped = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHook`1");
-						if (!isAny && !isTyped) {
-							diagnostics.Add(new("RF0023", methodLoc, new[] { bsSym.ToDisplayString(), method.Name, "IBeforeSendHook, IBeforeSendHook<T>, or IBeforeSendHookAny" }.ToImmutableArray().AsEquatableArray()));
-						} else {
-							beforeSend = new BeforeSendSpec(
-								bsSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false,
-								isAny);
-						}
+					if (TryParseBeforeSend(attr, method.Name, methodLoc, diagnostics, out var methodBeforeSend)) {
+						beforeSend = methodBeforeSend;
 					}
 					break;
 
 				case "RestFetch.AfterResponseAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } arAttr && arAttr.TypeArguments[0] is INamedTypeSymbol arSym) {
-						if (!ImplementsGenericInterfaceWithArg(arSym, "RestFetch.IAfterResponseHook`1", responseType)) {
-							diagnostics.Add(new("RF0023", methodLoc, new[] { arSym.ToDisplayString(), method.Name, $"IAfterResponseHook<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
-						} else {
-							afterResponse = new HookSpec(
-								arSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false);
-						}
+					if (TryParseResponseHook(attr, "RestFetch.IAfterResponseHook`1", "IAfterResponseHook", responseType, method.Name, methodLoc, diagnostics, out var methodAfterResponse)) {
+						afterResponse = methodAfterResponse;
 					}
 					break;
 
 				case "RestFetch.ExceptionFactoryAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 } efAttr && efAttr.TypeArguments[0] is INamedTypeSymbol efSym) {
-						if (!ImplementsGenericInterfaceWithArg(efSym, "RestFetch.IExceptionFactory`1", responseType)) {
-							diagnostics.Add(new("RF0023", methodLoc, new[] { efSym.ToDisplayString(), method.Name, $"IExceptionFactory<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
-						} else {
-							exceptionFactory = new HookSpec(
-								efSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
-								GetNamedBool(attr, "ConfigureAwait") ?? false);
-						}
+					if (TryParseResponseHook(attr, "RestFetch.IExceptionFactory`1", "IExceptionFactory", responseType, method.Name, methodLoc, diagnostics, out var methodExceptionFactory)) {
+						exceptionFactory = methodExceptionFactory;
 					}
 					break;
 
@@ -864,26 +810,20 @@ internal static class ModelExtractor {
 					break;
 
 				case "RestFetch.OnSuccessAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						onSuccess = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var methodOnSuccess)) {
+						onSuccess = methodOnSuccess;
 					}
 					break;
 
 				case "RestFetch.OnErrorAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						onError = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var methodOnError)) {
+						onError = methodOnError;
 					}
 					break;
 
 				case "RestFetch.OnSseEventErrorAttribute`1":
-					if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
-						onSseEventError = new HookSpec(
-							attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
-							GetNamedBool(attr, "ConfigureAwait") ?? false);
+					if (TryParseSimpleHook(attr, out var methodOnSseEventError)) {
+						onSseEventError = methodOnSseEventError;
 					}
 					break;
 
@@ -898,7 +838,7 @@ internal static class ModelExtractor {
 				case "RestFetch.ResponseAttribute":
 				case "RestFetch.ResponseAttribute`1":
 					if (responseAttr is not null) {
-						diagnostics.Add(new("RF0028", methodLoc, new[] { "[Response]", method.Name }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0028", methodLoc, "[Response]", method.Name);
 					} else {
 						responseAttr = attr;
 					}
@@ -920,7 +860,7 @@ internal static class ModelExtractor {
 			var pLoc = LocationInfo.From(p.Locations.FirstOrDefault()) ?? methodLoc;
 
 			if (p.RefKind != RefKind.None) {
-				diagnostics.Add(new("RF0008", pLoc, new[] { p.Name, method.Name }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0008", pLoc, p.Name, method.Name);
 			}
 
 			paramSpecs.Add(new MethodParamSpec(
@@ -942,7 +882,7 @@ internal static class ModelExtractor {
 					case "RestFetch.ParamAttribute`1":
 						hasRole = true;
 						if (hasParamRole) {
-							diagnostics.Add(new("RF0028", pLoc, new[] { "[Param]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0028", pLoc, "[Param]", $"{p.Name} in {method.Name}");
 						} else {
 							hasParamRole = true;
 							ExtractParamRole(p, i, attr, method.Name, pLoc, paramRoles, diagnostics);
@@ -953,7 +893,7 @@ internal static class ModelExtractor {
 					case "RestFetch.QueryAttribute`1":
 						hasRole = true;
 						if (hasQueryRole) {
-							diagnostics.Add(new("RF0028", pLoc, new[] { "[Query]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0028", pLoc, "[Query]", $"{p.Name} in {method.Name}");
 						} else {
 							hasQueryRole = true;
 							ExtractQueryRole(p, i, attr, method.Name, pLoc, queryParams, compilation, diagnostics);
@@ -963,7 +903,7 @@ internal static class ModelExtractor {
 					case "RestFetch.HeaderAttribute":
 						hasRole = true;
 						if (hasHeaderRole) {
-							diagnostics.Add(new("RF0028", pLoc, new[] { "[Header]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0028", pLoc, "[Header]", $"{p.Name} in {method.Name}");
 						} else {
 							hasHeaderRole = true;
 							ExtractHeaderRole(p, i, attr, method.Name, pLoc, dynamicHeaders, diagnostics);
@@ -973,7 +913,7 @@ internal static class ModelExtractor {
 					case "RestFetch.MetadataAttribute":
 						hasRole = true;
 						if (hasMetadataRole) {
-							diagnostics.Add(new("RF0028", pLoc, new[] { "[Metadata]", $"{p.Name} in {method.Name}" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0028", pLoc, "[Metadata]", $"{p.Name} in {method.Name}");
 						} else {
 							hasMetadataRole = true;
 							ExtractMetadataRole(p, i, attr, method.Name, pLoc, dynamicMetadata, diagnostics);
@@ -984,7 +924,7 @@ internal static class ModelExtractor {
 					case "RestFetch.BodyAttribute`1":
 						hasRole = true;
 						if (bodySpec is not null) {
-							diagnostics.Add(new("RF0009", pLoc, new[] { method.Name }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0009", pLoc, method.Name);
 						} else {
 							bodySpec = ExtractBodyRole(p, i, attr, method.Name, pLoc, classConfig, compilation, diagnostics);
 						}
@@ -995,12 +935,12 @@ internal static class ModelExtractor {
 			if (!hasRole) {
 				if (isCt) {
 					if (ctParamName is not null) {
-						diagnostics.Add(new("RF0007", pLoc, new[] { method.Name }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0007", pLoc, method.Name);
 					} else {
 						ctParamName = p.Name;
 					}
 				} else {
-					diagnostics.Add(new("RF0006", pLoc, new[] { p.Name, method.Name }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RF0006", pLoc, p.Name, method.Name);
 				}
 			}
 		}
@@ -1017,7 +957,7 @@ internal static class ModelExtractor {
 				if (acceptedBodyType is not null && transportType is not null) {
 					var conv = compilation.ClassifyConversion(transportType, acceptedBodyType);
 					if (!conv.IsImplicit) {
-						diagnostics.Add(new("RF0023", methodLoc, new[] { bsHookSym.ToDisplayString(), method.Name, $"IBeforeSendHook<{expectedTransportBodyTypeName}> or IBeforeSendHookAny" }.ToImmutableArray().AsEquatableArray()));
+						AddDiagnostic(diagnostics, "RF0023", methodLoc, bsHookSym.ToDisplayString(), method.Name, $"IBeforeSendHook<{expectedTransportBodyTypeName}> or IBeforeSendHookAny");
 					}
 				}
 			}
@@ -1038,11 +978,11 @@ internal static class ModelExtractor {
 		// 自定义 TResponse 强校验(Q26 / RF0026)
 		if (!isDefaultHttpResponse) {
 			if (returnSpec.Kind != MethodReturnKind.RawResponse && !allowAnyStatusCode && exceptionFactory is null) {
-				diagnostics.Add(new("RF0026", methodLoc, new[] { ownerType.Name, responseType.Name, method.Name, $"[ExceptionFactory<T>] implementing IExceptionFactory<{responseType.Name}> or [AllowAnyStatusCode]" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0026", methodLoc, ownerType.Name, responseType.Name, method.Name, $"[ExceptionFactory<T>] implementing IExceptionFactory<{responseType.Name}> or [AllowAnyStatusCode]");
 			}
 
 			if (effectiveRetry is { Ignore: false, PredicateTypeName: null } && classConfig.DefaultRetryPredicateTypeName is null) {
-				diagnostics.Add(new("RF0026", methodLoc, new[] { ownerType.Name, responseType.Name, method.Name, $"[Retry(Predicate = typeof(...))] implementing IRetryPredicate<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0026", methodLoc, ownerType.Name, responseType.Name, method.Name, $"[Retry(Predicate = typeof(...))] implementing IRetryPredicate<{responseType.Name}>");
 			}
 		}
 
@@ -1051,24 +991,22 @@ internal static class ModelExtractor {
 			&& effAtt <= effTot
 			&& effectiveRetry is { Ignore: false, MaxRetryAttempts: > 0 and var effMaxRetries }
 			&& effAtt * (effMaxRetries + 1) > effTot) {
-			diagnostics.Add(new("RF0030", methodLoc, new[] {
-				method.Name,
+			AddDiagnostic(diagnostics, "RF0030", methodLoc, method.Name,
 				effAtt.ToString(CultureInfo.InvariantCulture),
 				(effMaxRetries + 1).ToString(CultureInfo.InvariantCulture),
-				effTot.ToString(CultureInfo.InvariantCulture)
-			}.ToImmutableArray().AsEquatableArray()));
+				effTot.ToString(CultureInfo.InvariantCulture));
 		}
 
 		// 重载配置了(或从类级继承了) Retry/Timeout 时发警告级诊断(RF0027)
 		if (isOverloaded && ((effectiveRetry is { Ignore: false }) || (effectiveTimeout is { Ignore: false }))) {
-			diagnostics.Add(new("RF0027", methodLoc, new[] { method.Name, ownerType.Name }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0027", methodLoc, method.Name, ownerType.Name);
 		}
 
 		// 缺少 JsonContext 的信息提示(RestFetch0100)
 		var needsJsonResponse = returnSpec.Kind is MethodReturnKind.Json or MethodReturnKind.ApiResponseJson
 			or MethodReturnKind.SseEventJson or MethodReturnKind.SseItemJson or MethodReturnKind.AsyncEnumerableJsonOrSse;
 		if (needsJsonResponse && returnSpec.JsonContextTypeName is null) {
-			diagnostics.Add(new("RestFetch0100", methodLoc, new[] { method.Name }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RestFetch0100", methodLoc, method.Name);
 		}
 
 		return new MethodModel(
@@ -1117,21 +1055,21 @@ internal static class ModelExtractor {
 		Dictionary<string, (int Index, IParameterSymbol Sym, AttributeData Attr, string Alias, bool UrlEncode, INamedTypeSymbol? CustomSerializer)> paramRoles,
 		List<DiagnosticInfo> diagnostics) {
 		if (IsNullableType(p.Type)) {
-			diagnostics.Add(new("RF0011", pLoc, new[] { p.Name, methodName, "[Param] does not allow nullable types" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0011", pLoc, p.Name, methodName, "[Param] does not allow nullable types");
 			return;
 		}
 
 		var alias = p.Name;
 		if (attr.ConstructorArguments.Length == 1) {
 			if (attr.ConstructorArguments[0].Value is not string explicitAlias || string.IsNullOrEmpty(explicitAlias)) {
-				diagnostics.Add(new("RF0011", pLoc, new[] { p.Name, methodName, "[Param] alias cannot be null or empty" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0011", pLoc, p.Name, methodName, "[Param] alias cannot be null or empty");
 				return;
 			}
 			alias = explicitAlias;
 		}
 
 		if (paramRoles.ContainsKey(alias)) {
-			diagnostics.Add(new("RF0014", pLoc, new[] { alias, methodName }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0014", pLoc, alias, methodName);
 			return;
 		}
 
@@ -1180,7 +1118,7 @@ internal static class ModelExtractor {
 				// 成员访问允许用参数名匹配(设计文档 L774: 字段访问时 Alias 被忽略)
 				var byParamName = paramRoles.Values.FirstOrDefault(v => v.Sym.Name == rootName);
 				if (byParamName.Sym is null) {
-					diagnostics.Add(new("RF0012", methodLoc, new[] { template, methodName, expr }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RF0012", methodLoc, template, methodName, expr);
 					pos = close + 1;
 					continue;
 				}
@@ -1200,7 +1138,7 @@ internal static class ModelExtractor {
 				if (!ImplementsParamSerializerFor(serSym, expectedIface, targetType)) {
 					var pLoc = LocationInfo.From(entry.Sym.Locations.FirstOrDefault()) ?? methodLoc;
 					var ifaceLabel = entry.UrlEncode ? $"IParamEncodeSerializer<{targetType.Name}, TReturn>" : $"IParamSerializer<{targetType.Name}, TReturn>";
-					diagnostics.Add(new("RF0022", pLoc, new[] { serSym.ToDisplayString(), entry.Sym.Name, ifaceLabel }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RF0022", pLoc, serSym.ToDisplayString(), entry.Sym.Name, ifaceLabel);
 				} else {
 					validatedCustomSerializerType = serSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 				}
@@ -1226,7 +1164,7 @@ internal static class ModelExtractor {
 		foreach (var kv in paramRoles) {
 			if (!matchedAliases.Contains(kv.Key)) {
 				var pLoc = LocationInfo.From(kv.Value.Sym.Locations.FirstOrDefault()) ?? methodLoc;
-				diagnostics.Add(new("RF0012", pLoc, new[] { template, methodName, kv.Key }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0012", pLoc, template, methodName, kv.Key);
 			}
 		}
 
@@ -1245,7 +1183,7 @@ internal static class ModelExtractor {
 		foreach (var part in parts) {
 			var member = FindReadableMember(current, part);
 			if (member is null) {
-				diagnostics.Add(new("RF0011", loc, new[] { paramName, methodName, $"Member '{part}' not found on type '{current.ToDisplayString()}'" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0011", loc, paramName, methodName, $"Member '{part}' not found on type '{current.ToDisplayString()}'");
 				return null;
 			}
 
@@ -1260,7 +1198,7 @@ internal static class ModelExtractor {
 
 			// Q28: 嵌套成员路径任一段为可空类型即编译报错
 			if (IsNullableType(memberType)) {
-				diagnostics.Add(new("RF0011", loc, new[] { paramName, methodName, $"Member '{part}' in path '{paramName}.{memberChain}' cannot be nullable" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0011", loc, paramName, methodName, $"Member '{part}' in path '{paramName}.{memberChain}' cannot be nullable");
 				return null;
 			}
 
@@ -1313,7 +1251,7 @@ internal static class ModelExtractor {
 		var alias = p.Name;
 		if (attr.ConstructorArguments.Length == 1) {
 			if (attr.ConstructorArguments[0].Value is not string explicitAlias || string.IsNullOrEmpty(explicitAlias)) {
-				diagnostics.Add(new("RF0013", pLoc, new[] { p.Name, methodName }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0013", pLoc, p.Name, methodName);
 				return;
 			}
 			alias = explicitAlias;
@@ -1350,7 +1288,7 @@ internal static class ModelExtractor {
 		}
 
 		if (dispatchKind is null || matchedType is null) {
-			diagnostics.Add(new("RF0015", pLoc, new[] { serializerSym.ToDisplayString(), p.Name, p.Type.ToDisplayString(), valueOnly.ToString() }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0015", pLoc, serializerSym.ToDisplayString(), p.Name, p.Type.ToDisplayString(), valueOnly.ToString());
 			return;
 		}
 
@@ -1382,13 +1320,13 @@ internal static class ModelExtractor {
 		List<HeaderParamSpec> dynamicHeaders,
 		List<DiagnosticInfo> diagnostics) {
 		if (attr.ConstructorArguments.Length == 2) {
-			diagnostics.Add(new("RF0003", pLoc, new[] { p.Name, "Parameter [Header] cannot use two-argument constructor" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0003", pLoc, p.Name, "Parameter [Header] cannot use two-argument constructor");
 			return;
 		}
 
 		if (attr.ConstructorArguments.Length == 0) {
 			if (!IsKeyValuePairStringCollection(p.Type)) {
-				diagnostics.Add(new("RF0003", pLoc, new[] { p.Name, "Parameterless [Header] requires IEnumerable<KeyValuePair<string, string>>" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0003", pLoc, p.Name, "Parameterless [Header] requires IEnumerable<KeyValuePair<string, string>>");
 				return;
 			}
 
@@ -1397,7 +1335,7 @@ internal static class ModelExtractor {
 		}
 
 		if (attr.ConstructorArguments[0].Value is not string key || string.IsNullOrEmpty(key)) {
-			diagnostics.Add(new("RF0003", pLoc, new[] { p.Name, "Parameter [Header(key)] key cannot be null or empty" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0003", pLoc, p.Name, "Parameter [Header(key)] key cannot be null or empty");
 			return;
 		}
 
@@ -1407,7 +1345,7 @@ internal static class ModelExtractor {
 			or "global::System.Net.Http.Headers.MediaTypeWithQualityHeaderValue";
 
 		if (!isString && !isMediaType) {
-			diagnostics.Add(new("RF0003", pLoc, new[] { p.Name, $"[Header(\"{key}\")] only supports string, MediaTypeHeaderValue, or MediaTypeWithQualityHeaderValue" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0003", pLoc, p.Name, $"[Header(\"{key}\")] only supports string, MediaTypeHeaderValue, or MediaTypeWithQualityHeaderValue");
 			return;
 		}
 
@@ -1423,13 +1361,13 @@ internal static class ModelExtractor {
 		List<MetadataParamSpec> dynamicMetadata,
 		List<DiagnosticInfo> diagnostics) {
 		if (attr.ConstructorArguments.Length == 2) {
-			diagnostics.Add(new("RF0004", pLoc, new[] { p.Name, "Parameter [Metadata] cannot use two-argument constructor" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0004", pLoc, p.Name, "Parameter [Metadata] cannot use two-argument constructor");
 			return;
 		}
 
 		if (attr.ConstructorArguments.Length == 0) {
 			if (!IsKeyValuePairObjectCollection(p.Type)) {
-				diagnostics.Add(new("RF0004", pLoc, new[] { p.Name, "Parameterless [Metadata] requires IEnumerable<KeyValuePair<string, object?>>" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0004", pLoc, p.Name, "Parameterless [Metadata] requires IEnumerable<KeyValuePair<string, object?>>");
 				return;
 			}
 
@@ -1438,7 +1376,7 @@ internal static class ModelExtractor {
 		}
 
 		if (attr.ConstructorArguments[0].Value is not string key || string.IsNullOrEmpty(key)) {
-			diagnostics.Add(new("RF0004", pLoc, new[] { p.Name, "Parameter [Metadata(key)] key cannot be null or empty" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0004", pLoc, p.Name, "Parameter [Metadata(key)] key cannot be null or empty");
 			return;
 		}
 
@@ -1472,7 +1410,7 @@ internal static class ModelExtractor {
 
 		if (jsonCtxSym is not null) {
 			if (jsonCtxSym is not INamedTypeSymbol namedJsonCtx || !DerivesFrom(namedJsonCtx, "System.Text.Json.Serialization.JsonSerializerContext")) {
-				diagnostics.Add(new("RF0019", pLoc, new[] { jsonCtxSym.ToDisplayString(), methodName }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0019", pLoc, jsonCtxSym.ToDisplayString(), methodName);
 			} else {
 				jsonContextTypeName = namedJsonCtx.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 			}
@@ -1488,11 +1426,11 @@ internal static class ModelExtractor {
 		var explicitTakeResult = GetNamedBool(attr, "TakeOwnershipOfSerializeResult");
 
 		if (isJsonBody && explicitTakeArg == false) {
-			diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "JsonBody<T> requires TakeOwnershipOfArgument = true to guarantee ArrayPool buffer return" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0010", pLoc, p.Name, methodName, "JsonBody<T> requires TakeOwnershipOfArgument = true to guarantee ArrayPool buffer return");
 		}
 
 		if (explicitTakeArg == true && nonNullParamType.IsValueType) {
-			diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "TakeOwnershipOfArgument = true requires a reference type implementing IDisposable" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0010", pLoc, p.Name, methodName, "TakeOwnershipOfArgument = true requires a reference type implementing IDisposable");
 		}
 
 		var isStream = DerivesFrom(nonNullParamType, "System.IO.Stream");
@@ -1518,7 +1456,7 @@ internal static class ModelExtractor {
 			} else if (serializerTypeName == "global::RestFetch.RequestBodySerializer.JsonBody" && isJsonBody) {
 				useGenericSerialize = true;
 			} else {
-				diagnostics.Add(new("RF0016", pLoc, new[] { customSer.ToDisplayString(), p.Name, paramType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0016", pLoc, customSer.ToDisplayString(), p.Name, paramType.ToDisplayString());
 				return null;
 			}
 		} else if (classConfig.DefaultBodySerializer is { } defaultBodySer) {
@@ -1538,7 +1476,7 @@ internal static class ModelExtractor {
 					|| (nonNullParamType.TypeKind == TypeKind.Class
 						&& nonNullParamType.IsAbstract
 						&& !HasJsonPolymorphicOrConverterAttribute(nonNullParamType)))) {
-				diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0010", pLoc, p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter");
 				return null;
 			}
 
@@ -1547,7 +1485,7 @@ internal static class ModelExtractor {
 				transportBodyTypeName = matchedTransport.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 				useGenericSerialize = isGenericMethod;
 			} else {
-				diagnostics.Add(new("RF0016", pLoc, new[] { defaultBodySer.ToDisplayString(), p.Name, paramType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0016", pLoc, defaultBodySer.ToDisplayString(), p.Name, paramType.ToDisplayString());
 				return null;
 			}
 
@@ -1556,7 +1494,7 @@ internal static class ModelExtractor {
 			}
 
 			if (!isKnownNonJsonBody && jsonContextTypeName is null) {
-				diagnostics.Add(new("RestFetch0100", pLoc, new[] { methodName }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RestFetch0100", pLoc, methodName);
 			}
 			// 自定义传输默认序列化器接收完整 JsonBody<T>, 避免按 RestFetch.RequestBodySerializer.JsonBody 解包泛型参数
 			jsonBodyInnerTypeName = null;
@@ -1584,14 +1522,14 @@ internal static class ModelExtractor {
 					|| (nonNullParamType.TypeKind == TypeKind.Class
 						&& nonNullParamType.IsAbstract
 						&& !HasJsonPolymorphicOrConverterAttribute(nonNullParamType))) {
-					diagnostics.Add(new("RF0010", pLoc, new[] { p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter" }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RF0010", pLoc, p.Name, methodName, "[Body] parameter cannot be System.Object or an abstract class without a custom converter");
 					return null;
 				}
 				serializerTypeName = "global::RestFetch.RequestBodySerializer.Json";
 				useGenericSerialize = true;
 
 				if (jsonContextTypeName is null) {
-					diagnostics.Add(new("RestFetch0100", pLoc, new[] { methodName }.ToImmutableArray().AsEquatableArray()));
+					AddDiagnostic(diagnostics, "RestFetch0100", pLoc, methodName);
 				}
 			}
 		}
@@ -1646,7 +1584,7 @@ internal static class ModelExtractor {
 
 		if (jsonCtxSym is not null) {
 			if (jsonCtxSym is not INamedTypeSymbol namedJsonCtx || !DerivesFrom(namedJsonCtx, "System.Text.Json.Serialization.JsonSerializerContext")) {
-				diagnostics.Add(new("RF0019", methodLoc, new[] { jsonCtxSym.ToDisplayString(), method.Name }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0019", methodLoc, jsonCtxSym.ToDisplayString(), method.Name);
 			} else {
 				jsonContextTypeName = namedJsonCtx.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 			}
@@ -1659,7 +1597,7 @@ internal static class ModelExtractor {
 		}
 
 		if (retType is not INamedTypeSymbol namedRet) {
-			diagnostics.Add(new("RF0017", methodLoc, new[] { method.Name, retType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0017", methodLoc, method.Name, retType.ToDisplayString());
 			return null;
 		}
 
@@ -1691,7 +1629,7 @@ internal static class ModelExtractor {
 				innerType = namedRet.TypeArguments[0];
 				break;
 			default:
-				diagnostics.Add(new("RF0017", methodLoc, new[] { method.Name, retType.ToDisplayString() }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0017", methodLoc, method.Name, retType.ToDisplayString());
 				return null;
 		}
 
@@ -1741,7 +1679,7 @@ internal static class ModelExtractor {
 						customDeserializer.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
 				}
 
-				diagnostics.Add(new("RF0018", methodLoc, new[] { customDeserializer.ToDisplayString(), method.Name, $"IResponseAsyncEnumerableDeserializer<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0018", methodLoc, customDeserializer.ToDisplayString(), method.Name, $"IResponseAsyncEnumerableDeserializer<{responseType.Name}>");
 				return null;
 			} else {
 				if (TryMatchBodyDeserializer(customDeserializer, responseType, nonNullInner, compilation, out var useGeneric)) {
@@ -1753,7 +1691,7 @@ internal static class ModelExtractor {
 						customDeserializer.ToDisplayString(s_fullyQualifiedNonNullableFormat), useGeneric, jsonContextTypeName);
 				}
 
-				diagnostics.Add(new("RF0018", methodLoc, new[] { customDeserializer.ToDisplayString(), method.Name, $"IResponseBodyDeserializer<{responseType.Name}, {nonNullInner.Name}> or IResponseBodyDeserializer<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0018", methodLoc, customDeserializer.ToDisplayString(), method.Name, $"IResponseBodyDeserializer<{responseType.Name}, {nonNullInner.Name}> or IResponseBodyDeserializer<{responseType.Name}>");
 				return null;
 			}
 		}
@@ -1788,7 +1726,7 @@ internal static class ModelExtractor {
 				}
 			}
 
-			diagnostics.Add(new("RF0026", methodLoc, new[] { method.ContainingType.Name, responseType.Name, method.Name, $"[Response<T>] implementing {(isStreaming ? "IResponseAsyncEnumerableDeserializer" : "IResponseBodyDeserializer")}<{responseType.Name}>" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0026", methodLoc, method.ContainingType.Name, responseType.Name, method.Name, $"[Response<T>] implementing {(isStreaming ? "IResponseAsyncEnumerableDeserializer" : "IResponseBodyDeserializer")}<{responseType.Name}>");
 			return null;
 		}
 
@@ -1820,7 +1758,7 @@ internal static class ModelExtractor {
 			var payloadSym = StripNullable(apiRespSym.TypeArguments[0]);
 			var payloadName = payloadSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 			if (payloadName is "global::System.IO.Stream" or "global::RestFetch.ResponseStream") {
-				diagnostics.Add(new("RF0017", methodLoc, new[] { method.Name, "ApiResponse<Stream> is not supported; return Task<Stream> directly" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0017", methodLoc, method.Name, "ApiResponse<Stream> is not supported; return Task<Stream> directly");
 				return null;
 			}
 
@@ -1908,7 +1846,7 @@ internal static class ModelExtractor {
 		var ignore = false;
 		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is int ctorMax) {
 			if (ctorMax < 0) {
-				diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxRetryAttempts cannot be negative" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0031", loc, targetName, "MaxRetryAttempts cannot be negative");
 			} else if (ctorMax == 0) {
 				ignore = true;
 			} else {
@@ -1930,7 +1868,7 @@ internal static class ModelExtractor {
 				case "MaxRetryAttempts":
 					if (named.Value.Value is int ma) {
 						if (ma < 0) {
-							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxRetryAttempts cannot be negative" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0031", loc, targetName, "MaxRetryAttempts cannot be negative");
 						} else if (ma == 0) {
 							ignore = true;
 							maxAttempts = null;
@@ -1942,7 +1880,7 @@ internal static class ModelExtractor {
 				case "Delay":
 					if (named.Value.Value is double d) {
 						if (double.IsNaN(d) || double.IsInfinity(d) || d < 0) {
-							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "Delay must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0031", loc, targetName, "Delay must be a finite non-negative number");
 						} else {
 							delay = d;
 						}
@@ -1951,7 +1889,7 @@ internal static class ModelExtractor {
 				case "MaxDelay":
 					if (named.Value.Value is double md) {
 						if (double.IsNaN(md) || double.IsInfinity(md) || md < 0) {
-							diagnostics?.Add(new("RF0031", loc, new[] { targetName, "MaxDelay must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0031", loc, targetName, "MaxDelay must be a finite non-negative number");
 						} else {
 							maxDelay = md;
 						}
@@ -1981,7 +1919,7 @@ internal static class ModelExtractor {
 				case "Predicate":
 					if (named.Value.Value is INamedTypeSymbol predSym) {
 						if (!ImplementsGenericInterfaceWithArg(predSym, "RestFetch.IRetryPredicate`1", responseType)) {
-							diagnostics?.Add(new("RF0020", loc, new[] { predSym.ToDisplayString(), targetName, responseType.Name }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0020", loc, predSym.ToDisplayString(), targetName, responseType.Name);
 						} else {
 							predicateTypeName = predSym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 						}
@@ -1990,7 +1928,7 @@ internal static class ModelExtractor {
 				case "OnRetry":
 					if (named.Value.Value is INamedTypeSymbol onRetrySym) {
 						if (!ImplementsGenericInterfaceWithArg(onRetrySym, "RestFetch.IOnRetry`1", responseType)) {
-							diagnostics?.Add(new("RF0021", loc, new[] { onRetrySym.ToDisplayString(), targetName, responseType.Name }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0021", loc, onRetrySym.ToDisplayString(), targetName, responseType.Name);
 						} else {
 							onRetryTypeName = onRetrySym.ToDisplayString(s_fullyQualifiedNonNullableFormat);
 						}
@@ -2000,7 +1938,7 @@ internal static class ModelExtractor {
 		}
 
 		if (!ignore && maxDelay is { } mdVal && mdVal < (delay ?? 2.0)) {
-			diagnostics?.Add(new("RF0031", loc, new[] { targetName, $"MaxDelay ({mdVal.ToString(CultureInfo.InvariantCulture)}s) cannot be less than Delay ({(delay ?? 2.0).ToString(CultureInfo.InvariantCulture)}s)" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0031", loc, targetName, $"MaxDelay ({mdVal.ToString(CultureInfo.InvariantCulture)}s) cannot be less than Delay ({(delay ?? 2.0).ToString(CultureInfo.InvariantCulture)}s)");
 		}
 
 		return new RetrySpec(
@@ -2037,7 +1975,7 @@ internal static class ModelExtractor {
 
 		if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is double ctorTotal) {
 			if (double.IsNaN(ctorTotal) || double.IsInfinity(ctorTotal) || ctorTotal < 0) {
-				diagnostics?.Add(new("RF0029", loc, new[] { targetName, "TotalTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+				AddDiagnostic(diagnostics, "RF0029", loc, targetName, "TotalTimeout must be a finite non-negative number");
 			} else {
 				totalTimeout = ctorTotal;
 			}
@@ -2048,7 +1986,7 @@ internal static class ModelExtractor {
 				case "AttemptTimeout":
 					if (named.Value.Value is double at) {
 						if (double.IsNaN(at) || double.IsInfinity(at) || at < 0) {
-							diagnostics?.Add(new("RF0029", loc, new[] { targetName, "AttemptTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0029", loc, targetName, "AttemptTimeout must be a finite non-negative number");
 						} else {
 							attemptTimeout = at;
 						}
@@ -2057,7 +1995,7 @@ internal static class ModelExtractor {
 				case "TotalTimeout":
 					if (named.Value.Value is double tt) {
 						if (double.IsNaN(tt) || double.IsInfinity(tt) || tt < 0) {
-							diagnostics?.Add(new("RF0029", loc, new[] { targetName, "TotalTimeout must be a finite non-negative number" }.ToImmutableArray().AsEquatableArray()));
+							AddDiagnostic(diagnostics, "RF0029", loc, targetName, "TotalTimeout must be a finite non-negative number");
 						} else {
 							totalTimeout = tt;
 						}
@@ -2070,7 +2008,7 @@ internal static class ModelExtractor {
 		}
 
 		if (!ignore && attemptTimeout is > 0 and var aVal && totalTimeout is > 0 and var tVal && aVal > tVal) {
-			diagnostics?.Add(new("RF0029", loc, new[] { targetName, $"AttemptTimeout ({aVal.ToString(CultureInfo.InvariantCulture)}s) cannot exceed TotalTimeout ({tVal.ToString(CultureInfo.InvariantCulture)}s)" }.ToImmutableArray().AsEquatableArray()));
+			AddDiagnostic(diagnostics, "RF0029", loc, targetName, $"AttemptTimeout ({aVal.ToString(CultureInfo.InvariantCulture)}s) cannot exceed TotalTimeout ({tVal.ToString(CultureInfo.InvariantCulture)}s)");
 		}
 
 		return new TimeoutSpec(attemptTimeout, totalTimeout, ignore);
@@ -2574,6 +2512,71 @@ internal static class ModelExtractor {
 		decimal m => m.ToString(CultureInfo.InvariantCulture) + "M",
 		_ => "default"
 	};
+
+	private static void AddDiagnostic(List<DiagnosticInfo>? diagnostics, string id, LocationInfo? loc, params string[] args)
+		=> diagnostics?.Add(new(id, loc, ImmutableArray.Create(args).AsEquatableArray()));
+
+	private static bool TryParseBeforeSend(
+		AttributeData attr,
+		string targetName,
+		LocationInfo? loc,
+		List<DiagnosticInfo>? diagnostics,
+		out BeforeSendSpec? spec) {
+		spec = null;
+		if (attr.AttributeClass is not { TypeArguments.Length: 1 } bsAttr || bsAttr.TypeArguments[0] is not INamedTypeSymbol bsSym) {
+			return false;
+		}
+
+		var isAny = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHookAny");
+		var isTyped = ImplementsInterfaceByMetadataName(bsSym, "RestFetch.IBeforeSendHook`1");
+		if (!isAny && !isTyped) {
+			AddDiagnostic(diagnostics, "RF0023", loc, bsSym.ToDisplayString(), targetName, "IBeforeSendHook, IBeforeSendHook<T>, or IBeforeSendHookAny");
+			return false;
+		}
+
+		spec = new BeforeSendSpec(
+			bsSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+			GetNamedBool(attr, "ConfigureAwait") ?? false,
+			isAny);
+		return true;
+	}
+
+	private static bool TryParseResponseHook(
+		AttributeData attr,
+		string interfaceMetadataName,
+		string expectedInterfaceName,
+		INamedTypeSymbol responseType,
+		string targetName,
+		LocationInfo? loc,
+		List<DiagnosticInfo>? diagnostics,
+		out HookSpec? spec) {
+		spec = null;
+		if (attr.AttributeClass is not { TypeArguments.Length: 1 } hookAttr || hookAttr.TypeArguments[0] is not INamedTypeSymbol hookSym) {
+			return false;
+		}
+
+		if (!ImplementsGenericInterfaceWithArg(hookSym, interfaceMetadataName, responseType)) {
+			AddDiagnostic(diagnostics, "RF0023", loc, hookSym.ToDisplayString(), targetName, $"{expectedInterfaceName}<{responseType.Name}>");
+			return false;
+		}
+
+		spec = new HookSpec(
+			hookSym.ToDisplayString(s_fullyQualifiedNonNullableFormat),
+			GetNamedBool(attr, "ConfigureAwait") ?? false);
+		return true;
+	}
+
+	private static bool TryParseSimpleHook(AttributeData attr, out HookSpec? spec) {
+		if (attr.AttributeClass is { TypeArguments.Length: 1 }) {
+			spec = new HookSpec(
+				attr.AttributeClass.TypeArguments[0].ToDisplayString(s_fullyQualifiedNonNullableFormat),
+				GetNamedBool(attr, "ConfigureAwait") ?? false);
+			return true;
+		}
+
+		spec = null;
+		return false;
+	}
 
 	private static string BuildHintName(INamedTypeSymbol sym) {
 		var raw = sym.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
