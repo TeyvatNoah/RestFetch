@@ -87,7 +87,7 @@ public static class BodyExample {
 		}) {
 			BaseAddress = "http://127.0.0.1"
 		}).Build();
-		var user = await client.CreateUser6(new(new(
+		var user = await client.CreateUser6(new JsonBody<User>(new User(
 			Id: 114514,
 			Age: 24,
 			Name: "senpai"

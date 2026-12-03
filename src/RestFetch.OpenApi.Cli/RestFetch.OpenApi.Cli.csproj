@@ -15,6 +15,11 @@
 		<IncludeSymbols>false</IncludeSymbols>
 		<RuntimeIdentifiers>win-x64;osx-arm64;linux-x64;linux-arm64;any</RuntimeIdentifiers>
 
+		<!-- AOT (配置无关声明以保持 Debug/Release 下 packages.lock.json 一致；仅在 publish/pack 阶段触发 ILC，对非 any 启用) -->
+		<PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
+		<PublishTrimmed Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishTrimmed>
+		<IsAotCompatible>true</IsAotCompatible>
+
 		<!-- <TargetFrameworks>net10.0;netstandard2.1;</TargetFrameworks> -->
 		<OutputType>Exe</OutputType>
     <!-- 输出exe,dll文件名 -->
@@ -45,14 +50,12 @@
 		<!-- RID -->
 		<RuntimeIdentifier Condition="'$(RID)' != ''">$(RID)</RuntimeIdentifier>
 
-		<!-- AOT (对非 any 启用；.NET 11 PackTool 在打包指针包时会自动禁用外层 PublishAot 并仅构建当前宿主可编译的 RID AOT 包) -->
-		<PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
+		<!-- AOT / trim 细节选项 -->
 		<OptimizationPreference>speed</OptimizationPreference>
 		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
 
 		<!-- trim -->
-		<PublishTrimmed Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishTrimmed>
 		<TrimMode>full</TrimMode>
 		<InvariantGlobalization>true</InvariantGlobalization>
 		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
@@ -64,7 +67,6 @@
 		<DebuggerSupport>true</DebuggerSupport>
 		<!-- 裁剪分析 -->
 		<EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-		<IsAotCompatible>true</IsAotCompatible>
 
 		<!-- runtime -->
 		<!-- GC -->

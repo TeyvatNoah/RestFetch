@@ -9,7 +9,7 @@ public sealed partial class C12: IRestFetchApi<C12, HttpResponseMessage> {
 
 public sealed class HttpClientProxyDemo(string? baseAddress) : IHttpClientProxy<HttpClientProxyDemo, HttpResponseMessage> {
 	public string? BaseAddress { get; set; } = baseAddress;
-	public object? Options { get => throw new NotImplementedException(); init => throw new NotImplementedException(); }
+	public object? Options { get; init; }
 
 	public static HttpClientProxyDemo Create(string? baseAddress) => new HttpClientProxyDemo(baseAddress);
 	public static HttpClientProxyDemo Create(HttpClient client) => new HttpClientProxyDemo("");
