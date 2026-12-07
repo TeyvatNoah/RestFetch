@@ -460,7 +460,7 @@ rfapi generate
 
 ## 文档与参考
 
-- **[完整 API 参考手册（API.md）](./API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、原生传输层、`RestFetch.WebUtilities` 与编译期诊断码
+- **[完整 API 参考手册（API.md）](./docs/API.md)** — 全部 Attribute、选项默认值、Hook/序列化器契约、异常体系、原生传输层、`RestFetch.WebUtilities` 与编译期诊断码
 - **[AI Agent Skill（skills/restfetch）](./skills/restfetch/SKILL.md)** — 遵循 `agentskills.io` 规范的英文 Agent Skill（渐进披露参考手册，涵盖核心 API、原生传输层、OpenAPI 生成与 `RestFetch.WebUtilities`）
 - **[贡献者与构建发布指南（CONTRIBUTING.md）](./CONTRIBUTING.md)** — 各子项目工具链 Requirements、开发/测试/打包命令参数、Lockfile 管理与多平台发布流程
 - **[原生 Rust 传输层：RestFetch.Transport.Hyper](./src/RestFetch.Transport.Hyper/README.md)** 与 **[RestFetch.Transport.Impersonate](./src/RestFetch.Transport.Impersonate/README.md)**
@@ -469,7 +469,7 @@ rfapi generate
 - **[OpenAPI 代码生成引擎（RestFetch.OpenApi）](./src/RestFetch.OpenApi/README.md)** 与 **[CLI 工具（rfapi）](./src/RestFetch.OpenApi.Cli/README.md)**
 - **[OpenAPI 边缘情况与实战踩坑手册](./docs/OpenApi-Edge-Cases-and-Pitfalls.md)** — GitHub / OpenAI 全量压测踩坑、C# 15 `union` / STJ / AOT 与 MSBuild 打包避坑指南
 - **[HTTP 请求库设计文档](./docs/HTTP请求库设计文档.md)** — 完整架构设计与执行契约
-- **[架构决策记录（ADR）](./docs/adr/)** 与 **[领域术语表](./GLOSSARY.md)**
+- **[架构决策记录（ADR）](./docs/adr/)** 与 **[领域术语表](./docs/GLOSSARY.md)**
 - **[性能基准测试报告](./docs/Benchmark-Report.md)** — 对标 Refit 17.0.0 纯源生成器与裸 `HttpClient` 的 6 路径实测
 - **[URL 编解码基准报告](./docs/UrlCodec-Benchmark-Report.md)** — 6 种 URL Encode/Decode 实现对比与选型依据
 - **[示例代码](./src/RestFetch.Examples/)** — 涵盖各核心特性的独立运行示例

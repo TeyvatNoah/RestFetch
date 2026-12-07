@@ -297,4 +297,4 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
   - [ ] `dotnet restore RestFetch.slnx`（Debug）与 `dotnet restore -p:Configuration=Release` 锁定模式均无 `NU1004`
   - [ ] `dotnet build -c Release RestFetch.slnx --no-restore`（含 Debug 后切换 Release）0 警告 0 错误
   - [ ] `dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj` 对应测试全部通过（若新增原生依赖测试已加 `[Trait("Category", "Native")]`）
-  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md)、[API.md](./API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)
+  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md)、[docs/API.md](./docs/API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)
