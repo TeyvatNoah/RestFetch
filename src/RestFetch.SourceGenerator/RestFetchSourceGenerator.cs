@@ -2,17 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 
 namespace RestFetch.SourceGenerator;
 
 [Generator(LanguageNames.CSharp)]
 public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
+	private static readonly Assembly RestFetchSourceGeneratorAssembly = typeof(RestFetchSourceGenerator).Assembly;
+
 	private static readonly string[] s_embeddedAttributeResources = DiscoverEmbeddedAttributeResources();
 
 	private static string[] DiscoverEmbeddedAttributeResources() {
-		var names = typeof(RestFetchSourceGenerator).Assembly.GetManifestResourceNames();
+		var names = RestFetchSourceGeneratorAssembly.GetManifestResourceNames();
 		var list = new List<string>(names.Length);
 		foreach (var name in names) {
 			if (name.StartsWith("RestFetch.", StringComparison.Ordinal)
@@ -23,6 +27,18 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 		list.Sort(StringComparer.Ordinal);
 		return [.. list];
 	}
+
+	private static string? ReadFileFromAssembly(Assembly assembly, string fileName, int skipStartLines = 0) {
+		using var stream = assembly.GetManifestResourceStream(fileName);
+		if (stream is null) {
+			return null;
+		}
+
+		using var reader = new StreamReader(stream);
+		while (skipStartLines-- > 0 && reader.ReadLine() is not null);
+		return reader.ReadToEnd();
+	}
+
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> s_descriptors = new(StringComparer.Ordinal) {
 		[DiagnosticDescriptors.StructApiGroupNotAllowed.Id] = DiagnosticDescriptors.StructApiGroupNotAllowed,
@@ -62,21 +78,19 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 	public void Initialize(IncrementalGeneratorInitializationContext context) {
 		context.RegisterPostInitializationOutput(static ctx => {
 			ctx.AddEmbeddedAttributeDefinition();
-			var assembly = typeof(RestFetchSourceGenerator).Assembly;
 			foreach (var resourceName in s_embeddedAttributeResources) {
-				using var stream = assembly.GetManifestResourceStream(resourceName);
-				if (stream is null) {
+				var fileContent = ReadFileFromAssembly(RestFetchSourceGeneratorAssembly, resourceName);
+				if (fileContent is null) {
 					continue;
 				}
-				using var reader = new StreamReader(stream);
-				ctx.AddSource(resourceName, reader.ReadToEnd());
+				ctx.AddSource(resourceName, SourceText.From(fileContent, Encoding.UTF8));
 			}
 		});
 
 		var allGroups = context.SyntaxProvider
 			.CreateSyntaxProvider(
-				predicate: static (node, _) => ModelExtractor.IsCandidateType(node),
-				transform: static (ctx, ct) => ModelExtractor.Extract(ctx, ct))
+				predicate: ModelExtractor.IsCandidateType,
+				transform: ModelExtractor.Extract)
 			.Where(static m => m is not null)
 			.Select(static (m, _) => m!);
 
@@ -114,6 +128,6 @@ public sealed class RestFetchSourceGenerator: IIncrementalGenerator {
 		}
 
 		var source = ApiGroupScaffoldingEmitter.Emit(group);
-		spc.AddSource(group.HintName, source);
+		spc.AddSource(group.HintName, SourceText.From(source, Encoding.UTF8));
 	}
 }

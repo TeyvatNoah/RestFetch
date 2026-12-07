@@ -36,9 +36,9 @@ internal static class ModelExtractor {
 		"RestFetch.TraceAttribute"
 	};
 
-	public static bool IsCandidateType(SyntaxNode node)
+	public static bool IsCandidateType(SyntaxNode node, CancellationToken cancellationToken)
 		=> node is TypeDeclarationSyntax { BaseList.Types.Count: > 0 } tds
-			&& (tds is ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax);
+			&& tds is ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax;
 
 	public static ApiGroupModel? Extract(GeneratorSyntaxContext context, CancellationToken ct) {
 		ct.ThrowIfCancellationRequested();
