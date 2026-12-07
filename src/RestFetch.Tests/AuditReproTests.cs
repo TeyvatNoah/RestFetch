@@ -1133,6 +1133,39 @@ public sealed class AuditReproTests {
 		public void OnNext(T value) { }
 	}
 
+	[Fact]
+	public void StructApiGroupReportsRF0001AndNonPartialClassReportsRF0002() {
+		const string StructSource = """
+			using System.Threading.Tasks;
+			using RestFetch;
+
+			namespace AuditGenTest;
+
+			public partial struct StructApi: IRestFetchApi<StructApi> {
+				[Get("/ping")]
+				public partial Task<string> Ping();
+			}
+			""";
+
+		var (structGenDiags, _) = RunGenerator(StructSource);
+		Assert.Contains(structGenDiags, static d => d.Id == "RF0001");
+
+		const string NonPartialSource = """
+			using System.Threading.Tasks;
+			using RestFetch;
+
+			namespace AuditGenTest;
+
+			public sealed class NonPartialApi: IRestFetchApi<NonPartialApi> {
+				[Get("/ping")]
+				public Task<string> Ping() => Task.FromResult(string.Empty);
+			}
+			""";
+
+		var (nonPartialGenDiags, _) = RunGenerator(NonPartialSource);
+		Assert.Contains(nonPartialGenDiags, static d => d.Id == "RF0002");
+	}
+
 	private static (IReadOnlyList<Diagnostic> GeneratorDiagnostics, IReadOnlyList<Diagnostic> CompilationDiagnostics) RunGenerator(string source) {
 		var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
 		var syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions);
