@@ -6,30 +6,24 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Class |
-	AttributeTargets.Struct |
-	AttributeTargets.Interface |
-	AttributeTargets.Method |
-	AttributeTargets.Parameter,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Class | global::System.AttributeTargets.Interface | global::System.AttributeTargets.Method | global::System.AttributeTargets.Parameter,
 	Inherited = true,
-	AllowMultiple = true
-	)]
-internal sealed class HeaderAttribute: Attribute {
-	public readonly string? Name;
+	AllowMultiple = true)]
+internal sealed class HeaderAttribute: global::System.Attribute {
+	public readonly string? Key;
 	public readonly string? Value;
+	public readonly bool HasValue;
 
-	// public readonly Type? Serializer;
+	public HeaderAttribute() { }
 
-	// 给IEnumerable<KeyValuePair<string, string>>使用
-	public HeaderAttribute() {}
+	public HeaderAttribute(string key) {
+		Key = key;
+	}
 
-	// 给string使用
-	public HeaderAttribute(string name) => Name = name;
-
-	// 静态,null用于取消父级header
-	public HeaderAttribute(string name, string? value) {
-		Name = name;
+	public HeaderAttribute(string key, string? value) {
+		Key = key;
 		Value = value;
+		HasValue = true;
 	}
 }

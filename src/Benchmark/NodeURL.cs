@@ -1,6 +1,9 @@
 using System.Buffers;
+using System.Text;
 
 using Cysharp.Text;
+
+namespace TODO.Benchmark;
 
 public static class NodeURL {
 	public static readonly int[] IsHexTable = [
@@ -111,5 +114,67 @@ public static class NodeURL {
 		}
 
 		return result.ToString();
+	}
+
+	private static readonly sbyte[] s_hexValTable = [
+		-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,-1,-1,-1,-1,-1,-1,
+		-1,10,11,12,13,14,15,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		-1,10,11,12,13,14,15,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+		-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+	];
+
+	/// <summary>
+	/// 移植自 Node.js lib/querystring.js unescapeBuffer(s, decodeSpaces) 的表驱动状态机实现。
+	/// </summary>
+	public static string DecodeURIComponent(string rawStr, bool decodeSpaces = false) {
+		var span = rawStr.AsSpan();
+		var firstSpecial = decodeSpaces ? span.IndexOfAny('%', '+') : span.IndexOf('%');
+		if (firstSpecial < 0) {
+			return rawStr;
+		}
+
+		var len = span.Length;
+		var maxBytes = Encoding.UTF8.GetMaxByteCount(len);
+		var rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+		try {
+			var outIdx = 0;
+			if (firstSpecial > 0) {
+				outIdx = Encoding.UTF8.GetBytes(span[..firstSpecial], rented);
+			}
+
+			for (var i = firstSpecial; i < len; ++i) {
+				var c = span[i];
+				if (c == '%' && i + 2 < len) {
+					var c1 = span[i + 1];
+					var c2 = span[i + 2];
+					if (c1 < 128 && c2 < 128) {
+						var hi = s_hexValTable[c1];
+						var lo = s_hexValTable[c2];
+						if (hi >= 0 && lo >= 0) {
+							rented[outIdx++] = (byte)((hi << 4) | (byte)lo);
+							i += 2;
+							continue;
+						}
+					}
+				} else if (decodeSpaces && c == '+') {
+					rented[outIdx++] = (byte)' ';
+					continue;
+				}
+
+				if (c < 128) {
+					rented[outIdx++] = (byte)c;
+				} else {
+					outIdx += Encoding.UTF8.GetBytes(span.Slice(i, 1), rented.AsSpan(outIdx));
+				}
+			}
+
+			return Encoding.UTF8.GetString(rented, 0, outIdx);
+		} finally {
+			ArrayPool<byte>.Shared.Return(rented);
+		}
 	}
 }

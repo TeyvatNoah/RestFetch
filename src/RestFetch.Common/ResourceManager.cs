@@ -1,194 +1,219 @@
-using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
 namespace RestFetch;
 
-public sealed class ResourceManager: IDisposable, IAsyncDisposable {
-	private bool _isDisposed;
+public sealed class ResourceManager: IDisposable {
+	private IDisposable? _slot0;
+	private IDisposable? _slot1;
+	private IDisposable? _slot2;
+	private IDisposable? _slot3;
+	private List<IDisposable>? _overflow;
+	private int _count;
+	private bool _disposed;
+	private readonly ResourceManager? _parentScope;
 
-	private readonly List<IDisposable> _resources = new(4);
+	public ResourceManager(ResourceManager? parentScope = null) {
+		_parentScope = parentScope;
+	}
 
-	private readonly List<IAsyncDisposable> _asyncResources = new(2);
-
-	private readonly Lock _lock = new();
-
-	public T TakeOwnership<T>(T resource) where T: IDisposable {
-		if (resource is null) {
-			return resource!;
-		}
-
-		var disposeImmediately = false;
-
-		lock (_lock) {
-			if (_isDisposed) {
-				disposeImmediately = true;
-			} else {
-				_resources.Add(resource);
-			}
-		}
-
-		if (disposeImmediately) {
+	public T TakeOwnership<T>(T resource) where T: class, IDisposable {
+		if (_disposed) {
 			resource.Dispose();
+			return resource;
 		}
 
+		switch (_count) {
+			case 0:
+				_slot0 = resource;
+				break;
+			case 1:
+				_slot1 = resource;
+				break;
+			case 2:
+				_slot2 = resource;
+				break;
+			case 3:
+				_slot3 = resource;
+				break;
+			default:
+				_overflow ??= [];
+				_overflow.Add(resource);
+				break;
+		}
+
+		++_count;
 		return resource;
 	}
 
-	// NOTE: 这里不给out参数了,也没什么太大的用
-	public bool TryTakeOwnership<T>(T resource) where T: IDisposable {
-		if (resource is null) {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public bool Release(IDisposable resource) => Absolve(resource);
+
+	public bool Absolve(IDisposable resource) {
+		if (_disposed || _count == 0) {
 			return false;
 		}
 
-
-		lock (_lock) {
-			if (_isDisposed) {
-				return false;
-			} else {
-				_resources.Add(resource);
+		if (_overflow is not null) {
+			for (var i = _overflow.Count - 1; i >= 0; --i) {
+				if (ReferenceEquals(_overflow[i], resource)) {
+					_overflow.RemoveAt(i);
+					--_count;
+					return true;
+				}
 			}
 		}
 
-		return true;
+		if (ReferenceEquals(_slot3, resource)) {
+			RemoveInlineAt(3);
+			return true;
+		}
+
+		if (ReferenceEquals(_slot2, resource)) {
+			RemoveInlineAt(2);
+			return true;
+		}
+
+		if (ReferenceEquals(_slot1, resource)) {
+			RemoveInlineAt(1);
+			return true;
+		}
+
+		if (ReferenceEquals(_slot0, resource)) {
+			RemoveInlineAt(0);
+			return true;
+		}
+
+		return false;
 	}
 
-	public async Task TakeOwnershipAsync<T>(T resource) where T: IAsyncDisposable {
-		if (resource is null) {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void Promote<T>(T resource) where T: class, IDisposable {
+		if (_parentScope is { } parent) {
+			parent.TakeOwnership(resource);
+		}
+	}
+
+	public void Reset(bool swallowExceptions = false) {
+		if (_count == 0) {
 			return;
 		}
 
-		var disposeImmediately = false;
-
-		lock (_lock) {
-			if (_isDisposed) {
-				disposeImmediately = true;
-			} else {
-				_asyncResources.Add(resource);
-			}
-		}
-
-		if (disposeImmediately) {
-			await resource.DisposeAsync().ConfigureAwait(false);
-		}
-	}
-
-	public async Task<bool> TryTakeOwnershipAsync<T>(T resource) where T: IAsyncDisposable {
-		if (resource is null) {
-			return false;
-		}
-
-
-		lock (_lock) {
-			if (_isDisposed) {
-				return false;
-			} else {
-				_asyncResources.Add(resource);
-			}
-		}
-
-		return true;
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public bool Absolve<T>(T resource) where T: IDisposable {
-		lock(_lock) {
-			return _resources.Remove(resource);
-		}
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public bool AbsolveAsync<T>(T resource) where T: IAsyncDisposable {
-		lock(_lock) {
-			return _asyncResources.Remove(resource);
+		var firstError = DisposeAllCore();
+		if (!swallowExceptions && firstError is not null) {
+			ExceptionDispatchInfo.Capture(firstError).Throw();
 		}
 	}
 
 	public void Dispose() {
-		IDisposable[]? resourcesSnapshot = default;
-
-		lock (_lock) {
-			if (_isDisposed) {
-				return;
-			}
-			_isDisposed = true;
-			if (_resources.Count > 0) {
-				resourcesSnapshot = new IDisposable[_resources.Count];
-				var resourcesSpan = CollectionsMarshal.AsSpan(_resources);
-				for (int i = 0, len = resourcesSpan.Length - 1, count = resourcesSpan.Length; i < count; ++i) {
-					resourcesSnapshot[i] = resourcesSpan[len - i];
-				}
-				_resources.Clear();
-			}
-		}
-
-		if (resourcesSnapshot is null) {
+		if (_disposed) {
 			return;
 		}
 
-		List<Exception>? exceptions = null;
-
-		foreach (var res in resourcesSnapshot) {
-			try {
-				res?.Dispose();
-			} catch(Exception e) {
-				exceptions ??= [];
-				exceptions.Add(e);
-			}
+		_disposed = true;
+		if (_count == 0) {
+			return;
 		}
 
-		if (exceptions is not null) {
-			ThrowAggregateException(exceptions);
+		var firstError = DisposeAllCore();
+		if (firstError is not null) {
+			ExceptionDispatchInfo.Capture(firstError).Throw();
 		}
 	}
 
-	public async ValueTask DisposeAsync() {
-		List<Exception>? exceptions = null;
+	public void DisposeOnError() {
+		if (_disposed) {
+			return;
+		}
+
+		_disposed = true;
+		if (_count == 0) {
+			return;
+		}
+
+		_ = DisposeAllCore();
+	}
+
+	private Exception? DisposeAllCore() {
+		Exception? firstError = null;
+		var count = _count;
+		_count = 0;
+
+		var s0 = _slot0;
+		var s1 = _slot1;
+		var s2 = _slot2;
+		var s3 = _slot3;
+		_slot0 = null;
+		_slot1 = null;
+		_slot2 = null;
+		_slot3 = null;
+
+		if (count > 4 && _overflow is { } overflow) {
+			_overflow = null;
+			var span = CollectionsMarshal.AsSpan(overflow);
+			for (var i = span.Length - 1; i >= 0; --i) {
+				TryDispose(span[i], ref firstError);
+			}
+		}
+
+		if (s3 is not null) {
+			TryDispose(s3, ref firstError);
+		}
+
+		if (s2 is not null) {
+			TryDispose(s2, ref firstError);
+		}
+
+		if (s1 is not null) {
+			TryDispose(s1, ref firstError);
+		}
+
+		if (s0 is not null) {
+			TryDispose(s0, ref firstError);
+		}
+
+		return firstError;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void TryDispose(IDisposable resource, ref Exception? firstError) {
 		try {
-			Dispose();
-		} catch(AggregateException ex) {
-			exceptions ??= [];
-			if (ex is AggregateException aggEx) {
-				exceptions.AddRange(aggEx.InnerExceptions);
-			} else {
-				exceptions.Add(ex);
-			}
-		}
-
-		IAsyncDisposable[]? resourcesSnapshot = default;
-
-		lock (_lock) {
-			if (_asyncResources.Count > 0) {
-				resourcesSnapshot = new IAsyncDisposable[_asyncResources.Count];
-				var resourcesSpan = CollectionsMarshal.AsSpan(_asyncResources);
-				for (int i = 0, len = resourcesSpan.Length - 1, count = resourcesSpan.Length; i < count; ++i) {
-					resourcesSnapshot[i] = resourcesSpan[len - i];
-				}
-				_asyncResources.Clear();
-			}
-		}
-
-		if (resourcesSnapshot is not null) {
-			foreach (var res in resourcesSnapshot) {
-				try {
-					// NOTE: 不能保证res非null只能尽力
-					if (res is not null) {
-						await res.DisposeAsync().ConfigureAwait(false);
-					}
-				} catch(Exception e) {
-					exceptions ??= [];
-					exceptions.Add(e);
-				}
-			}
-		}
-
-		if (exceptions is not null && exceptions.Count > 0) {
-			ThrowAggregateException(exceptions);
+			resource.Dispose();
+		} catch (Exception ex) {
+			firstError ??= ex;
 		}
 	}
 
-	[DoesNotReturn]
-	private static void ThrowAggregateException(IEnumerable<Exception> exps) {
-		throw new AggregateException("One or more resources failed to dispose during request cleanup.", exps);
+	private void RemoveInlineAt(int index) {
+		switch (index) {
+			case 0:
+				_slot0 = _slot1;
+				_slot1 = _slot2;
+				_slot2 = _slot3;
+				break;
+			case 1:
+				_slot1 = _slot2;
+				_slot2 = _slot3;
+				break;
+			case 2:
+				_slot2 = _slot3;
+				break;
+			case 3:
+				break;
+			default:
+				Debug.Fail("Invalid inline slot index.");
+				break;
+		}
+
+		if (_overflow is not null && _overflow.Count > 0) {
+			_slot3 = _overflow[0];
+			_overflow.RemoveAt(0);
+		} else {
+			_slot3 = null;
+		}
+
+		--_count;
 	}
 }

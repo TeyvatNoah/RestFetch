@@ -1,46 +1,22 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+
+using RestFetch.WebUtilities;
 
 namespace RestFetch;
 
-public sealed class ResponseBodyDeserializer {
-	// JsonContent默认UTF8
-	[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-	[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]
-	private static readonly JsonSerializerOptions _options = new() {
+public static class ResponseBodyDeserializer {
+	internal static readonly JsonSerializerOptions DefaultAotOptions = new() {
 		IncludeFields = true,
-		RespectRequiredConstructorParameters = true, // 全局配置了这里就不用了
-		RespectNullableAnnotations = true, // 全局配置了这里就不用了
-		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-		DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
-		UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
-		UnknownTypeHandling = JsonUnknownTypeHandling.JsonElement,
-		Converters = {
-			new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), // AOT仅支持JsonStringEnumConverter<TEnum>
-			new EmptyStringToBoolConverter(),
-			new EmptyStringToByteConverter(),
-			new EmptyStringToSByteConverter(),
-			new EmptyStringToShortConverter(),
-			new EmptyStringToUInt16Converter(),
-			new EmptyStringToIntConverter(),
-			new EmptyStringToUInt32Converter(),
-			new EmptyStringToLongConverter(),
-			new EmptyStringToUInt64Converter(),
-			new EmptyStringToDecimalConverter(),
-			new EmptyStringToFloatConverter(),
-			new EmptyStringToDoubleConverter(),
-		}
-	};
-
-	private static readonly JsonSerializerOptions _fastPathOptions = new() {
-		IncludeFields = true,
-		RespectRequiredConstructorParameters = true, // 全局配置了这里就不用了
-		RespectNullableAnnotations = true, // 全局配置了这里就不用了
+		RespectRequiredConstructorParameters = true,
+		RespectNullableAnnotations = true,
 		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
 		DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
 		UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
@@ -61,1476 +37,481 @@ public sealed class ResponseBodyDeserializer {
 		}
 	};
 
+	// 反射默认配置放到独立嵌套类中按需初始化, 且仅在 JsonSerializer.IsReflectionEnabledByDefault 为 true 时访问,
+	// 以便 Native AOT / IL Trimming 彻底裁掉反射回退路径与 JsonStringEnumConverter。
+	private static class ReflectionDefaults {
+		public static readonly JsonSerializerOptions Options = CreateReflectionOptions();
 
-	[DoesNotReturn]
-	private static void ThrowNotSupportedException(string? mime) {
-		throw new NotSupportedException($"The response content type '{mime?.ToString() ?? "<missing>"}' is not supported. Supported content types are 'application/json' and 'text/event-stream'.");
+		private static JsonSerializerOptions CreateReflectionOptions() {
+			var options = new JsonSerializerOptions(DefaultAotOptions);
+
+			// 枚举序列化为字符串(默认是数字)。JsonStringEnumConverter 需要动态代码来构造 JsonStringEnumConverter<TEnum>,
+			// 因此 AOT 下不注册; 需要"枚举写成字符串"时请在 JsonSerializerContext 上声明 JsonStringEnumConverter<MyEnum>。
+			if (RuntimeFeature.IsDynamicCodeSupported) {
+				options.Converters.Add(CreateEnumStringConverter());
+			}
+
+			return options;
+		}
+
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported and JsonSerializer.IsReflectionEnabledByDefault.")]
+		private static JsonStringEnumConverter CreateEnumStringConverter() => new(JsonNamingPolicy.CamelCase);
 	}
 
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool IsEmptyBodyResponse(HttpResponseMessage resp)
+		=> resp.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotModified
+			|| resp.Content.Headers.ContentLength == 0;
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool IsJsonMediaType(string? mediaType)
+		=> mediaType is not null
+			&& (string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+				|| mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase));
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void EnsureJsonMediaType(string? mediaType) {
+		if (!IsJsonMediaType(mediaType)) {
+			ThrowHelper.ThrowNotSupportedContentType(mediaType);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static bool IsEventStreamMediaType(string? mediaType)
+		=> string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase);
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static void EnsureReflectionEnabled(Type targetType) {
+		if (!JsonSerializer.IsReflectionEnabledByDefault) {
+			ThrowHelper.ThrowAotReflectionUnavailable(targetType);
+		}
+	}
+
+	private static JsonSerializerOptions ResolveEffectiveOptions(ApiContext context, JsonSerializerContext? jsonContext) {
+		var userOptions = JsonOptionsCache.ExtractDeserializerOptions(context.Options);
+		if (jsonContext is not null) {
+			return userOptions is null
+				? JsonOptionsCache.GetForDefaultDeserializer(jsonContext)
+				: JsonOptionsCache.Get(userOptions, jsonContext);
+		}
+
+		if (userOptions is not null) {
+			return userOptions;
+		}
+
+		return JsonSerializer.IsReflectionEnabledByDefault
+			? ReflectionDefaults.Options
+			: DefaultAotOptions;
+	}
+
+	private static KeyValuePair<string, IEnumerable<string>>[] SnapshotHeaders(HttpResponseMessage resp) {
+		var list = new List<KeyValuePair<string, IEnumerable<string>>>(8);
+		foreach (var header in resp.Headers) {
+			list.Add(new(header.Key, [.. header.Value]));
+		}
+
+		if (resp.Content is not null) {
+			foreach (var header in resp.Content.Headers) {
+				list.Add(new(header.Key, [.. header.Value]));
+			}
+		}
+
+		return [.. list];
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private static ApiResponse<T> CreateApiResponse<T>(HttpResponseMessage resp, ApiContext context, T? content)
+		=> new(resp.StatusCode, resp.ReasonPhrase, context.Url, content, SnapshotHeaders(resp));
+
 	public sealed class Json: IResponseBodyDeserializer {
-		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(HttpContentJsonExtensions))]
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Task<TResponseBody?> Parse<TResponseBody>(HttpResponseMessage resp,
+		public static Task<TResponseBody?> Parse<TResponseBody>(
+			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
 			CancellationToken cancellationToken) {
-			if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) {
-				ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-			}
-
-			// if (!returnTypeInfo.SkipNullableCheck && !returnTypeInfo.Nullable && !returnTypeInfo.ValueType) {
-			// 	ReturnTypeException.Throw(context.MethodName, context.ClassName);
-			// }
-
-			if (resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0) {
+			if (IsEmptyBodyResponse(resp)) {
 				return Task.FromResult<TResponseBody?>(default);
 			}
 
-			if (jsonContext is not null) {
-				var jsonSerializerOptions = new JsonSerializerOptions((context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}) ?? _fastPathOptions) {
-					TypeInfoResolver = jsonContext
-				};
+			var contentType = resp.Content.Headers.ContentType;
+			EnsureJsonMediaType(contentType?.MediaType);
 
-				if (jsonSerializerOptions.TryGetTypeInfo<TResponseBody>(out var typeInfo)) {
-					return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
+			var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
+			if (effectiveOptions.TryGetTypeInfo<TResponseBody>(out var typeInfo)) {
+				var charSet = contentType?.CharSet;
+				if (charSet is null
+					|| string.Equals(charSet, "utf-8", StringComparison.OrdinalIgnoreCase)
+					|| string.Equals(charSet, "\"utf-8\"", StringComparison.OrdinalIgnoreCase)) {
+					return ReadUtf8Async(resp.Content, typeInfo, cancellationToken);
 				}
-				// var jsonSerializerOptions = ((HttpClientProxyOptions?)context.Options)?.DeserializerOptions ?? _fastPathOptions;
-				// var jsonTypeInfo = ((IJsonTypeInfoResolver)jsonContext).GetTypeInfo(typeof(TResponseBody), jsonSerializerOptions);
-				// if (jsonTypeInfo is JsonTypeInfo<TResponseBody> typeInfo) {
-				// 	return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
-				// }
+
+				return resp.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
 			}
 
-			return resp.Content.ReadFromJsonAsync<TResponseBody>((context.Options switch {
-					HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-					HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-					_ => null
-				}) ?? _options, cancellationToken);
+			EnsureReflectionEnabled(typeof(TResponseBody));
+			return ReadWithReflection<TResponseBody>(resp, effectiveOptions, cancellationToken);
+		}
+
+		private static async Task<TResponseBody?> ReadUtf8Async<TResponseBody>(
+			HttpContent content,
+			System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponseBody> typeInfo,
+			CancellationToken cancellationToken) {
+			var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			try {
+				return await JsonSerializer.DeserializeAsync(stream, typeInfo, cancellationToken).ConfigureAwait(false);
+			} finally {
+				await stream.DisposeAsync().ConfigureAwait(false);
+			}
+		}
+
+		[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
+		private static Task<TResponseBody?> ReadWithReflection<TResponseBody>(
+			HttpResponseMessage resp,
+			JsonSerializerOptions options,
+			CancellationToken cancellationToken)
+			=> resp.Content.ReadFromJsonAsync<TResponseBody>(options, cancellationToken);
+	}
+
+	public sealed class PlainText: IResponseBodyDeserializer<HttpResponseMessage, string> {
+		public static Task<string?> Parse(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken) {
+			if (IsEmptyBodyResponse(resp)) {
+				return Task.FromResult<string?>(string.Empty);
+			}
+
+			return resp.Content.ReadAsStringAsync(cancellationToken)!;
+		}
+	}
+
+	public sealed class Stream: IResponseBodyDeserializer<HttpResponseMessage, System.IO.Stream> {
+		public static Task<System.IO.Stream?> Parse(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken) {
+			return ReadStreamAsync(resp, cancellationToken);
+
+			static async Task<System.IO.Stream?> ReadStreamAsync(HttpResponseMessage r, CancellationToken ct) {
+				var inner = await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+				return new ResponseStream(inner, r);
+			}
 		}
 	}
 
 	public sealed class JsonNode: IResponseBodyDeserializer<HttpResponseMessage, System.Text.Json.Nodes.JsonNode> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Task<System.Text.Json.Nodes.JsonNode?> Parse(HttpResponseMessage resp,
+		public static Task<System.Text.Json.Nodes.JsonNode?> Parse(
+			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
 			CancellationToken cancellationToken) {
-			if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) {
-				ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
+			if (IsEmptyBodyResponse(resp)) {
+				return Task.FromResult<System.Text.Json.Nodes.JsonNode?>(null);
 			}
 
-			return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? Task.FromResult<System.Text.Json.Nodes.JsonNode?>(default)
-				: ParseInternal(resp, cancellationToken);
+			EnsureJsonMediaType(resp.Content.Headers.ContentType?.MediaType);
+			return ReadNodeAsync(resp, cancellationToken);
 
-			static async Task<System.Text.Json.Nodes.JsonNode?> ParseInternal(HttpResponseMessage res, CancellationToken token) {
-				await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-				return await System.Text.Json.Nodes.JsonNode.ParseAsync(stream, new() {
-					PropertyNameCaseInsensitive = true
-				}, new() {
-					AllowDuplicateProperties = false,
-					AllowTrailingCommas = false,
-					CommentHandling = JsonCommentHandling.Skip,
-					MaxDepth = 64
-				}, token).ConfigureAwait(false);
+			static async Task<System.Text.Json.Nodes.JsonNode?> ReadNodeAsync(HttpResponseMessage r, CancellationToken ct) {
+				var stream = await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+				try {
+					return await System.Text.Json.Nodes.JsonNode.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+				} finally {
+					await stream.DisposeAsync().ConfigureAwait(false);
+				}
 			}
 		}
 	}
 
 	public sealed class JsonDocument: IResponseBodyDeserializer<HttpResponseMessage, System.Text.Json.JsonDocument> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Task<System.Text.Json.JsonDocument?> Parse(HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken) {
-			if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) {
-				ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-			}
-
-			return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? Task.FromResult<System.Text.Json.JsonDocument?>(default)
-				: ParseInternal(resp, cancellationToken);
-
-			static async Task<System.Text.Json.JsonDocument?> ParseInternal(HttpResponseMessage res, CancellationToken token) {
-				await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-				return await System.Text.Json.JsonDocument.ParseAsync(stream, new() {
-					AllowDuplicateProperties = false,
-					AllowTrailingCommas = false,
-					CommentHandling = JsonCommentHandling.Skip,
-					MaxDepth = 64
-				}, token).ConfigureAwait(false);
-			}
-		}
-	}
-
-	public sealed class SystemString: IResponseBodyDeserializer<HttpResponseMessage, string> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Task<string?> Parse(HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-				=> resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-					? Task.FromResult<string?>(default)
-					: resp.Content.ReadAsStringAsync(cancellationToken) as Task<string?>;
-	}
-
-	public sealed class ApiResponse<T>: IResponseBodyDeserializer<HttpResponseMessage, RestFetch.ApiResponse<T>> {
-#pragma warning disable CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
-		public static Task<RestFetch.ApiResponse<T?>> Parse(
-#pragma warning restore CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
+		public static Task<System.Text.Json.JsonDocument?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
 			CancellationToken cancellationToken) {
-				var url = resp.RequestMessage?.RequestUri?.ToString() ?? "";
-				if (resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0) {
-					return Task.FromResult<RestFetch.ApiResponse<T?>>(new(
-						StatusCode: resp.StatusCode,
-						ReasonPhrase: resp.ReasonPhrase,
-						Url: url,
-						Content: default,
-						Headers: resp.Headers.Concat(resp.Content.Headers)
-					));
-				}
-
-				if (!context.ReturnTypeInfo.SkipNullableCheck && !context.ReturnTypeInfo.Nullable && !context.ReturnTypeInfo.ValueType) {
-					ReturnTypeException.Throw(context.MethodName, context.ClassName);
-				}
-
-				if (typeof(T) == typeof(string)) {
-					return ParseAsString(resp, url, cancellationToken);
-				} else if (typeof(T) == typeof(System.Text.Json.Nodes.JsonNode)) {
-					return ParseAsJsonNode(resp, url, cancellationToken);
-				} else {
-					if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) {
-						ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-					}
-
-
-					return ParseAsJson(resp, url, jsonContext, context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}, cancellationToken);
-				}
-
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-				[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(HttpContentJsonExtensions))]
-				static async Task<RestFetch.ApiResponse<T?>> ParseAsJson(HttpResponseMessage res, string url, JsonSerializerContext? jsonContext, JsonSerializerOptions? options, CancellationToken token) {
-					T? contentObj;
-					if (jsonContext is not null) {
-						var jsonSerializerOptions = new JsonSerializerOptions(options ?? _fastPathOptions) {
-							TypeInfoResolver = jsonContext
-						};
-						if (jsonSerializerOptions.TryGetTypeInfo<T?>(out var typeInfo)) {
-							contentObj = await res.Content.ReadFromJsonAsync(typeInfo, token).ConfigureAwait(false);
-						} else {
-							contentObj = await res.Content.ReadFromJsonAsync<T>(options ?? _options, token).ConfigureAwait(false);
-						}
-					} else {
-						contentObj = await res.Content.ReadFromJsonAsync<T>(options ?? _options, token).ConfigureAwait(false);
-					}
-
-					return new(
-						StatusCode: res.StatusCode,
-						ReasonPhrase: res.ReasonPhrase,
-						Url: url,
-						Content: contentObj,
-						Headers: res.Headers.Concat(res.Content.Headers)
-					);
-				}
-
-				static async Task<RestFetch.ApiResponse<T?>> ParseAsJsonNode(HttpResponseMessage res, string url, CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					return new(
-						StatusCode: res.StatusCode,
-						ReasonPhrase: res.ReasonPhrase,
-						Url: url,
-						Headers: res.Headers.Concat(res.Content.Headers),
-						Content: (T?)(object?)await System.Text.Json.Nodes.JsonNode.ParseAsync(stream, new() {
-							PropertyNameCaseInsensitive = true
-						}, new() {
-							AllowDuplicateProperties = false,
-							AllowTrailingCommas = false,
-							CommentHandling = JsonCommentHandling.Skip,
-							MaxDepth = 64
-						}, token).ConfigureAwait(false)
-					);
-				}
-
-				static async Task<RestFetch.ApiResponse<T?>> ParseAsString(HttpResponseMessage res, string url, CancellationToken token) {
-					var contentStr = await res.Content.ReadAsStringAsync(token).ConfigureAwait(false);
-					return new(
-						StatusCode: res.StatusCode,
-						ReasonPhrase: res.ReasonPhrase,
-						Url: url,
-						Headers: res.Headers.Concat(res.Content.Headers),
-						// NOTE: 也可以把返回类型改为Task<RestFetch.ApiResponse<string?>>
-						// 而在调用点处做类型转换,但是这里转换比调用点处转换更好,因为Task可能有快速路径优化而避免堆分配
-						// Task强转object可能破坏快速路径优化,而这里string转object就没这种问题
-						Content: (T)(object)contentStr
-					);
-				}
+			if (IsEmptyBodyResponse(resp)) {
+				return Task.FromResult<System.Text.Json.JsonDocument?>(null);
 			}
-	}
 
-#pragma warning disable CA1711 // Identifiers should not have incorrect suffix
-	public sealed class Stream: IResponseBodyDeserializer<HttpResponseMessage, System.IO.Stream> {
-#pragma warning restore CA1711 // Identifiers should not have incorrect suffix
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static Task<System.IO.Stream?> Parse(HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken) {
-#pragma warning disable CS8619 // Nullability of reference types in value doesn't match target type.
-				return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-					? Task.FromResult<System.IO.Stream?>(default)
-					: ParseInternal(resp, cancellationToken);
-#pragma warning restore CS8619 // Nullability of reference types in value doesn't match target type.
+			EnsureJsonMediaType(resp.Content.Headers.ContentType?.MediaType);
+			return ReadDocAsync(resp, cancellationToken);
 
-				static async Task<System.IO.Stream> ParseInternal(HttpResponseMessage res, CancellationToken token) {
-					return new RestFetchResponseStream(res, await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false));
+			static async Task<System.Text.Json.JsonDocument?> ReadDocAsync(HttpResponseMessage r, CancellationToken ct) {
+				var stream = await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+				try {
+					return await System.Text.Json.JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+				} finally {
+					await stream.DisposeAsync().ConfigureAwait(false);
 				}
 			}
 		}
+	}
 
-	public sealed class SseOrJsonArray: IResponseAsyncEnumerableDeserializer {
-		public static IAsyncEnumerable<SseEventResult<T?>> Parse<T, TSseEventOnError>(
+	public static class ApiResponse {
+		public static async Task<ApiResponse<string>> ParseString(
 			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
 			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0) {
-					return AsyncEnumerable.Empty<SseEventResult<T?>>();
-				} else if (string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					if (!context.ReturnTypeInfo.SkipNullableCheck && !context.ReturnTypeInfo.Nullable && !context.ReturnTypeInfo.ValueType) {
-						ReturnTypeException.Throw(context.MethodName, context.ClassName);
-					}
+			=> CreateApiResponse(resp, context, await PlainText.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
 
-					if (typeof(T) == typeof(string)) {
-						return (IAsyncEnumerable<SseEventResult<T?>>)(object)ParseAsString(resp, cancellationToken);
-					} else if (typeof(T) == typeof(System.Text.Json.Nodes.JsonNode)) {
-						return (IAsyncEnumerable<SseEventResult<T?>>)(object)ParseAsJsonNode<TSseEventOnError>(resp, context, cancellationToken);
-					} else if (typeof(T) == typeof(System.Text.Json.JsonDocument)) {
-						return (IAsyncEnumerable<SseEventResult<T?>>)(object)ParseAsJsonDocument<TSseEventOnError>(resp, context, cancellationToken);
-					} else if (typeof(T) == typeof(WebUtilities.SseEvent)) {
-#pragma warning disable CS8619 // Nullability of reference types in value doesn't match target type.
-						return (IAsyncEnumerable<SseEventResult<T>>)(object)ParseAsSseEvent(resp, cancellationToken);
-#pragma warning restore CS8619 // Nullability of reference types in value doesn't match target type.
-					} else {
-						return ParseAsJson<T, TSseEventOnError>(resp, jsonContext, context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}, context, cancellationToken);
-					}
-				} else if (string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) {
-					return ParseAsJsonArray(resp, jsonContext, context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}, cancellationToken);
-				} else {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-					return default;
+		public static async Task<ApiResponse<System.Text.Json.Nodes.JsonNode>> ParseJsonNode(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> CreateApiResponse(resp, context, await JsonNode.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
+
+		public static async Task<ApiResponse<System.Text.Json.JsonDocument>> ParseJsonDocument(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> CreateApiResponse(resp, context, await JsonDocument.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
+
+		public static async Task<ApiResponse<T>> ParseJson<T>(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> CreateApiResponse(resp, context, await Json.Parse<T>(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
+	}
+
+	public static class AsyncEnumerable {
+		public static IAsyncEnumerable<SseEventResult<string?>> ParseSseString(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<string?, string?, StringNullableSseDataMapper, DataDispatch<string?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<System.Text.Json.Nodes.JsonNode?>> ParseSseJsonNode(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, System.Text.Json.Nodes.JsonNode?, JsonNodeSseDataMapper, DataDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<System.Text.Json.JsonDocument?>> ParseSseJsonDocument(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.JsonDocument?, System.Text.Json.JsonDocument?, JsonDocumentNullableSseDataMapper, DataDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseEvent>> ParseSseEvent(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<string, SseEvent, StringSseDataMapper, RawEventDispatch>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseEvent<string?>>> ParseSseEventString(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<string?, SseEvent<string?>, StringNullableSseDataMapper, EventDispatch<string?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseEvent<System.Text.Json.Nodes.JsonNode?>>> ParseSseEventJsonNode(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, SseEvent<System.Text.Json.Nodes.JsonNode?>, JsonNodeSseDataMapper, EventDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseEvent<System.Text.Json.JsonDocument?>>> ParseSseEventJsonDocument(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.JsonDocument?, SseEvent<System.Text.Json.JsonDocument?>, JsonDocumentNullableSseDataMapper, EventDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseJsonAsync<T, SseEvent<T?>, EventDispatch<T?>>(resp, context, jsonContext, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseItem<string?>>> ParseSseItemString(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<string?, SseItem<string?>, StringNullableSseDataMapper, ItemDispatch<string?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseItem<System.Text.Json.Nodes.JsonNode?>>> ParseSseItemJsonNode(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, SseItem<System.Text.Json.Nodes.JsonNode?>, JsonNodeSseDataMapper, ItemDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseItem<System.Text.Json.JsonDocument?>>> ParseSseItemJsonDocument(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseAsync<System.Text.Json.JsonDocument?, SseItem<System.Text.Json.JsonDocument?>, JsonDocumentNullableSseDataMapper, ItemDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
+
+		public static IAsyncEnumerable<SseEventResult<SseItem<T?>>> ParseSseItemJson<T>(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> StreamSseJsonAsync<T, SseItem<T?>, ItemDispatch<T?>>(resp, context, jsonContext, cancellationToken);
+
+		public static async IAsyncEnumerable<SseEventResult<T?>> ParseJsonOrSse<T>(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			[EnumeratorCancellation] CancellationToken cancellationToken) {
+			var mediaType = resp.Content.Headers.ContentType?.MediaType;
+			if (IsEventStreamMediaType(mediaType)) {
+				await foreach (var item in StreamSseJsonAsync<T, T?, DataDispatch<T?>>(resp, context, jsonContext, cancellationToken).ConfigureAwait(false)) {
+					yield return item;
 				}
 
-
-
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-				[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]
-				static async IAsyncEnumerable<SseEventResult<T?>> ParseAsJsonArray(
-					HttpResponseMessage res,
-					JsonSerializerContext? jsonContext,
-					JsonSerializerOptions? opts,
-					[EnumeratorCancellation]CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
-					IAsyncEnumerator<T?>? enumerator;
-					if (jsonContext is not null) {
-						var jsonSerializerOptions = new JsonSerializerOptions(opts ?? _fastPathOptions) {
-							TypeInfoResolver = jsonContext
-						};
-						if (jsonSerializerOptions.TryGetTypeInfo<T?>(out var typeInfo)) {
-							enumerator = JsonSerializer.DeserializeAsyncEnumerable(stream, typeInfo, token).GetAsyncEnumerator(token);
-						} else {
-							enumerator = JsonSerializer.DeserializeAsyncEnumerable<T>(stream, opts ?? _options, token).GetAsyncEnumerator(token);
-						}
-					} else {
-						enumerator = JsonSerializer.DeserializeAsyncEnumerable<T>(stream, opts ?? _options, token).GetAsyncEnumerator(token);
-					}
-
-					try {
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return new SseEventResult<T?>.Ok(enumerator.Current);
-						}
-					} finally {
-						await enumerator.DisposeAsync().ConfigureAwait(false);
-					}
-				}
-				
-				static async IAsyncEnumerable<SseEventResult<string?>> ParseAsString(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return new SseEventResult<string?>.Ok(enumerator.Current.Data);
-						}
-
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-
-				static async IAsyncEnumerable<SseEventResult<System.Text.Json.Nodes.JsonNode?>> ParseAsJsonNode<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.Nodes.JsonNode?>>>? enumerator = default;
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.Nodes.JsonNode?>>(
-							stream,
-							(eventType, data) => {
-									try {
-										return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(System.Text.Json.Nodes.JsonNode.Parse(
-											data,
-											new() {
-												PropertyNameCaseInsensitive = true
-											},
-											new() {
-												AllowDuplicateProperties = false,
-												AllowTrailingCommas = false,
-												CommentHandling = JsonCommentHandling.Skip,
-												MaxDepth = 64
-										}));
-									} catch(JsonException e) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(
-											Error: e,
-											Skip: skipErrorResponse
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-							while (true) {
-								bool hasNext;
-								try {
-									hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-								} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-									yield break;
-								}
-
-								if (!hasNext) {
-									yield break;
-								}
-
-								yield return enumerator.Current.Data;
-							}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-
-				static async IAsyncEnumerable<SseEventResult<System.Text.Json.JsonDocument?>> ParseAsJsonDocument<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.JsonDocument?>>>? enumerator = default;
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.JsonDocument?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Ok(System.Text.Json.JsonDocument.Parse(
-										data.ToArray(), // 无法零堆分配和拷贝
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-							while (true) {
-								bool hasNext;
-								try {
-									hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-								} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-									yield break;
-								}
-
-								if (!hasNext) {
-									yield break;
-								}
-
-								yield return enumerator.Current.Data;
-							}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-				
-
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent>> ParseAsSseEvent(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return new SseEventResult<WebUtilities.SseEvent>.Ok(new(
-								id: item.EventId,
-								@event: item.EventType,
-								retry: item.ReconnectionInterval,
-								data: item.Data
-							));
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-				[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]
-				static async IAsyncEnumerable<SseEventResult<T?>> ParseAsJson<T, TSseEventOnError>(
-					HttpResponseMessage res,
-					JsonSerializerContext? jsonContext,
-					JsonSerializerOptions? opts,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<T?>>>?  enumerator;
-					if (jsonContext is not null) {
-						var jsonSerializerOptions = new JsonSerializerOptions(opts ?? _fastPathOptions) {
-							TypeInfoResolver = jsonContext
-						};
-						if (jsonSerializerOptions.TryGetTypeInfo<T?>(out var typeInfo)) {
-							// TODO 以后换成自己实现的解析器
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize(data, typeInfo));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: skipErrorResponse
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						} else {
-							var options = opts ?? _options;
-							// TODO 以后换成自己实现的解析器
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: skipErrorResponse
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						}
-					} else {
-						var options = opts ?? _options;
-						// TODO 以后换成自己实现的解析器
-						enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-								try {
-									return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-								} catch(JsonException e0) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e0,
-										Skip: skipErrorResponse
-									);
-								} catch(NotSupportedException e1) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e1,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-					}
-
-					try {
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return enumerator.Current.Data;
-						}
-					} finally {
-						await enumerator.DisposeAsync().ConfigureAwait(false);
-					}
-				}
-
-
+				yield break;
 			}
 
+			if (IsJsonMediaType(mediaType)) {
+				if (IsEmptyBodyResponse(resp)) {
+					yield break;
+				}
+
+				var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
+				var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+				try {
+					if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
+						await foreach (var item in JsonSerializer.DeserializeAsyncEnumerable(stream, typeInfo, cancellationToken).ConfigureAwait(false)) {
+							yield return SseEventResult<T?>.Ok(item);
+						}
+					} else {
+						EnsureReflectionEnabled(typeof(T));
+						await foreach (var item in DeserializeArrayWithReflection<T>(stream, effectiveOptions, cancellationToken).ConfigureAwait(false)) {
+							yield return SseEventResult<T?>.Ok(item);
+						}
+					}
+				} finally {
+					await stream.DisposeAsync().ConfigureAwait(false);
+				}
+
+				yield break;
+			}
+
+			ThrowHelper.ThrowNotSupportedContentType(mediaType);
 		}
 
-	public sealed class SseString: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, string> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-#pragma warning disable CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
-		public static IAsyncEnumerable<SseEventResult<string>> Parse<TSseEventOnError>(
-#pragma warning restore CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
+		private static async IAsyncEnumerable<SseEventResult<TResult>> StreamSseAsync<TData, TResult, TMapper, TDispatch>(
 			HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
+			TMapper mapper,
+			[EnumeratorCancellation] CancellationToken cancellationToken)
+			where TMapper: struct, ISseDataMapper<TData>
+			where TDispatch: struct, ISseParseDispatch<TData, TResult> {
+			EnsureEventStream(resp);
+			var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			try {
+				await foreach (var item in TDispatch.Parse(stream, mapper, cancellationToken).ConfigureAwait(false)) {
+					yield return item;
 				}
-
-				return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? AsyncEnumerable.Empty<SseEventResult<string>>()
-				: ParseInternal(resp, cancellationToken);
-
-				static async IAsyncEnumerable<SseEventResult<string>> ParseInternal(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return new SseEventResult<string>.Ok(enumerator.Current.Data);
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-			}
-	}
-
-
-	public sealed class SseJsonNode: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, System.Text.Json.Nodes.JsonNode?> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static IAsyncEnumerable<SseEventResult<System.Text.Json.Nodes.JsonNode?>> Parse<TSseEventOnError>(
-			HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-				}
-				return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? AsyncEnumerable.Empty<SseEventResult<System.Text.Json.Nodes.JsonNode?>>()
-				: ParseInternal<TSseEventOnError>(resp, context, cancellationToken);
-
-				static async IAsyncEnumerable<SseEventResult<System.Text.Json.Nodes.JsonNode?>> ParseInternal<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.Nodes.JsonNode?>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.Nodes.JsonNode?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(System.Text.Json.Nodes.JsonNode.Parse(
-										data,
-										new() {
-											PropertyNameCaseInsensitive = true
-										},
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-							while (true) {
-								bool hasNext;
-								try {
-									hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-								} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-									yield break;
-								}
-
-								if (!hasNext) {
-									yield break;
-								}
-
-								yield return enumerator.Current.Data;
-							}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-			}
-	}
-
-	public sealed class SseJsonDocument: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, System.Text.Json.JsonDocument> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-#pragma warning disable CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
-		public static IAsyncEnumerable<SseEventResult<System.Text.Json.JsonDocument>> Parse<TSseEventOnError>(
-#pragma warning restore CS8613 // Nullability of reference types in return type doesn't match implicitly implemented member.
-			HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-				}
-
-				return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? AsyncEnumerable.Empty<SseEventResult<System.Text.Json.JsonDocument>>()
-				: ParseInternal<TSseEventOnError>(resp, context, cancellationToken);
-
-				static async IAsyncEnumerable<SseEventResult<System.Text.Json.JsonDocument>> ParseInternal<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.JsonDocument>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.JsonDocument>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.JsonDocument>.Ok(System.Text.Json.JsonDocument.Parse(
-										data.ToArray(), // 无法零堆分配和拷贝
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.JsonDocument>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return enumerator.Current.Data;
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-			}
-	}
-
-	public sealed class SseEvent: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, WebUtilities.SseEvent> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent>> Parse<TSseEventOnError>(
-			HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-				}
-
-				return resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0
-				? AsyncEnumerable.Empty<SseEventResult<WebUtilities.SseEvent>>()
-				: ParseInternal(resp, cancellationToken);
-
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent>> ParseInternal(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return new SseEventResult<WebUtilities.SseEvent>.Ok(new(
-								id: item.EventId,
-								@event: item.EventType,
-								retry: item.ReconnectionInterval,
-								data: item.Data
-							));
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
+			} finally {
+				await stream.DisposeAsync().ConfigureAwait(false);
 			}
 		}
 
-
-	public sealed class SseEvent<T>: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, WebUtilities.SseEvent<T>> {
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T>>> Parse<TSseEventOnError>(
+		private static async IAsyncEnumerable<SseEventResult<TResult>> StreamSseJsonAsync<T, TResult, TDispatch>(
 			HttpResponseMessage resp,
 			ApiContext context,
 			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-				}
-
-				if (!context.ReturnTypeInfo.SkipNullableCheck && !context.ReturnTypeInfo.Nullable && !context.ReturnTypeInfo.ValueType) {
-					ReturnTypeException.Throw(context.MethodName, context.ClassName);
-				}
-
-				var url = resp.RequestMessage?.RequestUri?.ToString() ?? "";
-				if (resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0) {
-					return AsyncEnumerable.Empty<SseEventResult<WebUtilities.SseEvent<T>>>();
-				} else if (typeof(T) == typeof(string)) {
-					return (IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T>>>)(object)ParseAsString(resp, cancellationToken);
-				} else if (typeof(T) == typeof(System.Text.Json.Nodes.JsonNode)) {
-					return (IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T>>>)(object)ParseAsJsonNode<TSseEventOnError>(resp, context, cancellationToken);
-				} else if (typeof(T) == typeof(System.Text.Json.JsonDocument)) {
-					return (IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T>>>)(object)ParseAsJsonDocument<TSseEventOnError>(resp, context, cancellationToken);
+			[EnumeratorCancellation] CancellationToken cancellationToken)
+			where TDispatch: struct, ISseParseDispatch<T?, TResult> {
+			EnsureEventStream(resp);
+			var effectiveOptions = ResolveEffectiveOptions(context, jsonContext);
+			var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			try {
+				if (effectiveOptions.TryGetTypeInfo<T>(out var typeInfo)) {
+					await foreach (var item in TDispatch.Parse(stream, new JsonTypeInfoSseDataMapper<T>(typeInfo), cancellationToken).ConfigureAwait(false)) {
+						yield return item;
+					}
 				} else {
-					return (IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T>>>)(object)ParseAsJson<TSseEventOnError>(resp, jsonContext, (context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}), context, cancellationToken);
-				}
-
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<string>>> ParseAsString(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return new SseEventResult<WebUtilities.SseEvent<string>>.Ok(new(
-								id: item.EventId,
-								@event: item.EventType,
-								retry: item.ReconnectionInterval,
-								data: item.Data
-							));
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
+					EnsureReflectionEnabled(typeof(T));
+					await foreach (var item in TDispatch.Parse(stream, new JsonOptionsSseDataMapper<T>(effectiveOptions), cancellationToken).ConfigureAwait(false)) {
+						yield return item;
 					}
 				}
-
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<System.Text.Json.JsonDocument?>>> ParseAsJsonDocument<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.JsonDocument?>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.JsonDocument?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Ok(System.Text.Json.JsonDocument.Parse(
-										data.ToArray(), // 无法零堆分配和拷贝
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<System.Text.Json.JsonDocument?>.Ok(var data) => new SseEventResult<WebUtilities.SseEvent<System.Text.Json.JsonDocument?>>.Ok(new(
-									id: item.EventId,
-									@event: item.EventType,
-									retry: item.ReconnectionInterval,
-									data: data
-								)),
-								SseEventResult<System.Text.Json.JsonDocument?>.Err(var e, var skip) => new SseEventResult<WebUtilities.SseEvent<System.Text.Json.JsonDocument?>>.Err(
-									Error: e,
-									Skip: skip
-								)
-							};
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<System.Text.Json.Nodes.JsonNode?>>> ParseAsJsonNode<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.Nodes.JsonNode?>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.Nodes.JsonNode?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(System.Text.Json.Nodes.JsonNode.Parse(
-										data,
-										new() {
-											PropertyNameCaseInsensitive = true
-										},
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(var data) => new SseEventResult<WebUtilities.SseEvent<System.Text.Json.Nodes.JsonNode?>>.Ok(new(
-									id: item.EventId,
-									@event: item.EventType,
-									retry: item.ReconnectionInterval,
-									data: data
-								)),
-								SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(var e, var skip) => new SseEventResult<WebUtilities.SseEvent<System.Text.Json.Nodes.JsonNode?>>.Err(e, skip),
-							};
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-				[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]
-				static async IAsyncEnumerable<SseEventResult<WebUtilities.SseEvent<T?>>> ParseAsJson<TSseEventOnError>(
-					HttpResponseMessage res,
-					JsonSerializerContext? jsonContext,
-					JsonSerializerOptions? opts,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<T?>>>? enumerator;
-					if (jsonContext is not null) {
-						var jsonSerializerOptions = new JsonSerializerOptions(opts ?? _fastPathOptions) {
-							TypeInfoResolver = jsonContext
-						};
-						if (jsonSerializerOptions.TryGetTypeInfo<T?>(out var typeInfo)) {
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize(data, typeInfo));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: true
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						} else {
-							var options = opts ?? _options;
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: true
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						}
-					} else {
-						var options = opts ?? _options;
-						enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-								try {
-									return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-								} catch(JsonException e0) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e0,
-										Skip: skipErrorResponse
-									);
-								} catch(NotSupportedException e1) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e1,
-										Skip: true
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-					}
-
-					try {
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<T?>.Ok(var data) => new SseEventResult<WebUtilities.SseEvent<T?>>.Ok(new(
-									id: item.EventId,
-									@event: item.EventType,
-									retry: item.ReconnectionInterval,
-									data: data
-								)),
-								SseEventResult<T?>.Err(var e, var skip) => new SseEventResult<WebUtilities.SseEvent<T?>>.Err(e, skip),
-							};
-						}
-					} finally {
-						await enumerator.DisposeAsync().ConfigureAwait(false);
-					}
-
-				}
+			} finally {
+				await stream.DisposeAsync().ConfigureAwait(false);
 			}
-	}
+		}
 
-	public sealed class SseItem<T>: IResponseAsyncEnumerableDeserializer<HttpResponseMessage, System.Net.ServerSentEvents.SseItem<T>> {
+		[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback guarded by JsonSerializer.IsReflectionEnabledByDefault.")]
+		private static IAsyncEnumerable<T?> DeserializeArrayWithReflection<T>(
+			System.IO.Stream stream,
+			JsonSerializerOptions options,
+			CancellationToken cancellationToken)
+			=> JsonSerializer.DeserializeAsyncEnumerable<T>(stream, options, cancellationToken);
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>> Parse<TSseEventOnError>(
-			HttpResponseMessage resp,
-			ApiContext context,
-			JsonSerializerContext? jsonContext,
-			CancellationToken cancellationToken)
-			where TSseEventOnError: IOnSseEventError {
-				if (!string.Equals(resp.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)) {
-					ThrowNotSupportedException(resp.Content.Headers.ContentType?.MediaType);
-				}
-
-				if (!context.ReturnTypeInfo.SkipNullableCheck && !context.ReturnTypeInfo.Nullable && !context.ReturnTypeInfo.ValueType) {
-					ReturnTypeException.Throw(context.MethodName, context.ClassName);
-				}
-
-				var url = resp.RequestMessage?.RequestUri?.ToString() ?? "";
-				if (resp.StatusCode == HttpStatusCode.NoContent || resp.Content.Headers.ContentLength == 0) {
-					return AsyncEnumerable.Empty<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>>();
-				} else if (typeof(T) == typeof(string)) {
-					return (IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>>)(object)ParseAsString(resp, cancellationToken);
-				} else if (typeof(T) == typeof(System.Text.Json.Nodes.JsonNode)) {
-					return (IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>>)(object)ParseAsJsonNode<TSseEventOnError>(resp, context, cancellationToken);
-				} else if (typeof(T) == typeof(System.Text.Json.JsonDocument)) {
-					return (IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>>)(object)ParseAsJsonDocument<TSseEventOnError>(resp, context, cancellationToken);
-				} else {
-					var options = new JsonSerializerOptions(_options) {
-						TypeInfoResolver = jsonContext
-					};
-
-					return (IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T>>>)(object)ParseAsJson<TSseEventOnError>(resp, jsonContext, (context.Options switch {
-						HttpClientProxyOptions.HttpClientProxyFactoryOptions o => o.DeserializerOptions,
-						HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o => o.DeserializerOptions,
-						_ => null
-					}), context, cancellationToken);
-				}
-
-				static async IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<string>>> ParseAsString(
-					HttpResponseMessage res,
-					[EnumeratorCancellation]CancellationToken token) {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create(stream).EnumerateAsync(token).GetAsyncEnumerator(token);
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							yield return new SseEventResult<System.Net.ServerSentEvents.SseItem<string>>.Ok(enumerator.Current);
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				static async IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.JsonDocument?>>> ParseAsJsonDocument<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.JsonDocument?>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.JsonDocument?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Ok(System.Text.Json.JsonDocument.Parse(
-										data.ToArray(), // 无法零堆分配和拷贝
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.JsonDocument?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<System.Text.Json.JsonDocument?>.Ok(var data) => new SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.JsonDocument?>>.Ok(new(
-									data,
-									item.EventType
-								) {
-									EventId = item.EventId,
-									ReconnectionInterval = item.ReconnectionInterval
-								}),
-								SseEventResult<System.Text.Json.JsonDocument?>.Err(var e, var skip) => new SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.JsonDocument?>>.Err(e, skip),
-							};
-						}
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				static async IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.Nodes.JsonNode?>>> ParseAsJsonNode<TSseEventOnError>(
-					HttpResponseMessage res,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-					// TODO 以后换成自己实现的解析器
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<System.Text.Json.Nodes.JsonNode?>>>? enumerator = default;
-
-					try {
-						enumerator = SseParser.Create<SseEventResult<System.Text.Json.Nodes.JsonNode?>>(
-							stream,
-							(eventType, data) => {
-								try {
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(System.Text.Json.Nodes.JsonNode.Parse(
-										data,
-										new() {
-											PropertyNameCaseInsensitive = true
-										},
-										new() {
-											AllowDuplicateProperties = false,
-											AllowTrailingCommas = false,
-											CommentHandling = JsonCommentHandling.Skip,
-											MaxDepth = 64
-										}));
-								} catch(JsonException e) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(
-										Error: e,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<System.Text.Json.Nodes.JsonNode?>.Ok(var data) => new SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.Nodes.JsonNode?>>.Ok(new(
-									data,
-									item.EventType
-								) {
-									EventId = item.EventId,
-									ReconnectionInterval = item.ReconnectionInterval
-								}),
-								SseEventResult<System.Text.Json.Nodes.JsonNode?>.Err(var e, var skip) => new SseEventResult<System.Net.ServerSentEvents.SseItem<System.Text.Json.Nodes.JsonNode?>>.Err(e, skip),
-							};
-						}
-
-					} finally {
-						if (enumerator is not null) {
-							await enumerator.DisposeAsync().ConfigureAwait(false);
-						}
-					}
-				}
-
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026")]
-				[UnconditionalSuppressMessage("ReflectionAnalysis", "IL3050")]
-				[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]
-				static async IAsyncEnumerable<SseEventResult<System.Net.ServerSentEvents.SseItem<T?>>> ParseAsJson<TSseEventOnError>(
-					HttpResponseMessage res,
-					JsonSerializerContext? jsonContext,
-					JsonSerializerOptions? opts,
-					ApiContext ctx,
-					[EnumeratorCancellation]CancellationToken token)
-					where TSseEventOnError: IOnSseEventError {
-					await using var stream = await res.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
-					IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<SseEventResult<T?>>>? enumerator;
-					if (jsonContext is not null) {
-						var jsonSerializerOptions = new JsonSerializerOptions(opts ?? _fastPathOptions) {
-							TypeInfoResolver = jsonContext
-						};
-						if (jsonSerializerOptions.TryGetTypeInfo<T?>(out var typeInfo)) {
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize(data, typeInfo));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: skipErrorResponse
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						} else {
-							var options = opts ?? _options;
-							enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-									try {
-										return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-									} catch(JsonException e0) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e0,
-											Skip: skipErrorResponse
-										);
-									} catch(NotSupportedException e1) {
-										var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-										return new SseEventResult<T?>.Err(
-											Error: e1,
-											Skip: skipErrorResponse
-										);
-									}
-								}).EnumerateAsync(token).GetAsyncEnumerator(token);
-						}
-					} else {
-						var options = opts ?? _options;
-						enumerator = SseParser.Create<SseEventResult<T?>>(stream, (_, data) => {
-								try {
-									return new SseEventResult<T?>.Ok(JsonSerializer.Deserialize<T>(data, options));
-								} catch(JsonException e0) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e0, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e0,
-										Skip: skipErrorResponse
-									);
-								} catch(NotSupportedException e1) {
-									var skipErrorResponse = TSseEventOnError.OnSseEventError(e1, ctx, token).ConfigureAwait(false).GetAwaiter().GetResult();
-									return new SseEventResult<T?>.Err(
-										Error: e1,
-										Skip: skipErrorResponse
-									);
-								}
-							}).EnumerateAsync(token).GetAsyncEnumerator(token);
-					}
-
-					try {
-						while (true) {
-							bool hasNext;
-							try {
-								hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-							} catch(OperationCanceledException) when (token.IsCancellationRequested) {
-								yield break;
-							}
-
-							if (!hasNext) {
-								yield break;
-							}
-
-							var item = enumerator.Current;
-							yield return item.Data switch {
-								SseEventResult<T?>.Ok(var data) => new SseEventResult<System.Net.ServerSentEvents.SseItem<T?>>.Ok(new(
-									data,
-									item.EventType
-								) {
-									EventId = item.EventId,
-									ReconnectionInterval = item.ReconnectionInterval
-								}),
-								SseEventResult<T?>.Err(var e, var skip) => new SseEventResult<System.Net.ServerSentEvents.SseItem<T?>>.Err(e, skip),
-							};
-						}
-					} finally {
-						await enumerator.DisposeAsync().ConfigureAwait(false);
-					}
-
-				}
+		private static void EnsureEventStream(HttpResponseMessage resp) {
+			var mediaType = resp.Content.Headers.ContentType?.MediaType;
+			if (!IsEventStreamMediaType(mediaType)) {
+				ThrowHelper.ThrowNotSupportedContentType(mediaType);
 			}
+		}
+
+		private interface ISseParseDispatch<TData, TResult> {
+			static abstract IAsyncEnumerable<SseEventResult<TResult>> Parse<TMapper>(
+				System.IO.Stream stream,
+				TMapper mapper,
+				CancellationToken cancellationToken)
+				where TMapper: struct, ISseDataMapper<TData>;
+		}
+
+		private readonly struct DataDispatch<T>: ISseParseDispatch<T, T> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public static IAsyncEnumerable<SseEventResult<T>> Parse<TMapper>(System.IO.Stream stream, TMapper mapper, CancellationToken ct)
+				where TMapper: struct, ISseDataMapper<T>
+				=> SseEventParser.ParseDataAsync<T, TMapper>(stream, mapper, ct);
+		}
+
+		private readonly struct EventDispatch<T>: ISseParseDispatch<T, SseEvent<T>> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public static IAsyncEnumerable<SseEventResult<SseEvent<T>>> Parse<TMapper>(System.IO.Stream stream, TMapper mapper, CancellationToken ct)
+				where TMapper: struct, ISseDataMapper<T>
+				=> SseEventParser.ParseEventsAsync<T, TMapper>(stream, mapper, ct);
+		}
+
+		private readonly struct RawEventDispatch: ISseParseDispatch<string, SseEvent> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public static IAsyncEnumerable<SseEventResult<SseEvent>> Parse<TMapper>(System.IO.Stream stream, TMapper mapper, CancellationToken ct)
+				where TMapper: struct, ISseDataMapper<string>
+				=> SseEventParser.ParseEventsAsync(stream, ct);
+		}
+
+		private readonly struct ItemDispatch<T>: ISseParseDispatch<T, SseItem<T>> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public static IAsyncEnumerable<SseEventResult<SseItem<T>>> Parse<TMapper>(System.IO.Stream stream, TMapper mapper, CancellationToken ct)
+				where TMapper: struct, ISseDataMapper<T>
+				=> SseEventParser.ParseSseItemsAsync<T, TMapper>(stream, mapper, ct);
+		}
+
+		private readonly struct StringNullableSseDataMapper: ISseDataMapper<string?> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public string? Map(in System.Buffers.ReadOnlySequence<byte> utf8Data)
+				=> System.Text.Encoding.UTF8.GetString(utf8Data);
+		}
+
+		private readonly struct JsonDocumentNullableSseDataMapper: ISseDataMapper<System.Text.Json.JsonDocument?> {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public System.Text.Json.JsonDocument? Map(in System.Buffers.ReadOnlySequence<byte> utf8Data)
+				=> System.Text.Json.JsonDocument.Parse(utf8Data);
+		}
 	}
 }

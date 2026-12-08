@@ -7,7 +7,8 @@
 		<!-- <Description>TODO</Description> -->
 
 		<!-- <TargetFrameworks>net11.0;netstandard2.1;</TargetFrameworks> -->
-		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
     <!-- 输出exe,dll文件名 -->
     <!-- <AssemblyName>$(Exefile)</AssemblyName> -->
 		<!-- 输出目录 -->
@@ -30,7 +31,7 @@
 	<!-- Release配置 -->
 	<PropertyGroup Condition="'$(Configuration)'=='RELEASE' Or '$(Configuration)'=='Release'">
 		<!-- output target -->
-		<PlatformTarget Condition="'$(Arch)'==''">anycpu</PlatformTarget>
+		<!-- NOTE: 不要在这里写 anycpu: dotnet test 会把它当成平台名, 报 "Invalid platform type: anycpu" -->
 		<PlatformTarget Condition="'$(Arch)'=='x64'">x64</PlatformTarget>
 		<PlatformTarget Condition="'$(Arch)'=='x86'">x86</PlatformTarget>
 		<PlatformTarget Condition="'$(Arch)'=='arm'">ARM</PlatformTarget>
@@ -60,4 +61,29 @@
 		<None Include="README.md" Pack="true" PackagePath="\"/>
 		<None Include="LICENSE" Pack="true" PackagePath="\"/>
 	</ItemGroup> -->
+
+	<Target Name="RemoveRoslynAnalyzerAuthoringRules" BeforeTargets="CoreCompile">
+		<ItemGroup>
+			<Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.CodeAnalysis.Analyzers' Or '%(Filename)' == 'Microsoft.CodeAnalysis.CSharp.Analyzers'" />
+		</ItemGroup>
+	</Target>
+
+	<ItemGroup>
+		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
+		<ProjectReference Include="../RestFetch.Extensions/RestFetch.Extensions.csproj" />
+		<ProjectReference Include="../RestFetch.OpenApi/RestFetch.OpenApi.csproj" />
+		<ProjectReference Include="../RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj" />
+		<ProjectReference Include="../RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj" />
+		<ProjectReference Include="../RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj" />
+		<ProjectReference Include="../RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Build.Framework" />
+		<PackageReference Include="Microsoft.Build.Utilities.Core" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+		<PackageReference Include="Microsoft.NET.Test.Sdk" />
+		<PackageReference Include="xunit" />
+		<PackageReference Include="xunit.runner.visualstudio" />
+	</ItemGroup>
 </Project>

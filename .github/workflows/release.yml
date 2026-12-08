@@ -2,12 +2,45 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run build, pack, and verification without pushing to NuGet.org'
+        required: false
+        default: true
+        type: boolean
+      force_all:
+        description: 'Force building, packing, and releasing all packages regardless of last commit diff'
+        required: false
+        default: false
+        type: boolean
+      force_openapi_cli:
+        description: 'Force packing/releasing RestFetch.OpenApi.Cli even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
+      force_hyper_transport:
+        description: 'Force packing/releasing RestFetch.Transport.Hyper even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
+      force_impersonate_transport:
+        description: 'Force packing/releasing RestFetch.Transport.Impersonate even if unchanged in last commit'
+        required: false
+        default: false
+        type: boolean
+      version_suffix:
+        description: 'Optional SemVer prerelease suffix for CLI packages (e.g. preview.1)'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
 
 env:
   CI: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 
 permissions:
   id-token: write
@@ -16,6 +49,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      publish_openapi_cli: ${{ steps.cli_gate.outputs.publish }}
+      publish_hyper_transport: ${{ steps.hyper_gate.outputs.publish }}
+      publish_impersonate_transport: ${{ steps.impersonate_gate.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,25 +70,14 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
-          # cache: true
 
       - name: Install Dependencies
         run: dotnet restore -p:Configuration=Release
-        # 如果使用nuget+lock则使用以下命令
-        # run: dotnet restore --locked-mode
 
       - name: Get prev commit
         id: vars
         run: echo "prev_sha=$(git rev-parse HEAD~1)" >> $GITHUB_OUTPUT
 
-      # - name: NuGet login
-      #   uses: NuGet/login@v1
-      #   id: login
-      #   with:
-      #     user: ${{ secrets.NUGET_USER }}
-
-      # - name: Run lint
-      #   run: TODO
       - name: Filter Path
         uses: dorny/paths-filter@v4
         id: changes
@@ -68,120 +94,526 @@ jobs:
               - 'src/RestFetch.Extensions/**'
             Core:
               - 'src/RestFetch.Core/**'
+            OpenApi:
+              - 'src/RestFetch.OpenApi/**'
+            OpenApiCli:
+              - 'src/RestFetch.OpenApi/**'
+              - 'src/RestFetch.OpenApi.Cli/**'
+            HyperTransport:
+              - 'native/restfetch-hyper/**'
+              - 'src/RestFetch.Transport.Hyper/**'
+            ImpersonateTransport:
+              - 'native/restfetch-impersonate/**'
+              - 'src/RestFetch.Transport.Impersonate/**'
+
+      - name: Determine OpenApi.Cli Release Gate
+        id: cli_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.OpenApiCli }}" = "true" ] || [ "${{ inputs.force_openapi_cli }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine Hyper Transport Release Gate
+        id: hyper_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.HyperTransport }}" = "true" ] || [ "${{ inputs.force_hyper_transport }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine Impersonate Transport Release Gate
+        id: impersonate_gate
+        shell: bash
+        run: |
+          if [ "${{ steps.changes.outputs.ImpersonateTransport }}" = "true" ] || [ "${{ inputs.force_impersonate_transport }}" = "true" ] || [ "${{ inputs.force_all }}" = "true" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
+        if: steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
 
       - name: Pack WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
-        run: dotnet pack src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
+        if: steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj --no-build
 
       - name: Publish WebUtilities
-        if: steps.changes.outputs.WebUtilities == 'true'
-        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: (steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Common
-        if: steps.changes.outputs.Common == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
+        if: steps.changes.outputs.Common == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
 
       - name: Pack Common
-        if: steps.changes.outputs.Common == 'true'
-        run: dotnet pack src/RestFetch.Common/RestFetch.Common.csproj --no-build
+        if: steps.changes.outputs.Common == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.Common/RestFetch.Common.csproj --no-build
 
       - name: Publish Common
-        if: steps.changes.outputs.Common == 'true'
-        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: (steps.changes.outputs.Common == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
+        if: steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
 
       - name: Pack SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
-        run: dotnet pack src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
+        if: steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj --no-build
 
       - name: Publish SourceGenerator
-        if: steps.changes.outputs.SourceGenerator == 'true'
-        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: (steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Extensions
-        if: steps.changes.outputs.Extensions == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
+        if: steps.changes.outputs.Extensions == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
 
       - name: Pack Extensions
-        if: steps.changes.outputs.Extensions == 'true'
-        run: dotnet pack src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
+        if: steps.changes.outputs.Extensions == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.Extensions/RestFetch.Extensions.csproj --no-build
 
       - name: Publish Extensions
-        if: steps.changes.outputs.Extensions == 'true'
-        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: (steps.changes.outputs.Extensions == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
       - name: Build Core
-        if: steps.changes.outputs.Core == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+        if: steps.changes.outputs.Core == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
 
       - name: Pack Core
-        if: steps.changes.outputs.Core == 'true'
-        run: dotnet pack src/RestFetch.Core/RestFetch.Core.csproj --no-build
+        if: steps.changes.outputs.Core == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.Core/RestFetch.Core.csproj --no-build
 
       - name: Publish Core
-        if: steps.changes.outputs.Core == 'true'
-        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json
+        if: (steps.changes.outputs.Core == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
-  # release:
-  #   runs-on: windows-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #       with:
-  #         fetch-depth: 0
+      - name: Build OpenApi
+        if: steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true
+        run: bash ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
 
-  #     - name: Use Cache
-  #       uses: actions/cache@v4
-  #       with:
-  #         path: ~/.nuget/packages
-  #         key: ${{ runner.os }}-nuget-${{ hashFiles('**/paket.lock') }}
-  #         restore-keys: |
-  #           ${{ runner.os }}-nuget-
+      - name: Pack OpenApi
+        if: steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true
+        run: dotnet pack -c Release src/RestFetch.OpenApi/RestFetch.OpenApi.csproj --no-build
 
-  #     - name: Install .NET
-  #       uses: actions/setup-dotnet@v4
-  #       with:
-  #         dotnet-version: '9.x'
-  #         # 如果直接用nuget+lock文件则可以使用以下配置而不用cache action
-  #         # cache: true
+      - name: Publish OpenApi
+        if: (steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
+        run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
 
-  #     - name: Install Paket
-  #       run: dotnet tool install -g paket
+  pack-openapi-cli:
+    name: Pack rfapi (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_openapi_cli == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: macos-15
+            rid: osx-arm64
+            pack_pointer: false
+            linux_aot_deps: false
+          - os: ubuntu-latest
+            rid: linux-x64
+            pack_pointer: true
+            linux_aot_deps: true
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            pack_pointer: false
+            linux_aot_deps: true
+    steps:
+      - uses: actions/checkout@v7
 
-  #     - name: Install Dependencies
-  #       run: paket install
-  #       # 如果使用nuget+lock则使用以下命令
-  #       # run: dotnet restore --locked-mode
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
 
-  #     # - name: Run lint
-  #     #   run: TODO
-  #     - name: Filter Path
-  #       uses: dorny/paths-filter@v4
-  #       id: changes
-  #       with:
-  #         filters: |
-  #           TODO:
-  #             - 'src/TODO/**'
-  #           Datastructures:
-  #             - 'src/Datastructures/**'
+      - name: Install Linux Native AOT Prerequisites
+        if: matrix.linux_aot_deps
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
 
-  #     - name: Build TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: ./build.ps1 -z -c src/TODO/TODO.csproj
+      - name: Pack OpenApi.Cli (${{ matrix.rid }})
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          BASE_ARGS=(pack -c Release -p:RestoreLockedMode=false -o ./artifacts/nupkgs)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            BASE_ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
 
-  #     - name: Pack TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: dotnet pack src/TODO/TODO.csproj --include-symbols --no-build
+          if [ "${{ matrix.pack_pointer }}" = "true" ]; then
+            dotnet "${BASE_ARGS[@]}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+            dotnet "${BASE_ARGS[@]}" -r any src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          else
+            dotnet "${BASE_ARGS[@]}" -r "${{ matrix.rid }}" src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+          fi
 
-  #     - name: Publish TODO
-  #       if: steps.changes.outputs.TODO == 'true'
-  #       shell: pwsh
-  #       run: Get-Item src/TODO/bin/Release/*.nupkg | % { dotnet nuget push $_.FullName -k ${{secrets.NUGET_TOKEN}} -s https://api.nuget.org/v3/index.json }
+          ls -lh ./artifacts/nupkgs
+
+      - name: Upload CLI Tool Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: rfapi-release-nupkg-${{ matrix.rid }}
+          path: ./artifacts/nupkgs/*.nupkg
+          if-no-files-found: error
+
+  verify-openapi-cli:
+    name: Verify rfapi install (${{ matrix.rid }})
+    needs: pack-openapi-cli
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+    steps:
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All CLI Packages into Local Feed
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-release-nupkg-*
+          merge-multiple: true
+          path: ./feed
+
+      - name: Verify All 6 Packages & Native Tool Resolution
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          ls -lh ./feed
+
+          for expected in \
+            "RestFetch.OpenApi.Cli.[0-9]*.nupkg" \
+            "RestFetch.OpenApi.Cli.any.*.nupkg" \
+            "RestFetch.OpenApi.Cli.win-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.osx-arm64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-x64.*.nupkg" \
+            "RestFetch.OpenApi.Cli.linux-arm64.*.nupkg"; do
+            if ! compgen -G "./feed/$expected" > /dev/null; then
+              echo "ERROR: Missing expected package matching $expected"
+              exit 1
+            fi
+          done
+
+          INSTALL_ARGS=(tool install RestFetch.OpenApi.Cli --add-source ./feed --tool-path ./tool)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            INSTALL_ARGS+=(--prerelease)
+          fi
+          dotnet "${INSTALL_ARGS[@]}"
+
+          if ! compgen -G "./tool/.store/restfetch.openapi.cli/*/restfetch.openapi.cli.$TARGET_RID" > /dev/null; then
+            echo "ERROR: Expected native RID package restfetch.openapi.cli.$TARGET_RID in tool store"
+            exit 1
+          fi
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./tool/rfapi.cmd --version
+          else
+            ./tool/rfapi --version
+          fi
+
+  publish-openapi-cli:
+    name: Publish rfapi to NuGet
+    needs: verify-openapi-cli
+    if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All Verified CLI Packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-release-nupkg-*
+          merge-multiple: true
+          path: ./release-nupkgs
+
+      - name: Push RID Tool Packages First, Pointer Package Last
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -lh ./release-nupkgs
+
+          # Push all 5 RID packages (4 native AOT + portable 'any') first so the pointer
+          # package never resolves to a 404 during NuGet.org indexing.
+          for rid in win-x64 osx-arm64 linux-x64 linux-arm64 any; do
+            for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli."$rid".*.nupkg; do
+              echo "Pushing RID package: $pkg"
+              dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+            done
+          done
+
+          # Push the RID-agnostic pointer package last.
+          for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli.[0-9]*.nupkg; do
+            echo "Pushing pointer package: $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done
+
+  build-hyper-native:
+    name: Build Hyper Native (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_hyper_transport == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            lib: restfetch_hyper.dll
+          - os: ubuntu-latest
+            rid: linux-x64
+            lib: librestfetch_hyper.so
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            lib: librestfetch_hyper.so
+          - os: macos-15
+            rid: osx-arm64
+            lib: librestfetch_hyper.dylib
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/restfetch-hyper
+
+      - name: Build Stripped Release cdylib (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --no-default-features --manifest-path native/restfetch-hyper/Cargo.toml
+          mkdir -p "./native-stage/${{ matrix.rid }}/native"
+          cp "native/restfetch-hyper/target/release/${{ matrix.lib }}" "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          ls -lh "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+
+      - name: Upload Release Native Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: hyper-release-native-${{ matrix.rid }}
+          path: ./native-stage
+          if-no-files-found: error
+
+  publish-hyper-transport:
+    name: Pack & Publish RestFetch.Transport.Hyper
+    needs: build-hyper-native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All 4 RID Native Binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: hyper-release-native-*
+          merge-multiple: true
+          path: native/restfetch-hyper/artifacts/runtimes
+
+      - name: Pack & Verify Multi-RID Package
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          ARGS=(pack -c Release -p:HyperRequireAllNativeRids=true -p:RestoreLockedMode=false -o ./release-hyper)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
+          dotnet "${ARGS[@]}" src/RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj
+
+          PKG=$(ls ./release-hyper/RestFetch.Transport.Hyper.*.nupkg | head -n 1)
+          LISTING=$(unzip -Z1 "$PKG")
+          for required in \
+            "lib/net11.0/RestFetch.Transport.Hyper.dll" \
+            "runtimes/win-x64/native/restfetch_hyper.dll" \
+            "runtimes/linux-x64/native/librestfetch_hyper.so" \
+            "runtimes/linux-arm64/native/librestfetch_hyper.so" \
+            "runtimes/osx-arm64/native/librestfetch_hyper.dylib"; do
+            if ! grep -Fxq "$required" <<< "$LISTING"; then
+              echo "ERROR: Missing $required in $PKG"
+              exit 1
+            fi
+          done
+          ls -lh ./release-hyper
+
+      - name: Publish RestFetch.Transport.Hyper to NuGet
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pkg in ./release-hyper/RestFetch.Transport.Hyper.*.nupkg; do
+            echo "Pushing $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done
+
+  build-impersonate-native:
+    name: Build Impersonate Native (${{ matrix.rid }})
+    needs: release
+    if: needs.release.outputs.publish_impersonate_transport == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            lib: restfetch_impersonate.dll
+          - os: ubuntu-latest
+            rid: linux-x64
+            lib: librestfetch_impersonate.so
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            lib: librestfetch_impersonate.so
+          - os: macos-15
+            rid: osx-arm64
+            lib: librestfetch_impersonate.dylib
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux BoringSSL Build Dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake perl clang libclang-dev
+          if [ "${{ matrix.rid }}" = "linux-x64" ]; then
+            sudo apt-get install -y --no-install-recommends nasm
+          fi
+
+      - name: Install Windows NASM & Configure libclang
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (Test-Path "C:\Program Files\LLVM\bin\libclang.dll") {
+            echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/restfetch-impersonate
+
+      - name: Build Stripped Release cdylib (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path native/restfetch-impersonate/Cargo.toml
+          mkdir -p "./native-stage/${{ matrix.rid }}/native"
+          cp "native/restfetch-impersonate/target/release/${{ matrix.lib }}" "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+          ls -lh "./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}"
+
+      - name: Upload Release Native Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: impersonate-release-native-${{ matrix.rid }}
+          path: ./native-stage
+          if-no-files-found: error
+
+  publish-impersonate-transport:
+    name: Pack & Publish RestFetch.Transport.Impersonate
+    needs: build-impersonate-native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Download All 4 RID Native Binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: impersonate-release-native-*
+          merge-multiple: true
+          path: native/restfetch-impersonate/artifacts/runtimes
+
+      - name: Pack & Verify Multi-RID Package
+        shell: bash
+        env:
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          ARGS=(pack -c Release -p:ImpersonateRequireAllNativeRids=true -p:RestoreLockedMode=false -o ./release-impersonate)
+          if [ -n "$VERSION_SUFFIX" ]; then
+            ARGS+=(--version-suffix "$VERSION_SUFFIX")
+          fi
+          dotnet "${ARGS[@]}" src/RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj
+
+          PKG=$(ls ./release-impersonate/RestFetch.Transport.Impersonate.*.nupkg | head -n 1)
+          LISTING=$(unzip -Z1 "$PKG")
+          for required in \
+            "lib/net11.0/RestFetch.Transport.Impersonate.dll" \
+            "runtimes/win-x64/native/restfetch_impersonate.dll" \
+            "runtimes/linux-x64/native/librestfetch_impersonate.so" \
+            "runtimes/linux-arm64/native/librestfetch_impersonate.so" \
+            "runtimes/osx-arm64/native/librestfetch_impersonate.dylib"; do
+            if ! grep -Fxq "$required" <<< "$LISTING"; then
+              echo "ERROR: Missing $required in $PKG"
+              exit 1
+            fi
+          done
+          ls -lh ./release-impersonate
+
+      - name: Publish RestFetch.Transport.Impersonate to NuGet
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        shell: bash
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pkg in ./release-impersonate/RestFetch.Transport.Impersonate.*.nupkg; do
+            echo "Pushing $pkg"
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+          done

@@ -3,40 +3,63 @@ using System.Runtime.CompilerServices;
 
 namespace RestFetch;
 
+public interface IRequestIdGenerator {
+	static abstract RequestId NextId();
+}
+
 public readonly struct RequestId: IEquatable<RequestId> {
 	private readonly long _numericId;
 	private readonly string? _stringId;
 
-	public bool IsNumeric => _stringId is null;
-	public RequestId(long value) {
-		_numericId = value;
+	public bool IsNumeric {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _stringId is null;
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public RequestId(long id) {
+		_numericId = id;
 		_stringId = null;
 	}
 
-	public RequestId(string value) {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public RequestId(string id) {
 		_numericId = 0;
-		_stringId = value;
+		_stringId = id;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static implicit operator RequestId(long value) => new(value);
+	public static implicit operator RequestId(long id) => new(id);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static implicit operator RequestId(string value) => new(value);
+	public static implicit operator RequestId(string id) => new(id);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public override readonly string ToString() => _stringId is null ? _numericId.ToString(CultureInfo.InvariantCulture) : _stringId;
+	public bool Equals(RequestId other)
+		=> _stringId is null
+			? other._stringId is null && _numericId == other._numericId
+			: other._stringId is not null && string.Equals(_stringId, other._stringId, StringComparison.Ordinal);
 
-	public override readonly bool Equals(object? obj) => obj is not null && this == (RequestId)obj;
+	public override bool Equals(object? obj) => obj is RequestId other && Equals(other);
+
+	public override int GetHashCode()
+		=> _stringId is null
+			? HashCode.Combine(false, _numericId)
+			: HashCode.Combine(true, StringComparer.Ordinal.GetHashCode(_stringId));
+
+	public override string ToString()
+		=> _stringId ?? _numericId.ToString(CultureInfo.InvariantCulture);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public readonly bool Equals(RequestId obj) => this == obj;
-
-	public override readonly int GetHashCode() => IsNumeric ? _numericId.GetHashCode() : string.GetHashCode(_stringId, StringComparison.Ordinal);
+	public static bool operator ==(RequestId left, RequestId right) => left.Equals(right);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static bool operator ==(RequestId left, RequestId right) => left.IsNumeric && right.IsNumeric ? left._numericId == right._numericId : !left.IsNumeric && !right.IsNumeric && left._stringId == right._stringId;
+	public static bool operator !=(RequestId left, RequestId right) => !left.Equals(right);
+}
+
+public sealed class RequestIdGenerator: IRequestIdGenerator {
+	private static long _counter;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static bool operator !=(RequestId left, RequestId right) => !(left == right);
+	public static RequestId NextId() => new(Interlocked.Increment(ref _counter));
 }

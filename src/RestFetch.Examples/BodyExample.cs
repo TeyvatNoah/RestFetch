@@ -28,7 +28,7 @@ public sealed partial class C11: IRestFetchApi<C11> {
 	[Post("/user")]
 	public partial Task<User> CreateUser5([Body]string user);
 
-	[Retry(8)]
+	// [Retry(8)]
 	[Post("/user")]
 	public partial Task<User> CreateUser6([Body]JsonBody<User> user);
 
@@ -53,7 +53,7 @@ public sealed partial class C11: IRestFetchApi<C11> {
 
 public sealed class FileStreamFactory: IStreamFactory {
 	public string ContentType { get; init; } = "application/octet-stream";
-	public ValueTask<Stream> Create() => throw new NotImplementedException();
+	public ValueTask<Stream> CreateAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
 }
 
 public static class BodyExample {
@@ -87,7 +87,7 @@ public static class BodyExample {
 		}) {
 			BaseAddress = "http://127.0.0.1"
 		}).Build();
-		var user = await client.CreateUser6(new(new(
+		var user = await client.CreateUser6(new JsonBody<User>(new User(
 			Id: 114514,
 			Age: 24,
 			Name: "senpai"

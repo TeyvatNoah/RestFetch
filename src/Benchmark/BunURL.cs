@@ -3,12 +3,14 @@ using System.Text;
 
 using Cysharp.Text;
 
+namespace TODO.Benchmark;
+
 public static class BunURL
 {
 	private const int UTF8_ACCEPT = 12;
 	private const int UTF8_REJECT = 0;
 
-	public static readonly ushort[] UTF8_DATA = [
+	public static readonly ushort[] Utf8Data = [
 		// The first part of the table maps bytes to character to a transition.
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -263,9 +265,9 @@ public static class BunURL
 			var high = HexCodeToInt(qss[percentPosition + 1], 4);
 			var low = HexCodeToInt(qss[percentPosition + 2], 0);
 			var b = high | low;
-			var type = UTF8_DATA[b];
-			state = UTF8_DATA[256 + state + type];
-			codePoint = (char)((codePoint << 6) | (b & UTF8_DATA[364 + type]));
+			var type = Utf8Data[b];
+			state = Utf8Data[256 + state + type];
+			codePoint = (char)((codePoint << 6) | (b & Utf8Data[364 + type]));
 
 			if (state == UTF8_ACCEPT)
 			{

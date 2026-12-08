@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 通用配置 -->
+  <PropertyGroup>
+    <!-- 包信息 -->
+		<PackageId>RestFetch.OpenApi</PackageId>
+		<Version>0.3.0</Version>
+		<!-- <PackageIcon>TODO</PackageIcon> -->
+		<Title>RestFetch.OpenApi</Title>
+		<!-- 项目类型,DotnetTool,Dependency -->
+		<PackageType>Dependency</PackageType>
+		<Description>RestFetch OpenAPI Library</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+		<PackageTags>RestFetch;OpenAPI</PackageTags>
+
+		<!-- <TargetFrameworks>net11.0;netstandard2.1;</TargetFrameworks> -->
+    <OutputType>Library</OutputType>
+    <!-- 输出exe,dll文件名 -->
+    <!-- <AssemblyName>$(Exefile)</AssemblyName> -->
+    <!-- 输出目录 -->
+    <!-- <OutputPath>Test\</OutputPath> -->
+		<!-- TODO 在构建时执行代码风格检查,对于依赖了源生成器的项目应该关闭否则导致源生成器生成的代码构建不通过 -->
+		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+		<!-- AOT and trim -->
+ 		<IsAotCompatible>true</IsAotCompatible>
+		<IsTrimmable>true</IsTrimmable>
+
+		<!-- 将任务程序集及其运行时依赖打包到 tasks/net11.0/ 供 MSBuild 加载 -->
+		<TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackOpenApiTaskAssemblies</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <!-- Debug配置 -->
+  <PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!-- pdb文件位置和名称
+    <PdbFile>$(Exefile)</PdbFile> -->
+  </PropertyGroup>
+
+  <!-- Release配置 -->
+  <!-- <PropertyGroup Condition="'$(Configuration)'=='RELEASE' Or '$(Configuration)'=='Release'">
+    生成引用程序集
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <ProduceOnlyReferenceAssembly>true</ProduceOnlyReferenceAssembly>
+
+    生成调试信息
+    pdb文件位置和名称
+    <PdbFile>$(Exefile)</PdbFile>
+  </PropertyGroup> -->
+
+  <Target Name="MSBuildLog" AfterTargets="Build">
+    <Message Text="$(Arch)" />
+    <Message Text="$(RID)" />
+    <Message Text="$(Configuration)" />
+  </Target>
+
+  <!-- T4模板 -->
+  <!-- <ItemGroup>
+		<T4Transform Include="file.tt" />
+		<Compile Update="file.cs">
+			<DesignTime>True</DesignTime>
+			<AutoGen>True</AutoGen>
+			<DependentUpon>file.tt</DependentUpon>
+		</Compile>
+	</ItemGroup> -->
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="LICENSE" Pack="true" PackagePath="\" />
+    <None Include="build\RestFetch.OpenApi.props" Pack="true" PackagePath="build\RestFetch.OpenApi.props" />
+    <None Include="build\RestFetch.OpenApi.targets" Pack="true" PackagePath="build\RestFetch.OpenApi.targets" />
+    <None Include="buildTransitive\RestFetch.OpenApi.props" Pack="true" PackagePath="buildTransitive\RestFetch.OpenApi.props" />
+    <None Include="buildTransitive\RestFetch.OpenApi.targets" Pack="true" PackagePath="buildTransitive\RestFetch.OpenApi.targets" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi.YamlReader" />
+    <PackageReference Include="ZString" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <Target Name="_PackOpenApiTaskAssemblies" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <_TaskDepDlls Include="@(RuntimeCopyLocalItems)"
+                    Condition="'%(RuntimeCopyLocalItems.Extension)' == '.dll' And !$([System.String]::Copy('%(RuntimeCopyLocalItems.Filename)').StartsWith('Microsoft.Build'))" />
+      <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="build/tasks/$(TargetFramework)/" />
+      <TfmSpecificPackageFile Include="@(_TaskDepDlls)" PackagePath="build/tasks/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
+</Project>

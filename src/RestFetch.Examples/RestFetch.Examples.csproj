@@ -23,8 +23,23 @@
     <!-- <TransformOnBuild>True</TransformOnBuild>
     <TransformOutOfDateOnly>True</TransformOutOfDateOnly> -->
 		<MainClassFromEntry Condition="'$(Entry)' != ''">$([System.IO.Path]::GetFileNameWithoutExtension('$(Entry)'))</MainClassFromEntry>
-		<StartupObject Condition="'$(MainClassFromEntry)' != ''">RestFetch.Examples.$(MainClassFromEntry)</StartupObject>
+		<StartupObject Condition="'$(StartupObject)' == '' And '$(MainClassFromEntry)' != ''">RestFetch.Examples.$(MainClassFromEntry)</StartupObject>
+		<StartupObject Condition="'$(StartupObject)' == ''">RestFetch.Examples.Program</StartupObject>
 	</PropertyGroup>
+
+	<Target Name="_TrackStartupObjectForIncrementalCompile" BeforeTargets="CoreCompile">
+		<PropertyGroup>
+			<_StartupObjectCacheFile>$(IntermediateOutputPath)RestFetch.Examples.StartupObject.cache</_StartupObjectCacheFile>
+		</PropertyGroup>
+		<WriteLinesToFile File="$(_StartupObjectCacheFile)"
+		                  Lines="$(StartupObject)"
+		                  Overwrite="true"
+		                  WriteOnlyWhenDifferent="true" />
+		<ItemGroup>
+			<CustomAdditionalCompileInputs Include="$(_StartupObjectCacheFile)" />
+			<FileWrites Include="$(_StartupObjectCacheFile)" />
+		</ItemGroup>
+	</Target>
 
 	<!-- Debug配置 -->
 	<PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
@@ -114,22 +129,47 @@
 	<ItemGroup>
 		<!-- <None Include="README.md" Pack="true" PackagePath="\"/>
 		<None Include="LICENSE" Pack="true" PackagePath="\"/> -->
-		<Compile Remove="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" />
 		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj"/>
 	</ItemGroup>
 
 	<Choose>
 		<When Condition="'$(UseStaticGeneratedFiles)' == 'true'">
 			<ItemGroup>
-				<!-- 静态模式：将落盘文件显式加入编译清单 -->
-				<Compile Include="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" />
+				<!-- 静态模式：先移除默认 glob 可能匹配到的落盘文件，再显式加入编译清单 -->
+				<Compile Remove="GeneratedFiles/**" />
+				<Compile Remove="$(CompilerGeneratedFilesOutputPath)/**" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+				<Compile Include="GeneratedFiles/**/*.cs" Condition="'$(CompilerGeneratedFilesOutputPath)' == ''" />
+				<Compile Include="$(CompilerGeneratedFilesOutputPath)/**/*.cs" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
 			</ItemGroup>
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<!-- 动态模式：排除落盘文件，防止与内存代码冲突 -->
-				<Compile Remove="./$(CompilerGeneratedFilesOutputPath)/**/*.cs" />
+				<!-- 动态模式：始终排除 GeneratedFiles/**，避免 Debug 落盘后切到 Release（SDK 清空 CompilerGeneratedFilesOutputPath）引发 CS0111/RF0002 -->
+				<Compile Remove="GeneratedFiles/**" />
+				<Compile Remove="$(CompilerGeneratedFilesOutputPath)/**" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+				<Compile Remove="obj/**/RestFetch.SourceGenerator/**" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>
+
+	<!--
+		AOT 冒烟：用 -p:AotSmoke=true 打开。
+		注意不能在命令行直接传 -p:PublishAot=true —— 全局属性会传给 ProjectReference，
+		RestFetch.SourceGenerator 是 netstandard2.0，会直接报 NETSDK1207。
+	-->
+	<PropertyGroup Condition="'$(AotSmoke)' == 'true'">
+		<PublishAot>true</PublishAot>
+		<PublishTrimmed>true</PublishTrimmed>
+		<TrimMode>full</TrimMode>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+		<EventSourceSupport>false</EventSourceSupport>
+		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+		<EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+	</PropertyGroup>
+
+  <PropertyGroup>
+    <!-- 示例故意覆盖"不提供 JsonSerializerContext"的反射路径, 因此屏蔽 AOT 缺失 context 的提示(RestFetch0100) -->
+    <NoWarn>$(NoWarn);RestFetch0100</NoWarn>
+  </PropertyGroup>
 </Project>

@@ -122,146 +122,146 @@ public class QueryStringDeserialize {
 	}
 
 	[BenchmarkCategory("3 kv pair should decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method1() => QueryString.Parse(Pairs3ShouldDecode);
+	public static void Method1() => QueryString.Parse(Pairs3ShouldDecode);
 
 	[BenchmarkCategory("3 kv pair should decode"), Benchmark(Description = "ParseSimple")]
-	public void Method2() => QueryString.ParseSimple(Pairs3ShouldDecode);
+	public static void Method2() => QueryString.ParseSimple(Pairs3ShouldDecode);
 
 	[BenchmarkCategory("3 kv pair should decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method3() => QueryString.ParseFromFastQS(Pairs3ShouldDecode);
+	public static void Method3() => QueryString.ParseFromFastQS(Pairs3ShouldDecode);
 
 	[BenchmarkCategory("3 kv pair should decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method4() => QueryHelpers.ParseQuery(Pairs3ShouldDecode);
+	public static void Method4() => QueryHelpers.ParseQuery(Pairs3ShouldDecode);
 
 	[BenchmarkCategory("8 kv pair should decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method5() => QueryString.Parse(Pairs8ShouldDecode);
+	public static void Method5() => QueryString.Parse(Pairs8ShouldDecode);
 
 	[BenchmarkCategory("8 kv pair should decode"), Benchmark(Description = "ParseSimple")]
-	public void Method6() => QueryString.ParseSimple(Pairs8ShouldDecode);
+	public static void Method6() => QueryString.ParseSimple(Pairs8ShouldDecode);
 
 	[BenchmarkCategory("8 kv pair should decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method7() => QueryString.ParseFromFastQS(Pairs8ShouldDecode);
+	public static void Method7() => QueryString.ParseFromFastQS(Pairs8ShouldDecode);
 
 	[BenchmarkCategory("8 kv pair should decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method8() => QueryHelpers.ParseQuery(Pairs8ShouldDecode);
+	public static void Method8() => QueryHelpers.ParseQuery(Pairs8ShouldDecode);
 
 	[BenchmarkCategory("20 kv pair should decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method9() => QueryString.Parse(Pairs20ShouldDecode);
+	public static void Method9() => QueryString.Parse(Pairs20ShouldDecode);
 
 	[BenchmarkCategory("20 kv pair should decode"), Benchmark(Description = "ParseSimple")]
-	public void Method10() => QueryString.ParseSimple(Pairs20ShouldDecode);
+	public static void Method10() => QueryString.ParseSimple(Pairs20ShouldDecode);
 
 	[BenchmarkCategory("20 kv pair should decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method11() => QueryString.ParseFromFastQS(Pairs20ShouldDecode);
+	public static void Method11() => QueryString.ParseFromFastQS(Pairs20ShouldDecode);
 
 	[BenchmarkCategory("20 kv pair should decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method12() => QueryHelpers.ParseQuery(Pairs20ShouldDecode);
+	public static void Method12() => QueryHelpers.ParseQuery(Pairs20ShouldDecode);
 
 	[BenchmarkCategory("3 kv pair should not decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method13() => QueryString.Parse(Pairs3ShouldNotDecode);
+	public static void Method13() => QueryString.Parse(Pairs3ShouldNotDecode);
 
 	[BenchmarkCategory("3 kv pair should not decode"), Benchmark(Description = "ParseSimple")]
-	public void Method14() => QueryString.ParseSimple(Pairs3ShouldNotDecode);
+	public static void Method14() => QueryString.ParseSimple(Pairs3ShouldNotDecode);
 
 	[BenchmarkCategory("3 kv pair should not decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method15() => QueryString.ParseFromFastQS(Pairs3ShouldNotDecode);
+	public static void Method15() => QueryString.ParseFromFastQS(Pairs3ShouldNotDecode);
 
 	[BenchmarkCategory("3 kv pair should not decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method16() => QueryHelpers.ParseQuery(Pairs3ShouldNotDecode);
+	public static void Method16() => QueryHelpers.ParseQuery(Pairs3ShouldNotDecode);
 
 	[BenchmarkCategory("8 kv pair should not decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method17() => QueryString.Parse(Pairs8ShouldNotDecode);
+	public static void Method17() => QueryString.Parse(Pairs8ShouldNotDecode);
 
 	[BenchmarkCategory("8 kv pair should not decode"), Benchmark(Description = "ParseSimple")]
-	public void Method18() => QueryString.ParseSimple(Pairs8ShouldNotDecode);
+	public static void Method18() => QueryString.ParseSimple(Pairs8ShouldNotDecode);
 
 	[BenchmarkCategory("8 kv pair should not decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method19() => QueryString.ParseFromFastQS(Pairs8ShouldNotDecode);
+	public static void Method19() => QueryString.ParseFromFastQS(Pairs8ShouldNotDecode);
 
 	[BenchmarkCategory("8 kv pair should not decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method20() => QueryHelpers.ParseQuery(Pairs8ShouldNotDecode);
+	public static void Method20() => QueryHelpers.ParseQuery(Pairs8ShouldNotDecode);
 
 	[BenchmarkCategory("20 kv pair should not decode"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method21() => QueryString.Parse(Pairs20ShouldNotDecode);
+	public static void Method21() => QueryString.Parse(Pairs20ShouldNotDecode);
 
 	[BenchmarkCategory("20 kv pair should not decode"), Benchmark(Description = "ParseSimple")]
-	public void Method22() => QueryString.ParseSimple(Pairs20ShouldNotDecode);
+	public static void Method22() => QueryString.ParseSimple(Pairs20ShouldNotDecode);
 
 	[BenchmarkCategory("20 kv pair should not decode"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method23() => QueryString.ParseFromFastQS(Pairs20ShouldNotDecode);
+	public static void Method23() => QueryString.ParseFromFastQS(Pairs20ShouldNotDecode);
 
 	[BenchmarkCategory("20 kv pair should not decode"), Benchmark(Description = "QueryHelpers")]
-	public void Method24() => QueryHelpers.ParseQuery(Pairs20ShouldNotDecode);
+	public static void Method24() => QueryHelpers.ParseQuery(Pairs20ShouldNotDecode);
 
 	[BenchmarkCategory("3 kv pair should decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method25() => QueryString.Parse(Pairs3ShouldDecodeWithArray);
+	public static void Method25() => QueryString.Parse(Pairs3ShouldDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method26() => QueryString.ParseSimple(Pairs3ShouldDecodeWithArray);
+	public static void Method26() => QueryString.ParseSimple(Pairs3ShouldDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method27() => QueryString.ParseFromFastQS(Pairs3ShouldDecodeWithArray);
+	public static void Method27() => QueryString.ParseFromFastQS(Pairs3ShouldDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method28() => QueryHelpers.ParseQuery(Pairs3ShouldDecodeWithArray);
+	public static void Method28() => QueryHelpers.ParseQuery(Pairs3ShouldDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method29() => QueryString.Parse(Pairs8ShouldDecodeWithArray);
+	public static void Method29() => QueryString.Parse(Pairs8ShouldDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method30() => QueryString.ParseSimple(Pairs8ShouldDecodeWithArray);
+	public static void Method30() => QueryString.ParseSimple(Pairs8ShouldDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method31() => QueryString.ParseFromFastQS(Pairs8ShouldDecodeWithArray);
+	public static void Method31() => QueryString.ParseFromFastQS(Pairs8ShouldDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method32() => QueryHelpers.ParseQuery(Pairs8ShouldDecodeWithArray);
+	public static void Method32() => QueryHelpers.ParseQuery(Pairs8ShouldDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method33() => QueryString.Parse(Pairs20ShouldDecodeWithArray);
+	public static void Method33() => QueryString.Parse(Pairs20ShouldDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method34() => QueryString.ParseSimple(Pairs20ShouldDecodeWithArray);
+	public static void Method34() => QueryString.ParseSimple(Pairs20ShouldDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method35() => QueryString.ParseFromFastQS(Pairs20ShouldDecodeWithArray);
+	public static void Method35() => QueryString.ParseFromFastQS(Pairs20ShouldDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method36() => QueryHelpers.ParseQuery(Pairs20ShouldDecodeWithArray);
+	public static void Method36() => QueryHelpers.ParseQuery(Pairs20ShouldDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should not decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method37() => QueryString.Parse(Pairs3ShouldNotDecodeWithArray);
+	public static void Method37() => QueryString.Parse(Pairs3ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should not decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method38() => QueryString.ParseSimple(Pairs3ShouldNotDecodeWithArray);
+	public static void Method38() => QueryString.ParseSimple(Pairs3ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should not decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method39() => QueryString.ParseFromFastQS(Pairs3ShouldNotDecodeWithArray);
+	public static void Method39() => QueryString.ParseFromFastQS(Pairs3ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("3 kv pair should not decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method40() => QueryHelpers.ParseQuery(Pairs3ShouldNotDecodeWithArray);
+	public static void Method40() => QueryHelpers.ParseQuery(Pairs3ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should not decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method41() => QueryString.Parse(Pairs8ShouldNotDecodeWithArray);
+	public static void Method41() => QueryString.Parse(Pairs8ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should not decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method42() => QueryString.ParseSimple(Pairs8ShouldNotDecodeWithArray);
+	public static void Method42() => QueryString.ParseSimple(Pairs8ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should not decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method43() => QueryString.ParseFromFastQS(Pairs8ShouldNotDecodeWithArray);
+	public static void Method43() => QueryString.ParseFromFastQS(Pairs8ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("8 kv pair should not decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method44() => QueryHelpers.ParseQuery(Pairs8ShouldNotDecodeWithArray);
+	public static void Method44() => QueryHelpers.ParseQuery(Pairs8ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should not decode with array"), Benchmark(Baseline = true, Description = "QueryString.Parse")]
-	public void Method45() => QueryString.Parse(Pairs20ShouldNotDecodeWithArray);
+	public static void Method45() => QueryString.Parse(Pairs20ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should not decode with array"), Benchmark(Description = "ParseSimple")]
-	public void Method46() => QueryString.ParseSimple(Pairs20ShouldNotDecodeWithArray);
+	public static void Method46() => QueryString.ParseSimple(Pairs20ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should not decode with array"), Benchmark(Description = "ParseFromFastQS")]
-	public void Method47() => QueryString.ParseFromFastQS(Pairs20ShouldNotDecodeWithArray);
+	public static void Method47() => QueryString.ParseFromFastQS(Pairs20ShouldNotDecodeWithArray);
 
 	[BenchmarkCategory("20 kv pair should not decode with array"), Benchmark(Description = "QueryHelpers")]
-	public void Method48() => QueryHelpers.ParseQuery(Pairs20ShouldNotDecodeWithArray);
+	public static void Method48() => QueryHelpers.ParseQuery(Pairs20ShouldNotDecodeWithArray);
 }

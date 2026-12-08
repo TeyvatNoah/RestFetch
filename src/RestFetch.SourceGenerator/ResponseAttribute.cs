@@ -6,37 +6,29 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Method,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Method,
 	Inherited = true,
-	AllowMultiple = false
-	)]
-internal class ResponseAttribute<TDeserializer>: Attribute {
-	public readonly Type Deserializer = typeof(TDeserializer);
-
-	// 执行hook的时候ConfigureAwait(false)的参数
+	AllowMultiple = false)]
+internal class ResponseAttribute<TDeserializer>: global::System.Attribute {
+	public readonly global::System.Type Deserializer = typeof(TDeserializer);
 	public bool ConfigureAwait = false;
-	// 允许返回类型为非可空,跳过运行时可空类型检查
 	public bool SkipNullableCheck = false;
+	/// <summary>
+	/// 指定用于 Native AOT 元数据解析的 <see cref="global::System.Text.Json.Serialization.JsonSerializerContext"/> 派生类型。
+	/// 该类型仅作为纯元数据提供者 (<c>IJsonTypeInfoResolver</c>) 使用，推荐使用裸 Context；
+	/// 反序列化规则统一由运行时 <c>DeserializerOptions</c> 或 RestFetch 默认选项控制，标注在 Context 上的 <c>[JsonSourceGenerationOptions]</c> 不会生效。
+	/// </summary>
+	public global::System.Type? JsonContext { get; set; }
 
-	// 需要源生成器检查类型是JsonSerializeContext
-	public Type? JsonContext;
+	public ResponseAttribute() { }
 
-	public ResponseAttribute() {}
-
-	public ResponseAttribute(Type context) => JsonContext = context;
+	public ResponseAttribute(global::System.Type context) => JsonContext = context;
 }
 
-// 用于默认反序列化器
-internal class ResponseAttribute: Attribute {
-	public bool ConfigureAwait = false;
-	// 允许返回类型为非可空,跳过运行时可空类型检查
-	public bool SkipNullableCheck = false;
+[global::Microsoft.CodeAnalysis.EmbeddedAttribute]
+internal sealed class ResponseAttribute: ResponseAttribute<global::RestFetch.ResponseBodyDeserializer.Json> {
+	public ResponseAttribute() { }
 
-	// 需要源生成器检查类型是JsonSerializeContext
-	public Type? JsonContext;
-
-	public ResponseAttribute() {}
-
-	public ResponseAttribute(Type context) => JsonContext = context;
+	public ResponseAttribute(global::System.Type context): base(context) { }
 }

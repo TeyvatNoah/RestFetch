@@ -19,7 +19,7 @@ public sealed partial class C20: IRestFetchApi<C20> {
 
 	[Get("/user")]
 	[Retry(10)]
-	[Timeout(AttemptTimeout = 2, TotalTimeout = 10)]
+	[Timeout(AttemptTimeout = 2, TotalTimeout = 30)]
 	public partial Task<User> GetUserById3([Query]int id);
 }
 
@@ -33,7 +33,7 @@ public sealed class OnRetryTest: IOnRetry {
 }
 
 public sealed class PredicateTest: IRetryPredicate {
-	public static Func<RetryPredicateArguments<HttpResponseMessage>, ValueTask<bool>> CreateShouldHandle<TRequestBody>(TRequestBody? body, RetryOptions<HttpResponseMessage>? retryOptions, HttpMethod httpMethod) {
+	public static Func<RetryPredicateArguments<HttpResponseMessage>, ValueTask<bool>> CreateShouldHandle(RetryOptions<HttpResponseMessage>? retryOptions, HttpMethod httpMethod) {
 		Console.WriteLine("should handle");
 		return static args => ValueTask.FromResult(true);
 	}
@@ -58,7 +58,7 @@ public static class RetryExample {
 		))
 		.AddRetryFor(nameof(C20.GetUserByName), new RetryOptions<HttpResponseMessage>(
 			MaxRetryAttempts: 2,
-			CreateShouldHandle: static (body, options, httpMethod) => {
+			CreateShouldHandle: static (options, httpMethod) => {
 				Console.WriteLine(httpMethod);
 				return args => {
 					if (args.Context.Properties.TryGetValue(C20.ApiContextKey, out var ctx)) {

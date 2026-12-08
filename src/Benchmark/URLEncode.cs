@@ -36,86 +36,86 @@ public class URLEncode {
 	public static string ShortStrShouldNotEncode = RandomString.GenerateFast(CharsetShouldNotEncode, 10);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
-	public string Method1() => UrlHelper.EncodeURIComponent(LongStrShouldEncode);
+	public static string Method1() => UrlHelper.EncodeURIComponent(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "Uri")]
-	public string Method2() => Uri.EscapeDataString(LongStrShouldEncode);
+	public static string Method2() => Uri.EscapeDataString(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "HttpUtility")]
-	public string Method3() => HttpUtility.UrlEncode(LongStrShouldEncode);
+	public static string Method3() => HttpUtility.UrlEncode(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "WebUtility")]
-	public string Method4() => System.Net.WebUtility.UrlEncode(LongStrShouldEncode);
+	public static string Method4() => System.Net.WebUtility.UrlEncode(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "UrlEncoder")]
-	public string Method5() => UrlEncoder.Default.Encode(LongStrShouldEncode);
+	public static string Method5() => UrlEncoder.Default.Encode(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "BunURL")]
-	public string Method6() => BunURL.EncodeURIComponent(LongStrShouldEncode);
+	public static string Method6() => BunURL.EncodeURIComponent(LongStrShouldEncode);
 
 	[BenchmarkCategory("Long String should encode"), Benchmark(Description = "NodeURL")]
-	public string Method7() => NodeURL.EncodeURIComponent(LongStrShouldEncode);
+	public static string Method7() => NodeURL.EncodeURIComponent(LongStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
-	public string Method8() => UrlHelper.EncodeURIComponent(ShortStrShouldEncode);
+	public static string Method8() => UrlHelper.EncodeURIComponent(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "Uri")]
-	public string Method9() => Uri.EscapeDataString(ShortStrShouldEncode);
+	public static string Method9() => Uri.EscapeDataString(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "HttpUtility")]
-	public string Method10() => HttpUtility.UrlEncode(ShortStrShouldEncode);
+	public static string Method10() => HttpUtility.UrlEncode(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "WebUtility")]
-	public string Method11() => System.Net.WebUtility.UrlEncode(ShortStrShouldEncode);
+	public static string Method11() => System.Net.WebUtility.UrlEncode(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "UrlEncoder")]
-	public string Method12() => UrlEncoder.Default.Encode(ShortStrShouldEncode);
+	public static string Method12() => UrlEncoder.Default.Encode(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "BunURL")]
-	public string Method13() => BunURL.EncodeURIComponent(ShortStrShouldEncode);
+	public static string Method13() => BunURL.EncodeURIComponent(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Short String should encode"), Benchmark(Description = "NodeURL")]
-	public string Method14() => NodeURL.EncodeURIComponent(ShortStrShouldEncode);
+	public static string Method14() => NodeURL.EncodeURIComponent(ShortStrShouldEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
-	public string Method15() => UrlHelper.EncodeURIComponent(LongStrShouldNotEncode);
+	public static string Method15() => UrlHelper.EncodeURIComponent(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "Uri")]
-	public string Method16() => Uri.EscapeDataString(LongStrShouldNotEncode);
+	public static string Method16() => Uri.EscapeDataString(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "HttpUtility")]
-	public string Method17() => HttpUtility.UrlEncode(LongStrShouldNotEncode);
+	public static string Method17() => HttpUtility.UrlEncode(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "WebUtility")]
-	public string Method18() => System.Net.WebUtility.UrlEncode(LongStrShouldNotEncode);
+	public static string Method18() => System.Net.WebUtility.UrlEncode(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "UrlEncoder")]
-	public string Method19() => UrlEncoder.Default.Encode(LongStrShouldNotEncode);
+	public static string Method19() => UrlEncoder.Default.Encode(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "BunURL")]
-	public string Method20() => BunURL.EncodeURIComponent(LongStrShouldNotEncode);
+	public static string Method20() => BunURL.EncodeURIComponent(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Long String should not encode"), Benchmark(Description = "NodeURL")]
-	public string Method21() => NodeURL.EncodeURIComponent(LongStrShouldNotEncode);
+	public static string Method21() => NodeURL.EncodeURIComponent(LongStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Baseline = true, Description = "UrlHelper")]
-	public string Method22() => UrlHelper.EncodeURIComponent(ShortStrShouldNotEncode);
+	public static string Method22() => UrlHelper.EncodeURIComponent(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "Uri")]
-	public string Method23() => Uri.EscapeDataString(ShortStrShouldNotEncode);
+	public static string Method23() => Uri.EscapeDataString(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "HttpUtility")]
-	public string Method24() => HttpUtility.UrlEncode(ShortStrShouldNotEncode);
+	public static string Method24() => HttpUtility.UrlEncode(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "WebUtility")]
-	public string Method25() => System.Net.WebUtility.UrlEncode(ShortStrShouldNotEncode);
+	public static string Method25() => System.Net.WebUtility.UrlEncode(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "UrlEncoder")]
-	public string Method26() => UrlEncoder.Default.Encode(ShortStrShouldNotEncode);
+	public static string Method26() => UrlEncoder.Default.Encode(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "BunURL")]
-	public string Method27() => BunURL.EncodeURIComponent(ShortStrShouldNotEncode);
+	public static string Method27() => BunURL.EncodeURIComponent(ShortStrShouldNotEncode);
 
 	[BenchmarkCategory("Short String should not encode"), Benchmark(Description = "NodeURL")]
-	public string Method28() => NodeURL.EncodeURIComponent(ShortStrShouldNotEncode);
+	public static string Method28() => NodeURL.EncodeURIComponent(ShortStrShouldNotEncode);
 }

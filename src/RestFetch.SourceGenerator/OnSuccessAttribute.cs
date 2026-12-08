@@ -6,18 +6,12 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Class |
-	AttributeTargets.Struct |
-	AttributeTargets.Interface |
-	AttributeTargets.Method,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Class | global::System.AttributeTargets.Interface | global::System.AttributeTargets.Method,
 	Inherited = true,
-	AllowMultiple = false
-	)]
-internal class OnSuccessAttribute<THook>: Attribute
-	where THook: IOnSuccess {
-	public readonly Type Hook = typeof(THook);
-
-	// 执行hook的时候ConfigureAwait(false)的参数
+	AllowMultiple = false)]
+internal sealed class OnSuccessAttribute<THook>: global::System.Attribute
+	where THook: global::RestFetch.IOnSuccess {
+	public readonly global::System.Type Hook = typeof(THook);
 	public bool ConfigureAwait = false;
 }

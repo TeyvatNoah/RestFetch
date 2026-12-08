@@ -6,23 +6,16 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Class |
-	AttributeTargets.Struct |
-	AttributeTargets.Interface |
-	AttributeTargets.Method,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Class | global::System.AttributeTargets.Interface | global::System.AttributeTargets.Method,
 	Inherited = true,
-	AllowMultiple = false
-	)]
-internal sealed class TimeoutAttribute: Attribute {
-	public int AttemptTimeout = 3;
-
-	public int TotalTimeout = 10;
-
-	// 用于取消父级配置
+	AllowMultiple = false)]
+internal sealed class TimeoutAttribute: global::System.Attribute {
+	public double AttemptTimeout = -1;
+	public double TotalTimeout = -1;
 	public bool Ignore = false;
 
-	public TimeoutAttribute() {}
+	public TimeoutAttribute() { }
 
-	public TimeoutAttribute(int total) => TotalTimeout = total;
+	public TimeoutAttribute(double totalTimeout) => TotalTimeout = totalTimeout;
 }

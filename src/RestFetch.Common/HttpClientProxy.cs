@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Authentication;
@@ -7,115 +5,117 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace RestFetch;
 
-public sealed class HttpClientProxy(HttpClientProxyOptions options): IHttpClientProxy {
-	private readonly Func<HttpClient>? _factory = options is HttpClientProxyOptions.HttpClientProxyFactoryOptions o ? o.Factory : null;
+public interface IHttpClientProxy: IHttpClientProxy<HttpClientProxy, HttpResponseMessage>;
 
-	private readonly HttpClient? _client = options is HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions o ? new(o.Handler, !o.SharedHandler) : null;
+public sealed class HttpClientProxy: IHttpClientProxy {
+	private readonly Func<HttpClient>? _factory;
+	private readonly HttpClient? _client;
+	private readonly HttpCompletionOption _completionOption;
 
-	public object? Options { get; init; } = options;
+	public object? Options { get; init; }
 
-	public required string? BaseAddress {
+	public string? BaseAddress {
 		get => _client?.BaseAddress?.ToString() ?? field;
 		set {
 			if (_client is null) {
-				field = value;
+				field = string.IsNullOrEmpty(value) ? null : value;
 			} else {
-				_client.BaseAddress = value is null ? null : new(value, new UriCreationOptions {
+				_client.BaseAddress = string.IsNullOrEmpty(value) ? null : new Uri(value, new UriCreationOptions {
 					DangerousDisablePathAndQueryCanonicalization = true
 				});
 			}
 		}
 	}
 
+	public HttpClientProxy(HttpClientProxyOptions options) {
+		Options = options;
+		if (options.Value is HttpClientProxyOptions.HttpClientProxyFactoryOptions factoryOptions) {
+			_factory = factoryOptions.Factory;
+			_completionOption = factoryOptions.CompletionOption;
+		} else if (options.Value is HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions handlerOptions) {
+			_client = new HttpClient(handlerOptions.Handler, !handlerOptions.SharedHandler);
+			_completionOption = handlerOptions.CompletionOption;
+		} else {
+			_completionOption = HttpCompletionOption.ResponseHeadersRead;
+		}
+	}
 
 	public HttpClientProxy(): this(new HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions(
-		new SocketsHttpHandler() {
-			// Proxy = new WebProxy("http://127.0.0.1:2333", false),
+		new SocketsHttpHandler {
 			AllowAutoRedirect = true,
 			AutomaticDecompression = DecompressionMethods.All,
 			PooledConnectionLifetime = TimeSpan.FromMinutes(2),
 			MaxConnectionsPerServer = 100,
-			// 注意会共享CookieContainer
-			UseCookies = true,
+			UseCookies = false,
 			SslOptions = new() {
 				EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
 				CertificateRevocationCheckMode = X509RevocationMode.Online
-			}}) {
-				SharedHandler = false
-			}) {}
+			}
+		}) {
+		SharedHandler = false
+	}) { }
 
 	public HttpClientProxy(HttpMessageHandler handler): this(new HttpClientProxyOptions.HttpClientProxyMessageHandlerOptions(handler) {
 		SharedHandler = false
-	}) {}
-
-	// public HttpClientProxy(HttpClient client, bool sharedClient = true): this(new HttpClientProxyOptions.HttpClientProxyClientOptions(
-	// 	Client: client,
-	// 	SharedClient: sharedClient)) {}
-
-	[DoesNotReturn]
-	private static void ThrowHeaderException(string key, string value) => throw new InvalidOperationException($"Cannot add HTTP header '{key}': '{value}'.");
-
-	[DoesNotReturn]
-	private static void ThrowContentException() => throw new ArgumentException("Argument TRequestBodyContent body is not HttpContent.");
+	}) { }
 
 	public Task<HttpResponseMessage> SendAsync<TRequestBodyContent>(
 		TRequestBodyContent? body,
 		ApiContext context,
 		ResourceManager resourceManager,
 		CancellationToken token) {
-		// 不using,由外部请求方法释放
 		var msg = resourceManager.TakeOwnership(new HttpRequestMessage(context.HttpMethod, context.Url));
-		// var msg = new HttpRequestMessage(context.HttpMethod, context.Url);
-
-		// if (context.ReturnTypeInfo.ReturnTypeKind != ReturnTypeKind.RawResponse) {
-		// 	resourceManager.TakeOwnership(msg);
-		// }
 
 		if (body is HttpContent content) {
 			msg.Content = content;
 		} else if (body is not null) {
-			ThrowContentException();
+			ThrowHelper.ThrowContentException(body.GetType());
 		}
 
-		if (context.Headers is not null) {
-			foreach (var (key, value) in context.Headers) {
-				if (msg.Headers.TryAddWithoutValidation(key, value)) {
-					continue;
-				} else if (msg.Content?.Headers.TryAddWithoutValidation(key, value) ?? true) {
-					continue;
-				} else {
-					ThrowHeaderException(key, value);
+		if (context.Headers is { Count: > 0 } headers) {
+			foreach (var header in headers) {
+				if (header.IsOverride && msg.Headers.NonValidated.Contains(header.Key)) {
+					msg.Headers.Remove(header.Key);
 				}
+
+				if (msg.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
+					continue;
+				}
+
+				if (msg.Content is not null) {
+					if (header.IsOverride) {
+						msg.Content.Headers.Remove(header.Key);
+					}
+
+					if (msg.Content.Headers.TryAddWithoutValidation(header.Key, header.Value)) {
+						continue;
+					}
+				}
+
+				ThrowHelper.ThrowHeaderException(header.Key, header.Value);
 			}
 		}
 
-		if (context.Metadata is {} metadata) {
+		if (context.Metadata is { Count: > 0 } metadata) {
 			foreach (var (key, value) in metadata) {
-				msg.Options.Set(new(key), value);
+				msg.Options.Set(new HttpRequestOptionsKey<object?>(key), value);
 			}
 		}
 
-		var client = _factory?.Invoke() is HttpClient c ? resourceManager.TakeOwnership(c) : _client;
-
+		// IHttpClientFactory 产出的 HttpClient 不拥有底层 handler, 严禁注册进 ResourceManager 提前释放(ADR-0011)
+		var client = _factory?.Invoke() ?? _client;
 		if (client is null) {
-			ThrowUnreachableException(nameof(client));
+			ThrowHelper.ThrowUnreachable("HttpClientProxy has neither a HttpClient nor a factory.");
 		}
 
-		return client.SendAsync(msg, context.ReturnsAsyncEnumerable ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, token);
+		return client.SendAsync(msg, _completionOption, token);
 	}
 
-	[DoesNotReturn]
-	private static void ThrowUnreachableException(string name) {
-		throw new UnreachableException($"The {name} cannot be null.");
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static HttpClientProxy Create(string? baseAddress)
-		=> new HttpClientProxy() {
+		=> new() {
 			BaseAddress = baseAddress
 		};
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Dispose() => _client?.Dispose();
 }
-

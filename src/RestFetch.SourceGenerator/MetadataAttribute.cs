@@ -6,23 +6,24 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Method |
-	AttributeTargets.Parameter,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Method | global::System.AttributeTargets.Parameter,
 	Inherited = true,
-	AllowMultiple = true // 修饰参数不允许多个
-	)]
-public class MetadataAttribute: Attribute {
-	public readonly string Key = default!;
+	AllowMultiple = true)]
+internal sealed class MetadataAttribute: global::System.Attribute {
+	public readonly string? Key;
+	public readonly object? Value;
+	public readonly bool HasValue;
 
-	public readonly string Value = default!;
+	public MetadataAttribute() { }
 
-	public MetadataAttribute() {}
+	public MetadataAttribute(string key) {
+		Key = key;
+	}
 
-	public MetadataAttribute(string key) => Key = key;
-
-	public MetadataAttribute(string key, string value) {
+	public MetadataAttribute(string key, object? value) {
 		Key = key;
 		Value = value;
+		HasValue = true;
 	}
 }

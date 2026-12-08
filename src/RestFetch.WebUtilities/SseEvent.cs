@@ -34,10 +34,11 @@ public readonly struct SseEvent<T>(T dat): IEquatable<SseEvent<T>> {
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public readonly bool Equals(SseEvent<T> obj) => this == obj;
 
-	public readonly override int GetHashCode() => (Data, Id, Event).GetHashCode();
+	public readonly override int GetHashCode() => HashCode.Combine(Data, Id, Event, Retry);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static bool operator ==(SseEvent<T> left, SseEvent<T> right) => Equals(left.Data, right.Data) && left.Id == right.Id && left.Event == right.Event;
+	public static bool operator ==(SseEvent<T> left, SseEvent<T> right)
+		=> Equals(left.Data, right.Data) && left.Id == right.Id && left.Event == right.Event && left.Retry == right.Retry;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool operator !=(SseEvent<T> left, SseEvent<T> right) => !(left == right);
@@ -68,17 +69,21 @@ public readonly struct SseEvent(string dat): IEquatable<SseEvent> {
 		// Error = error;
 	}
 
-	public readonly override string ToString() => Data.ToString();
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static implicit operator SseEvent(SseEvent<string> ev) => new(ev.Id, ev.Event, ev.Retry, ev.Data);
+
+	public readonly override string ToString() => Data ?? string.Empty;
 
 	public readonly override bool Equals(object? obj) => obj is SseEvent o && o == this;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public readonly bool Equals(SseEvent obj) => this == obj;
 
-	public readonly override int GetHashCode() => (Data, Id, Event).GetHashCode();
+	public readonly override int GetHashCode() => HashCode.Combine(Data, Id, Event, Retry);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public static bool operator ==(SseEvent left, SseEvent right) => left.Data == right.Data && left.Id == right.Id && left.Event == right.Event;
+	public static bool operator ==(SseEvent left, SseEvent right)
+		=> left.Data == right.Data && left.Id == right.Id && left.Event == right.Event && left.Retry == right.Retry;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool operator !=(SseEvent left, SseEvent right) => !(left == right);

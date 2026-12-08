@@ -6,14 +6,10 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Class |
-	AttributeTargets.Struct |
-	AttributeTargets.Interface |
-	AttributeTargets.Method,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Class | global::System.AttributeTargets.Interface | global::System.AttributeTargets.Method,
 	Inherited = true,
-	AllowMultiple = false
-	)]
-public sealed class BaseAddressAttribute(string baseAddress): Attribute {
+	AllowMultiple = false)]
+internal sealed class BaseAddressAttribute(string baseAddress): global::System.Attribute {
 	public readonly string BaseAddress = baseAddress;
 }

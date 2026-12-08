@@ -6,26 +6,23 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Parameter,
-	Inherited = false,
-	AllowMultiple = false
-	)]
-internal class ParamAttribute<TSerializer>: Attribute {
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Parameter,
+	Inherited = true,
+	AllowMultiple = false)]
+internal class ParamAttribute<TSerializer>: global::System.Attribute {
+	public readonly global::System.Type Serializer = typeof(TSerializer);
 	public readonly string? Alias;
-	public bool UrlEncode { get; init; } = true;
+	public bool UrlEncode = true;
 
-	public readonly Type Serializer = typeof(TSerializer);
-
-	public ParamAttribute() {}
+	public ParamAttribute() { }
 
 	public ParamAttribute(string alias) => Alias = alias;
 }
 
-[global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-internal sealed class ParamAttribute: ParamAttribute<ParamSerializer> {
-	public ParamAttribute() {}
-	public ParamAttribute(string alias): base(alias) {}
+internal sealed class ParamAttribute: ParamAttribute<global::RestFetch.ParamSerializer> {
+	public ParamAttribute() { }
+
+	public ParamAttribute(string alias): base(alias) { }
 }

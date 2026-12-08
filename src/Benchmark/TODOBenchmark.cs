@@ -21,30 +21,30 @@ public class TODOBenchmark {
 
 
 	[Benchmark(Baseline = true, Description = "")]
-	public int Method1() => 1;
+	public int Method1() => a + 1;
 
 	[Benchmark]
-	public int Method2() => 2;
+	public int Method2() => a + 2;
 
 	[Benchmark]
 	[BenchmarkCategory("Group1")]
-	public int Method3() => 3;
+	public int Method3() => a + 3;
 
 	[Benchmark]
 	[Arguments(100, 10)]
 	[Arguments(200, 20)]
-	public int Method4(int a, int b) => 4;
+	public int Method4(int x, int y) => a + x + y;
 
 	[Benchmark]
 	[ArgumentsSource(nameof(GetData))]
-	public int Method4(int a) => 5;
+	public int Method4(int x) => a + x;
 
 	[GlobalSetup]
 	// [GlobalSetup(Target = nameof(Method1))]
-	public void Init() {}
+	public void Init() => a = 1;
 
 	[GlobalCleanup]
-	public void Cleanup() {}
+	public void Cleanup() => a = 0;
 
-	private int[] GetData() => [1, 2, 3];
+	public static int[] GetData() => [1, 2, 3];
 }

@@ -57,23 +57,47 @@ jobs:
               - 'src/RestFetch.Extensions/**'
             Core:
               - 'src/RestFetch.Core/**'
+            OpenApi:
+              - 'src/RestFetch.OpenApi/**'
+            OpenApiCli:
+              - 'src/RestFetch.OpenApi.Cli/**'
+            TransportHyper:
+              - 'src/RestFetch.Transport.Hyper/**'
+            TransportImpersonate:
+              - 'src/RestFetch.Transport.Impersonate/**'
 
       - name: Build WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
+        run: bash ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
 
       - name: Build Common
         if: steps.changes.outputs.Common == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
+        run: bash ./build.sh -z 1 -c src/RestFetch.Common/RestFetch.Common.csproj
 
       - name: Build SourceGenerator
         if: steps.changes.outputs.SourceGenerator == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
+        run: bash ./build.sh -z 1 -c src/RestFetch.SourceGenerator/RestFetch.SourceGenerator.csproj
 
       - name: Build Extensions
         if: steps.changes.outputs.Extensions == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
+        run: bash ./build.sh -z 1 -c src/RestFetch.Extensions/RestFetch.Extensions.csproj
 
       - name: Build Core
         if: steps.changes.outputs.Core == 'true'
-        run: ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+        run: bash ./build.sh -z 1 -c src/RestFetch.Core/RestFetch.Core.csproj
+
+      - name: Build OpenApi
+        if: steps.changes.outputs.OpenApi == 'true'
+        run: bash ./build.sh -z 1 -c src/RestFetch.OpenApi/RestFetch.OpenApi.csproj
+
+      - name: Build OpenApi.Cli
+        if: steps.changes.outputs.OpenApiCli == 'true'
+        run: dotnet build -c Release --no-restore src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj
+
+      - name: Build Transport.Hyper
+        if: steps.changes.outputs.TransportHyper == 'true'
+        run: dotnet build -c Release --no-restore src/RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj
+
+      - name: Build Transport.Impersonate
+        if: steps.changes.outputs.TransportImpersonate == 'true'
+        run: dotnet build -c Release --no-restore src/RestFetch.Transport.Impersonate/RestFetch.Transport.Impersonate.csproj

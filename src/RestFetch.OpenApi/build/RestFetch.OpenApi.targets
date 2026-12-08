@@ -1,0 +1,79 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)RestFetch.OpenApi.props"
+          Condition="'$(_RestFetchOpenApiPropsImported)' != 'true'" />
+
+  <PropertyGroup>
+    <RestFetchOpenApiOutputPath Condition="'$(RestFetchOpenApiOutputPath)' == ''">$(IntermediateOutputPath)RestFetch.OpenApi/</RestFetchOpenApiOutputPath>
+    <_RestFetchOpenApiOutputDir>$([MSBuild]::EnsureTrailingSlash('$(RestFetchOpenApiOutputPath)'))</_RestFetchOpenApiOutputDir>
+    <_RestFetchOpenApiTaskAssembly Condition="'$(_RestFetchOpenApiTaskAssembly)' == '' And Exists('$(MSBuildThisFileDirectory)tasks/net11.0/RestFetch.OpenApi.dll')">$(MSBuildThisFileDirectory)tasks/net11.0/RestFetch.OpenApi.dll</_RestFetchOpenApiTaskAssembly>
+    <_RestFetchOpenApiTaskAssembly Condition="'$(_RestFetchOpenApiTaskAssembly)' == '' And Exists('$(MSBuildThisFileDirectory)../bin/$(Configuration)/net11.0/RestFetch.OpenApi.dll')">$(MSBuildThisFileDirectory)../bin/$(Configuration)/net11.0/RestFetch.OpenApi.dll</_RestFetchOpenApiTaskAssembly>
+    <_RestFetchOpenApiTaskAssembly Condition="'$(_RestFetchOpenApiTaskAssembly)' == '' And Exists('$(MSBuildThisFileDirectory)../bin/Release/net11.0/RestFetch.OpenApi.dll')">$(MSBuildThisFileDirectory)../bin/Release/net11.0/RestFetch.OpenApi.dll</_RestFetchOpenApiTaskAssembly>
+    <_RestFetchOpenApiTaskAssembly Condition="'$(_RestFetchOpenApiTaskAssembly)' == '' And Exists('$(MSBuildThisFileDirectory)../bin/Debug/net11.0/RestFetch.OpenApi.dll')">$(MSBuildThisFileDirectory)../bin/Debug/net11.0/RestFetch.OpenApi.dll</_RestFetchOpenApiTaskAssembly>
+  </PropertyGroup>
+
+  <UsingTask TaskName="RestFetch.OpenApi.MSBuild.RestFetchOpenApiGenerateTask"
+             AssemblyFile="$(_RestFetchOpenApiTaskAssembly)"
+             Condition="'$(MSBuildRuntimeType)' == 'Core' And '$(_RestFetchOpenApiTaskAssembly)' != '' And Exists('$(_RestFetchOpenApiTaskAssembly)')" />
+
+  <!-- Inform Visual Studio Fast Up-to-Date Check (FUTDC) about OpenAPI specification inputs -->
+  <ItemGroup Condition="'$(EnableRestFetchOpenApiGeneration)' == 'true' And '@(RestFetchOpenApi)' != ''">
+    <UpToDateCheckInput Include="@(RestFetchOpenApi)" Set="RestFetchOpenApi" />
+  </ItemGroup>
+
+  <!-- Extensibility hooks -->
+  <Target Name="BeforeRestFetchOpenApiGenerate" />
+  <Target Name="AfterRestFetchOpenApiGenerate" />
+
+  <Target Name="_RestFetchOpenApiPrepare"
+          Condition="'$(EnableRestFetchOpenApiGeneration)' == 'true' And '@(RestFetchOpenApi)' != ''">
+    <Error Condition="'$(MSBuildRuntimeType)' != 'Core'"
+           Code="RFOPEN102"
+           Text="RestFetch.OpenApi MSBuild code generation requires .NET Core MSBuild (dotnet build / SDK-style IDE). Legacy .NET Framework MSBuild is not supported." />
+    <Error Condition="'$(_RestFetchOpenApiTaskAssembly)' == '' Or !Exists('$(_RestFetchOpenApiTaskAssembly)')"
+           Code="RFOPEN103"
+           Text="Could not locate RestFetch.OpenApi MSBuild task assembly at '$(_RestFetchOpenApiTaskAssembly)'." />
+
+    <ItemGroup>
+      <_RestFetchOpenApiItem Include="@(RestFetchOpenApi)">
+        <_EffectiveSubDir Condition="'%(RestFetchOpenApi.OutputSubDir)' != ''">%(RestFetchOpenApi.OutputSubDir)</_EffectiveSubDir>
+        <_EffectiveSubDir Condition="'%(RestFetchOpenApi.OutputSubDir)' == ''">%(RestFetchOpenApi.Filename)</_EffectiveSubDir>
+      </_RestFetchOpenApiItem>
+      <_RestFetchOpenApiItem Update="@(_RestFetchOpenApiItem)">
+        <OutputDir>$(_RestFetchOpenApiOutputDir)%(_RestFetchOpenApiItem._EffectiveSubDir)/</OutputDir>
+        <ManifestPath>$(_RestFetchOpenApiOutputDir)%(_RestFetchOpenApiItem._EffectiveSubDir).manifest.txt</ManifestPath>
+      </_RestFetchOpenApiItem>
+    </ItemGroup>
+  </Target>
+
+  <!-- Incremental generation target: skipped by MSBuild when every manifest is newer than inputs -->
+  <Target Name="_RestFetchOpenApiGenerate"
+          Condition="'$(EnableRestFetchOpenApiGeneration)' == 'true' And '@(_RestFetchOpenApiItem)' != ''"
+          Inputs="$(MSBuildAllProjects);@(_RestFetchOpenApiItem)"
+          Outputs="@(_RestFetchOpenApiItem->'%(ManifestPath)')">
+    <MakeDir Directories="$(_RestFetchOpenApiOutputDir)" />
+    <RestFetch.OpenApi.MSBuild.RestFetchOpenApiGenerateTask
+        Specs="@(_RestFetchOpenApiItem)"
+        DefaultNamespace="$(RootNamespace)" />
+  </Target>
+
+  <!-- Always include generated sources and FileWrites before compilation, even when _RestFetchOpenApiGenerate was skipped -->
+  <Target Name="RestFetchOpenApiIncludeGeneratedSources"
+          BeforeTargets="CoreCompile;BeforeCompile"
+          DependsOnTargets="_RestFetchOpenApiPrepare;BeforeRestFetchOpenApiGenerate;_RestFetchOpenApiGenerate;AfterRestFetchOpenApiGenerate"
+          Condition="'$(EnableRestFetchOpenApiGeneration)' == 'true' And '@(RestFetchOpenApi)' != ''">
+    <ReadLinesFromFile File="%(_RestFetchOpenApiItem.ManifestPath)"
+                       Condition="Exists('%(_RestFetchOpenApiItem.ManifestPath)')">
+      <Output TaskParameter="Lines" ItemName="_RestFetchOpenApiGeneratedFile" />
+    </ReadLinesFromFile>
+
+    <ItemGroup>
+      <Compile Remove="@(_RestFetchOpenApiGeneratedFile)" />
+      <Compile Include="@(_RestFetchOpenApiGeneratedFile)">
+        <AutoGen>true</AutoGen>
+        <Visible>false</Visible>
+      </Compile>
+      <FileWrites Include="@(_RestFetchOpenApiGeneratedFile)" />
+      <FileWrites Include="@(_RestFetchOpenApiItem->'%(ManifestPath)')" />
+    </ItemGroup>
+  </Target>
+</Project>

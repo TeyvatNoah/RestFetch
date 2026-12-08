@@ -62,6 +62,9 @@
 	</ItemGroup> -->
 	<ItemGroup>
 		<ProjectReference Include="../RestFetch.WebUtilities/RestFetch.WebUtilities.csproj" />
+		<!-- 请求热路径基准需要完整运行时（含源生成器注入） -->
+		<ProjectReference Include="../RestFetch.Core/RestFetch.Core.csproj" />
+		<ProjectReference Include="../RestFetch.Transport.Hyper/RestFetch.Transport.Hyper.csproj" />
 	</ItemGroup>
   <ItemGroup>
 		<PackageReference Include="ZString" />
@@ -70,5 +73,6 @@
 		<PackageReference Include="Microsoft.AspNetCore.Http" VersionOverride="2.3.14" />
 		<PackageReference Include="Microsoft.AspNetCore.Http.Extensions" VersionOverride="2.3.14" />
 		<PackageReference Include="Microsoft.AspNetCore.WebUtilities" VersionOverride="11.0.0" />
+		<PackageReference Include="Refit" />
 	</ItemGroup>
 </Project>

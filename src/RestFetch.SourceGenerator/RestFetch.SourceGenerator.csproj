@@ -5,7 +5,7 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- 包信息 -->
 		<PackageId>RestFetch.SourceGenerator</PackageId>
-		<Version>0.2.16</Version>
+		<Version>0.3.0</Version>
 		<!-- <PackageIcon>TODO</PackageIcon> -->
 		<Title>RestFetch.SourceGenerator</Title>
 		<!-- 项目类型,DotnetTool,Dependency -->
@@ -93,11 +93,10 @@
   <ItemGroup>
 		<Compile Remove="./*Attribute.cs" />
 		<EmbeddedResource Include="./AfterResponseAttribute.cs" LogicalName="RestFetch.AfterResponseAttribute.cs" />
+		<EmbeddedResource Include="./AllowAnyStatusCodeAttribute.cs" LogicalName="RestFetch.AllowAnyStatusCodeAttribute.cs" />
 		<EmbeddedResource Include="./BaseAddressAttribute.cs" LogicalName="RestFetch.BaseAddressAttribute.cs" />
 		<EmbeddedResource Include="./BeforeSendAttribute.cs" LogicalName="RestFetch.BeforeSendAttribute.cs" />
 		<EmbeddedResource Include="./BodyAttribute.cs" LogicalName="RestFetch.BodyAttribute.cs" />
-		<EmbeddedResource Include="./RetryAttribute.cs" LogicalName="RestFetch.RetryAttribute.cs" />
-		<EmbeddedResource Include="./TimeoutAttribute.cs" LogicalName="RestFetch.TimeoutAttribute.cs" />
 		<EmbeddedResource Include="./ExceptionFactoryAttribute.cs" LogicalName="RestFetch.ExceptionFactoryAttribute.cs" />
 		<EmbeddedResource Include="./HeaderAttribute.cs" LogicalName="RestFetch.HeaderAttribute.cs" />
 		<EmbeddedResource Include="./HttpClientProxyAttribute.cs" LogicalName="RestFetch.HttpClientProxyAttribute.cs" />
@@ -110,6 +109,8 @@
 		<EmbeddedResource Include="./ParamAttribute.cs" LogicalName="RestFetch.ParamAttribute.cs" />
 		<EmbeddedResource Include="./QueryAttribute.cs" LogicalName="RestFetch.QueryAttribute.cs" />
 		<EmbeddedResource Include="./ResponseAttribute.cs" LogicalName="RestFetch.ResponseAttribute.cs" />
+		<EmbeddedResource Include="./RetryAttribute.cs" LogicalName="RestFetch.RetryAttribute.cs" />
+		<EmbeddedResource Include="./TimeoutAttribute.cs" LogicalName="RestFetch.TimeoutAttribute.cs" />
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="ZString" GeneratePathProperty="true" PrivateAssets="all" />

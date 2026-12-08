@@ -6,13 +6,13 @@ namespace RestFetch;
 [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute]
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute(nameof(RestFetch), "1.0")]
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-[AttributeUsage(
-	AttributeTargets.Parameter,
+[global::System.AttributeUsage(
+	global::System.AttributeTargets.Parameter,
 	Inherited = true,
 	AllowMultiple = false
 	)]
-internal class BodyAttribute<TSerializer>: Attribute {
-	public readonly Type Serializer = typeof(TSerializer);
+internal class BodyAttribute<TSerializer>: global::System.Attribute {
+	public readonly global::System.Type Serializer = typeof(TSerializer);
 
 	// 执行hook的时候ConfigureAwait(false)的参数
 	public bool ConfigureAwait = false;
@@ -24,17 +24,22 @@ internal class BodyAttribute<TSerializer>: Attribute {
 	// 是否需要在请求方法内释放body参数
 	public bool TakeOwnershipOfArgument = false;
 
-	public Type? JsonContext;
+	/// <summary>
+	/// 指定用于 Native AOT 元数据解析的 <see cref="global::System.Text.Json.Serialization.JsonSerializerContext"/> 派生类型。
+	/// 该类型仅作为纯元数据提供者 (<c>IJsonTypeInfoResolver</c>) 使用，推荐使用裸 Context；
+	/// 序列化规则统一由运行时 <c>SerializerOptions</c> 或 RestFetch 默认选项控制，标注在 Context 上的 <c>[JsonSourceGenerationOptions]</c> 不会生效。
+	/// </summary>
+	public global::System.Type? JsonContext { get; set; }
 
 	public BodyAttribute() {}
 
-	public BodyAttribute(Type context) => JsonContext = context;
+	public BodyAttribute(global::System.Type context) => JsonContext = context;
 }
 
 
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
-internal sealed class BodyAttribute: BodyAttribute<RequestBodySerializer.Json> {
+internal sealed class BodyAttribute: BodyAttribute<global::RestFetch.RequestBodySerializer.Json> {
 	public BodyAttribute() {}
 
-	public BodyAttribute(Type context): base(context) {}
+	public BodyAttribute(global::System.Type context): base(context) {}
 }

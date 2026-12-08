@@ -17,7 +17,8 @@
       "restfetch.common": {
         "type": "Project",
         "dependencies": {
-          "Polly.Core": "[8.9.0, )"
+          "Polly.Core": "[8.9.0, )",
+          "RestFetch.WebUtilities": "[0.3.0, )"
         }
       },
       "restfetch.sourcegenerator": {

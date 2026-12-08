@@ -28,7 +28,7 @@
 		<EnableNETAnalyzers>true</EnableNETAnalyzers>
 		<AnalysisLevel>latest-recommended</AnalysisLevel>
 		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
-    <NoWarn>CA1051,CA1725,CA2211,CA1710,RCS1158,CA1000,RS2000,IDE0055,IDE0130,IDE0011,IDE0006,CS1591</NoWarn>
+    <NoWarn>CA1051,CA1725,CA2211,CA1710,RCS1158,CA1000,RS2000,IDE0055,IDE0130,IDE0011,IDE0006,CS1591,CA1711</NoWarn>
 		<!-- 在构建时执行代码风格检查,对于依赖了源生成器的项目应该关闭否则导致源生成器生成的代码构建不通过 -->
 		<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 
@@ -43,6 +43,9 @@
 
 		<!-- 源生成器生成文件目录 -->
 		<CompilerGeneratedFilesOutputPath>GeneratedFiles</CompilerGeneratedFilesOutputPath>
+
+		<!-- async2 -->
+		<Features>runtime-async=on</Features>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' or '$(Configuration)'=='Debug'">
@@ -82,6 +85,9 @@
 		<!-- Github Action中默认环境变量CI为true,也可以使用GITHUB_ACTIONS,也默认为true,不过CI更加可移植一些 -->
 		<Deterministic Condition="$(CI)=='true'">true</Deterministic>
 		<ContinuousIntegrationBuild Condition="$(CI)=='true'">true</ContinuousIntegrationBuild>
+
+		<!-- 生成文档 -->
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 	</PropertyGroup>
 
 	<!-- for sourcelink, .NET8以上sdk自带 -->

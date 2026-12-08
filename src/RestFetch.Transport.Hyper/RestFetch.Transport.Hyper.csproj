@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 通用配置 -->
+  <PropertyGroup>
+    <!-- 包信息 -->
+    <PackageId>RestFetch.Transport.Hyper</PackageId>
+    <Version>0.3.0</Version>
+    <Title>RestFetch.Transport.Hyper</Title>
+    <PackageType>Dependency</PackageType>
+    <Description>High-performance native Rust hyper 1.x HTTP/1.1, HTTP/2, and rustls transport for RestFetch.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageTags>RestFetch;Hyper;Rust;HTTP;NativeAOT</PackageTags>
+
+    <OutputType>Library</OutputType>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- AOT and trim -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+
+    <!-- 原生 Rust 产物路径配置 -->
+    <HyperNativeCrateDir>$(MSBuildThisFileDirectory)../../native/restfetch-hyper</HyperNativeCrateDir>
+    <HyperNativeReleaseDir>$(HyperNativeCrateDir)/target/release</HyperNativeReleaseDir>
+    <HyperNativeArtifactsDir Condition="'$(HyperNativeArtifactsDir)' == ''">$(HyperNativeCrateDir)/artifacts/runtimes</HyperNativeArtifactsDir>
+    <HyperRequireAllNativeRids Condition="'$(HyperRequireAllNativeRids)' == ''">false</HyperRequireAllNativeRids>
+    <BuildHyperNative Condition="'$(BuildHyperNative)' == ''">false</BuildHyperNative>
+  </PropertyGroup>
+
+  <!-- Debug配置 -->
+  <PropertyGroup Condition="'$(Configuration)'=='' Or '$(Configuration)'=='DEBUG' Or '$(Configuration)'=='Debug'">
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../RestFetch.Common/RestFetch.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- 多 RID 原生库 NuGet 打包映射 (runtimes/{rid}/native/) -->
+  <ItemGroup>
+    <None Include="$(HyperNativeArtifactsDir)/win-x64/native/restfetch_hyper.dll"
+          Condition="Exists('$(HyperNativeArtifactsDir)/win-x64/native/restfetch_hyper.dll')"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(HyperNativeArtifactsDir)/linux-x64/native/librestfetch_hyper.so"
+          Condition="Exists('$(HyperNativeArtifactsDir)/linux-x64/native/librestfetch_hyper.so')"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(HyperNativeArtifactsDir)/linux-arm64/native/librestfetch_hyper.so"
+          Condition="Exists('$(HyperNativeArtifactsDir)/linux-arm64/native/librestfetch_hyper.so')"
+          Pack="true"
+          PackagePath="runtimes/linux-arm64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+    <None Include="$(HyperNativeArtifactsDir)/osx-arm64/native/librestfetch_hyper.dylib"
+          Condition="Exists('$(HyperNativeArtifactsDir)/osx-arm64/native/librestfetch_hyper.dylib')"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native"
+          CopyToOutputDirectory="Never"
+          Visible="false" />
+  </ItemGroup>
+
+  <!-- 本地 Monorepo 开发/测试自动传递当前宿主平台编译出的原生库 -->
+  <ItemGroup>
+    <Content Include="$(HyperNativeReleaseDir)/restfetch_hyper.dll"
+             Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(HyperNativeReleaseDir)/restfetch_hyper.dll')"
+             Link="restfetch_hyper.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+    <Content Include="$(HyperNativeReleaseDir)/librestfetch_hyper.so"
+             Condition="$([MSBuild]::IsOSPlatform('Linux')) and Exists('$(HyperNativeReleaseDir)/librestfetch_hyper.so')"
+             Link="librestfetch_hyper.so"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+    <Content Include="$(HyperNativeReleaseDir)/librestfetch_hyper.dylib"
+             Condition="$([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HyperNativeReleaseDir)/librestfetch_hyper.dylib')"
+             Link="librestfetch_hyper.dylib"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Visible="false" />
+  </ItemGroup>
+
+  <!-- 可选本地一键触发 Cargo Release 构建 (-p:BuildHyperNative=true) -->
+  <Target Name="_BuildHyperNativeCrate"
+          BeforeTargets="AssignTargetPaths;ResolveReferences"
+          Condition="'$(BuildHyperNative)' == 'true'">
+    <Exec Command="cargo build --release --manifest-path &quot;$(HyperNativeCrateDir)/Cargo.toml&quot;" />
+  </Target>
+
+  <!-- CI 正式打包前强制校验 4 个 RID 的原生二进制齐全 -->
+  <Target Name="_ValidateHyperNativePackageAssets"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(HyperRequireAllNativeRids)' == 'true'">
+    <Error Condition="!Exists('$(HyperNativeArtifactsDir)/win-x64/native/restfetch_hyper.dll')"
+           Text="Missing native library for win-x64: $(HyperNativeArtifactsDir)/win-x64/native/restfetch_hyper.dll" />
+    <Error Condition="!Exists('$(HyperNativeArtifactsDir)/linux-x64/native/librestfetch_hyper.so')"
+           Text="Missing native library for linux-x64: $(HyperNativeArtifactsDir)/linux-x64/native/librestfetch_hyper.so" />
+    <Error Condition="!Exists('$(HyperNativeArtifactsDir)/linux-arm64/native/librestfetch_hyper.so')"
+           Text="Missing native library for linux-arm64: $(HyperNativeArtifactsDir)/linux-arm64/native/librestfetch_hyper.so" />
+    <Error Condition="!Exists('$(HyperNativeArtifactsDir)/osx-arm64/native/librestfetch_hyper.dylib')"
+           Text="Missing native library for osx-arm64: $(HyperNativeArtifactsDir)/osx-arm64/native/librestfetch_hyper.dylib" />
+  </Target>
+</Project>
