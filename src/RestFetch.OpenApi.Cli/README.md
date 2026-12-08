@@ -1,43 +1,45 @@
 # RestFetch.OpenApi.Cli (`rfapi`)
 
-**`rfapi`** 是 [RestFetch](https://github.com/TeyvatNoah/RestFetch) 官方 OpenAPI 3.0 / 3.1（兼容 Swagger 2.0）代码生成命令行工具，基于 **.NET 11 RID 专属 Native AOT** 打包分发，启动即用，可将 JSON/YAML OpenAPI 规范转换为 100% 兼容 `RestFetch.SourceGenerator`、`System.Text.Json` 源生成与 Native AOT 的 C# 客户端源码。
+English | [简体中文](./README-zh.md)
 
-## 安装
+**`rfapi`** is the official OpenAPI 3.0 / 3.1 (Swagger 2.0 compatible) code generation CLI for [RestFetch](https://github.com/TeyvatNoah/RestFetch). Packaged and distributed as **.NET 11 RID-specific Native AOT** binaries for instant startup, it transforms JSON/YAML OpenAPI specs into C# client source code that is 100% compatible with `RestFetch.SourceGenerator`, `System.Text.Json` source generation, and Native AOT.
+
+## Installation
 
 ```bash
-# 正式版
+# Stable release
 dotnet tool install -g RestFetch.OpenApi.Cli
 
-# 预览版
+# Prerelease
 dotnet tool install -g RestFetch.OpenApi.Cli --prerelease
 ```
 
-内置支持以下原生 AOT 平台包，安装时由 `dotnet` 自动匹配（冷门平台自动回退至便携 `any` 包）：
-- `win-x64`（Native AOT）
-- `osx-arm64`（Native AOT）
-- `linux-x64`（Native AOT）
-- `linux-arm64`（Native AOT）
-- `any`（跨平台便携兜底）
+Ships with native AOT platform packages automatically matched by `dotnet` at install time (less common platforms automatically fall back to the portable `any` package):
+- `win-x64` (Native AOT)
+- `osx-arm64` (Native AOT)
+- `linux-x64` (Native AOT)
+- `linux-arm64` (Native AOT)
+- `any` (cross-platform portable fallback)
 
-## 快速开始
+## Quick Start
 
 ```bash
-# 从本地 YAML/JSON 生成多文件客户端（默认分 Models/、Apis/ 与 *JsonContext.RestFetch.g.cs）
+# Generate multi-file client from a local YAML/JSON spec (defaults to Models/, Apis/, and *JsonContext.RestFetch.g.cs)
 rfapi generate -i ./petstore.yaml -o ./Generated -n MyApp.Clients.Petstore --clean
 
-# 直接从远程 URL 生成单文件 internal 客户端（支持自定义鉴权头与 ${ENV_VAR} 展开）
+# Generate a single-file internal client directly from a remote URL (supports custom auth headers and ${ENV_VAR} expansion)
 rfapi generate -i https://api.example.com/openapi.json -H "Authorization: Bearer ${API_TOKEN}" -o ./Generated -n MyApp.Petstore --include-tag Pets --no-unused-schemas --single-file --accessibility internal
 
-# 初始化多客户端项目配置文件 rfapi.json，并一键按配置批量生成
+# Initialize a multi-client project config rfapi.json and batch-generate from it
 rfapi init
 rfapi generate
-# 或仅生成指定客户端
+# Or generate only a specific client
 rfapi generate --client petstore
 ```
 
-### `rfapi.json` 项目配置文件
+### `rfapi.json` Project Configuration
 
-`rfapi init` 会在当前目录创建一份示例 `rfapi.json`（支持 JSONC 注释与尾逗号，相对 `input`/`output` 路径按配置文件所在目录解析，`headers` 支持 `${ENV_VAR}` 环境变量展开）：
+`rfapi init` creates a starter `rfapi.json` in the current directory (supports JSONC comments and trailing commas; relative `input`/`output` paths resolve relative to the config file directory; `headers` supports `${ENV_VAR}` environment variable expansion):
 
 ```jsonc
 {
@@ -62,35 +64,35 @@ rfapi generate --client petstore
 }
 ```
 
-#### `rfapi.json` `clients[]` 完整字段说明
+#### Complete `rfapi.json` `clients[]` Field Reference
 
-| 字段 | 类型 | 说明 | 默认值 |
+| Field | Type | Description | Default |
 | --- | --- | --- | --- |
-| `name` | `string` | 客户端标识（供 `--client <name>` 过滤） | — |
-| `input` | `string` | **必填**，本地路径（相对配置文件目录解析）或 `http(s)://` URL | — |
-| `output` | `string` | 输出目录（相对配置文件目录解析） | `./Generated` |
-| `namespace` | `string` | C# 命名空间 | `RestFetch.Generated` |
-| `contextName` | `string` | 自定义 `JsonSerializerContext` 类名 | 由 `info.title` 派生 |
-| `defaultGroup` | `string` | 无 Tag 端点默认分组名 | `Default` |
-| `accessibility` | `string` | `"public"` 或 `"internal"` | `"public"` |
-| `groupByTag` | `bool` | 按首个 Tag 拆分 API 组 | `true` |
-| `singleFile` | `bool` | 合并输出为单个 `.RestFetch.g.cs` | `false` |
-| `immutableCollections` | `bool` | 数组使用 `IReadOnlyList<T>` | `false` |
-| `useCSharp15Unions` | `bool` | 无 `discriminator` 联合与多类型 Schema 生成 C# 15 `union` | `true` |
-| `returnApiResponse` | `bool` | 包装为 `Task<ApiResponse<T?>>` | `false` |
-| `emitBaseAddress` | `bool` | 生成静态 `[BaseAddress]` | `true` |
-| `emitXmlDocs` | `bool` | 生成 XML 注释 | `true` |
-| `ignoreNullValuesWhenWriting` | `bool` | 忽略 `null` 属性写入 | `true` |
-| `includeUnusedSchemas` | `bool` | 设为 `false` 配合过滤启用 DTO Tree-shaking | `true` |
-| `includeTags` / `excludeTags` | `string[]` | Tag 白名单/黑名单（大小写不敏感，`exclude` 优先） | `[]` |
-| `includePaths` / `excludePaths` | `string[]` | 路径 Glob 白名单/黑名单（支持 `*` 与 `?`，`exclude` 优先） | `[]` |
-| `headers` | `object` | 拉取远程 URL 时的 HTTP 请求头（支持 `${ENV_VAR}` 展开） | `{}` |
-| `clean` / `strict` | `bool` | 写入前清理旧 `*.RestFetch.g.cs` / 将 Warning 视为退出码 `2` | `false` |
+| `name` | `string` | Client identifier (used for `--client <name>` filtering) | — |
+| `input` | `string` | **Required**; local path (resolved relative to config file directory) or `http(s)://` URL | — |
+| `output` | `string` | Output directory (resolved relative to config file directory) | `./Generated` |
+| `namespace` | `string` | C# namespace | `RestFetch.Generated` |
+| `contextName` | `string` | Custom `JsonSerializerContext` class name | Derived from `info.title` |
+| `defaultGroup` | `string` | Default group name for untagged endpoints | `Default` |
+| `accessibility` | `string` | `"public"` or `"internal"` | `"public"` |
+| `groupByTag` | `bool` | Split API groups by first tag | `true` |
+| `singleFile` | `bool` | Merge output into a single `.RestFetch.g.cs` file | `false` |
+| `immutableCollections` | `bool` | Use `IReadOnlyList<T>` for arrays | `false` |
+| `useCSharp15Unions` | `bool` | Emit C# 15 `union` for discriminator-less unions and multi-type schemas | `true` |
+| `returnApiResponse` | `bool` | Wrap responses in `Task<ApiResponse<T?>>` | `false` |
+| `emitBaseAddress` | `bool` | Emit static `[BaseAddress]` | `true` |
+| `emitXmlDocs` | `bool` | Emit XML documentation comments | `true` |
+| `ignoreNullValuesWhenWriting` | `bool` | Ignore `null` properties when writing JSON | `true` |
+| `includeUnusedSchemas` | `bool` | Set to `false` with filters to enable DTO tree-shaking | `true` |
+| `includeTags` / `excludeTags` | `string[]` | Tag allowlist/denylist (case-insensitive; `exclude` takes precedence) | `[]` |
+| `includePaths` / `excludePaths` | `string[]` | Path glob allowlist/denylist (supports `*` and `?`; `exclude` takes precedence) | `[]` |
+| `headers` | `object` | HTTP headers sent when fetching remote URLs (supports `${ENV_VAR}` expansion) | `{}` |
+| `clean` / `strict` | `bool` | Remove stale `*.RestFetch.g.cs` before writing / exit with code `2` on warnings | `false` |
 
-### 实战示例：从超大型规范（如 GitHub REST API）按需裁剪生成
+### Real-World Example: Selective Generation from a Massive Spec (GitHub REST API)
 
 ```bash
-# 仅提取仓库与分支接口，自动对 4,000+ Schema 做 Tree-shaking
+# Extract only repository and branch endpoints, automatically tree-shaking 4,000+ schemas
 rfapi generate \
   -i https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json \
   -o ./Generated/GitHub \
@@ -101,11 +103,11 @@ rfapi generate \
   --clean
 ```
 
-当未传入 `-i|--input` 时，`rfapi generate` 会自动查找当前目录下的 `./rfapi.json`（也可通过 `-c|--config <path>` 指定路径），并支持通过 `--client <name>` 仅生成指定条目，以及用命令行 `-H|--header`、`--clean`、`--strict` 覆盖或追加。
+When `-i|--input` is omitted, `rfapi generate` automatically looks for `./rfapi.json` in the current directory (or a path passed via `-c|--config <path>`), supports selecting individual entries with `--client <name>`, and lets command-line `-H|--header`, `--clean`, and `--strict` override or append to config values.
 
-生成的 API 组均为 `sealed partial class`，你可以在同目录下编写手写扩展文件（如 `PetsApi.Custom.cs`），搭配 `--clean` 每次重新生成时**仅清理 `*.RestFetch.g.cs`**，不会误删任何手写代码。
+All generated API groups are `sealed partial class` declarations. You can place hand-written extension files (such as `PetsApi.Custom.cs`) in the same directory — `--clean` **only removes `*.RestFetch.g.cs`** and never touches hand-written code.
 
-生成后配合 `RestFetch.Core` 直接使用：
+Use the generated client directly with `RestFetch.Core`:
 
 ```csharp
 using MyApp.Clients.Petstore;
@@ -115,57 +117,57 @@ using var client = RestFetchService.For<PetsApi>().Build();
 var pets = await client.ListPetsAsync(limit: 20);
 ```
 
-## `rfapi init` 参数说明
+## `rfapi init` Options
 
-| 参数 | 说明 | 默认值 |
+| Option | Description | Default |
 | --- | --- | --- |
-| `-o, --output <path>` | 生成配置文件的目标路径 | `./rfapi.json` |
-| `-f, --force` | 若目标文件已存在，强制覆盖 | 关闭 |
+| `-o, --output <path>` | Target path for the generated config file | `./rfapi.json` |
+| `-f, --force` | Force overwrite if the target file already exists | Off |
 
-## `rfapi generate` 参数说明
+## `rfapi generate` Options
 
-| 参数 | 说明 | 默认值 |
+| Option | Description | Default |
 | --- | --- | --- |
-| `-i, --input <path-or-url>` | 本地 `.json`/`.yaml`/`.yml` 路径或 `http(s)://` URL（省略时回退至 `-c` 或 `./rfapi.json`） | — |
-| `-c, --config <path>` | 指定 `rfapi.json` 配置文件路径 | `./rfapi.json`（自动探测） |
-| `--client <name>` | 使用配置文件时仅生成指定名称的客户端（可重复或逗号分隔） | 全部客户端 |
-| `-o, --output <dir>` | 生成文件输出目录 | `./Generated` |
-| `-n, --namespace <ns>` | 生成代码的 C# 命名空间 | `RestFetch.Generated` |
-| `--context-name <name>` | 自定义 `JsonSerializerContext` 类名 | 由 `info.title` 派生 |
-| `--default-group <name>` | 无 Tag 端点的默认分组名 | `Default` |
-| `--accessibility <mod>` | 生成类型可见性：`public` 或 `internal` | `public` |
-| `-H, --header <k:v>` | 拉取远程 URL 规范时附加的 HTTP 请求头（`Key: Value` 或 `Key=Value`，支持 `${ENV_VAR}`，可重复） | — |
-| `--include-tag <tag>` | 仅生成命中指定 Tag 的端点（可重复或逗号分隔，大小写不敏感） | 全部 |
-| `--exclude-tag <tag>` | 排除命中指定 Tag 的端点（优先级高于 `--include-tag`，可重复或逗号分隔） | 无 |
-| `--include-path <glob>` | 仅生成命中路径 Glob（支持 `*` 与 `?`）的端点（可重复或逗号分隔） | 全部 |
-| `--exclude-path <glob>` | 排除命中路径 Glob 的端点（优先级高于 `--include-path`，可重复或逗号分隔） | 无 |
-| `--no-tag-grouping` | 禁用按 Tag 分组，全部端点合并到单一默认 API 类 | 关闭 |
-| `--single-file` | 合并输出为单个 `.RestFetch.g.cs` 文件 | 关闭 |
-| `--immutable-collections` | 数组类型使用 `IReadOnlyList<T>` 替代 `List<T>` | 关闭 |
-| `--no-csharp15-unions` | 禁用无 `discriminator` 联合与多类型 Schema 的 C# 15 `union` 生成，统一回退 `JsonNode` | 关闭 |
-| `--return-api-response` | 将 JSON/文本响应包装为 `Task<ApiResponse<T?>>`（暴露状态码与响应头） | 关闭 |
-| `--no-base-address` | 不从 `servers[0].url` 生成静态 `[BaseAddress]` | 关闭 |
-| `--no-xml-docs` | 不生成 XML 文档注释 | 关闭 |
-| `--include-nulls` | 不设置 `DefaultIgnoreCondition = WhenWritingNull` | 关闭 |
-| `--no-unused-schemas` | 仅输出被端点引用的 `components.schemas` | 关闭 |
-| `--clean` | 写入前清理输出目录下已有的 `*.RestFetch.g.cs`（不触碰手写 `.cs`） | 关闭 |
-| `--strict` | 存在任意 `Warning` 诊断时返回退出码 `2` | 关闭 |
-| `--no-spinner` | 禁用终端 Spinner（stdout 重定向时自动关闭） | 关闭 |
+| `-i, --input <path-or-url>` | Local `.json`/`.yaml`/`.yml` path or `http(s)://` URL (falls back to `-c` or `./rfapi.json` when omitted) | — |
+| `-c, --config <path>` | Path to `rfapi.json` config file | `./rfapi.json` (auto-detected) |
+| `--client <name>` | Generate only the named client(s) when using a config file (repeatable or comma-separated) | All clients |
+| `-o, --output <dir>` | Output directory for generated files | `./Generated` |
+| `-n, --namespace <ns>` | C# namespace for generated code | `RestFetch.Generated` |
+| `--context-name <name>` | Custom `JsonSerializerContext` class name | Derived from `info.title` |
+| `--default-group <name>` | Default group name for untagged endpoints | `Default` |
+| `--accessibility <mod>` | Generated type visibility: `public` or `internal` | `public` |
+| `-H, --header <k:v>` | HTTP header attached when fetching remote URL specs (`Key: Value` or `Key=Value`, supports `${ENV_VAR}`, repeatable) | — |
+| `--include-tag <tag>` | Generate only endpoints matching the specified tag(s) (repeatable or comma-separated, case-insensitive) | All |
+| `--exclude-tag <tag>` | Exclude endpoints matching the specified tag(s) (takes precedence over `--include-tag`, repeatable or comma-separated) | None |
+| `--include-path <glob>` | Generate only endpoints matching the path glob (`*` and `?`, repeatable or comma-separated) | All |
+| `--exclude-path <glob>` | Exclude endpoints matching the path glob (takes precedence over `--include-path`, repeatable or comma-separated) | None |
+| `--no-tag-grouping` | Disable grouping by tag and merge all endpoints into a single default API class | Off |
+| `--single-file` | Merge all output into a single `.RestFetch.g.cs` file | Off |
+| `--immutable-collections` | Use `IReadOnlyList<T>` instead of `List<T>` for arrays | Off |
+| `--no-csharp15-unions` | Disable C# 15 `union` generation for discriminator-less unions and multi-type schemas; fall back to `JsonNode` | Off |
+| `--return-api-response` | Wrap JSON/text responses in `Task<ApiResponse<T?>>` (exposes status code and headers) | Off |
+| `--no-base-address` | Do not emit static `[BaseAddress]` from `servers[0].url` | Off |
+| `--no-xml-docs` | Do not emit XML documentation comments | Off |
+| `--include-nulls` | Do not set `DefaultIgnoreCondition = WhenWritingNull` | Off |
+| `--no-unused-schemas` | Emit only `components.schemas` referenced by generated endpoints | Off |
+| `--clean` | Delete existing `*.RestFetch.g.cs` files in the output directory before writing (leaves hand-written `.cs` untouched) | Off |
+| `--strict` | Exit with code `2` if any `Warning` diagnostic is emitted | Off |
+| `--no-spinner` | Disable terminal spinner (automatically disabled when stdout is redirected) | Off |
 
-## 退出码
+## Exit Codes
 
-| 退出码 | 含义 |
+| Exit Code | Meaning |
 | --- | --- |
-| `0` | 生成成功（存在 `Info` 或非 `--strict` 模式下的 `Warning` 仍返回 `0`） |
-| `1` | 参数错误、文件/网络读取失败或 OpenAPI 解析错误（`RFOPEN001`，此时不清理也不写盘） |
-| `2` | 开启 `--strict` 且存在至少一条 `Warning` 诊断 |
+| `0` | Generation succeeded (`Info` diagnostics, or `Warning` diagnostics without `--strict`, still return `0`) |
+| `1` | Invalid arguments, file/network read failure, or OpenAPI parse error (`RFOPEN001`; neither cleans nor writes to disk) |
+| `2` | `--strict` is enabled and at least one `Warning` diagnostic was emitted |
 
-## Shell 自动补全
+## Shell Completion
 
-`rfapi` 内置 `completion` 子命令，支持 `bash`、`zsh`、`fish`、`powershell`：
+`rfapi` includes a built-in `completion` subcommand supporting `bash`, `zsh`, `fish`, and `powershell`:
 
 ```powershell
-# PowerShell（可写入 $PROFILE）
+# PowerShell (can be added to $PROFILE)
 rfapi completion powershell | Out-String | Invoke-Expression
 ```
 
@@ -180,7 +182,7 @@ source <(rfapi completion zsh)
 rfapi completion fish | source
 ```
 
-## 更多参考
+## Further Reading
 
-- [RestFetch.OpenApi 引擎与 MSBuild 集成说明](../RestFetch.OpenApi/README.md)
-- [OpenAPI 边缘情况与实战踩坑手册](../../docs/OpenApi-Edge-Cases-and-Pitfalls.md)
+- [RestFetch.OpenApi Engine & MSBuild Integration Guide](../RestFetch.OpenApi/README.md)
+- [OpenAPI Edge Cases and Pitfalls](../../docs/en-us/OpenApi-Edge-Cases-and-Pitfalls.md)

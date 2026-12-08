@@ -1,5 +1,7 @@
 # RestFetch.Transport.Impersonate
 
+English | [简体中文](./README-zh.md)
+
 Browser TLS (JA3/JA4, GREASE, BoringSSL) and HTTP/2 (Akamai H2 `SETTINGS`, pseudo-header order, header casing) fingerprint-emulating transport for [RestFetch](https://github.com/TeyvatNoah/RestFetch), powered by Rust [`wreq`](https://github.com/0x676e67/wreq) and [`wreq-util`](https://github.com/0x676e67/wreq-util).
 
 ## Highlights

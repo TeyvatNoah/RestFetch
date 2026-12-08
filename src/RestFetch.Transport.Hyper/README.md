@@ -1,5 +1,7 @@
 # RestFetch.Transport.Hyper
 
+English | [简体中文](./README-zh.md)
+
 High-performance native HTTP/1.1, HTTP/2, and TLS (`rustls`) transport for [RestFetch](https://github.com/TeyvatNoah/RestFetch), backed by Rust `hyper 1.x`.
 
 ## Highlights
