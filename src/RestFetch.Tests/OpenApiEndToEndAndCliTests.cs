@@ -199,12 +199,12 @@ public sealed class OpenApiEndToEndAndCliTests {
 			var specPath = Path.Combine(tempRoot, "spec.json");
 			var outDir = Path.Combine(tempRoot, "out");
 			Directory.CreateDirectory(outDir);
-			await File.WriteAllTextAsync(specPath, AdversarialSpecJson, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, AdversarialSpecJson, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var staleFile = Path.Combine(outDir, "Stale.RestFetch.g.cs");
 			var userFile = Path.Combine(outDir, "UserPartial.cs");
-			await File.WriteAllTextAsync(staleFile, "// stale", Encoding.UTF8);
-			await File.WriteAllTextAsync(userFile, "// user code", Encoding.UTF8);
+			await File.WriteAllTextAsync(staleFile, "// stale", Encoding.UTF8, TestContext.Current.CancellationToken);
+			await File.WriteAllTextAsync(userFile, "// user code", Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var exit = await Program.RunAsync([
 				"generate",
@@ -241,7 +241,7 @@ public sealed class OpenApiEndToEndAndCliTests {
 			Assert.Equal(0, singleExit);
 			var generatedSingle = Directory.GetFiles(singleDir, "*.RestFetch.g.cs", SearchOption.AllDirectories);
 			Assert.Single(generatedSingle);
-			var singleContent = await File.ReadAllTextAsync(generatedSingle[0]);
+			var singleContent = await File.ReadAllTextAsync(generatedSingle[0], TestContext.Current.CancellationToken);
 			Assert.Contains("internal sealed partial class DefaultApi:", singleContent);
 			Assert.Contains("IReadOnlyList<", singleContent);
 			Assert.DoesNotContain("BaseAddress", singleContent);
@@ -263,12 +263,9 @@ public sealed class OpenApiEndToEndAndCliTests {
 			var warnSpec = Path.Combine(tempRoot, "warn.json");
 			var existingGen = Path.Combine(tempRoot, "KeepMe.RestFetch.g.cs");
 
-			await File.WriteAllTextAsync(brokenSpec, "{ broken", Encoding.UTF8);
-			await File.WriteAllTextAsync(existingGen, "// must survive failed parse", Encoding.UTF8);
-			await File.WriteAllTextAsync(
-				warnSpec,
-				"""{"openapi":"3.0.3","info":{"title":"W","version":"1"},"paths":{"/x":{"get":{"parameters":[{"name":"c","in":"cookie","schema":{"type":"string"}}],"responses":{"204":{"description":"ok"}}}}}}""",
-				Encoding.UTF8);
+			await File.WriteAllTextAsync(brokenSpec, "{ broken", Encoding.UTF8, TestContext.Current.CancellationToken);
+			await File.WriteAllTextAsync(existingGen, "// must survive failed parse", Encoding.UTF8, TestContext.Current.CancellationToken);
+			await File.WriteAllTextAsync(warnSpec, """{"openapi":"3.0.3","info":{"title":"W","version":"1"},"paths":{"/x":{"get":{"parameters":[{"name":"c","in":"cookie","schema":{"type":"string"}}],"responses":{"204":{"description":"ok"}}}}}}""", Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			// Missing -i
 			Assert.Equal(1, await Program.RunAsync(["generate", "--no-spinner"]));

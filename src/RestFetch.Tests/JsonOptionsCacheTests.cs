@@ -56,14 +56,14 @@ public sealed class JsonOptionsCacheTests {
 		var retInfo = new ReturnTypeInfo(typeof(SampleReflectionPayload), false, false, false, default, default);
 		var apiCtx = new ApiContext(default, new object(), "Test", "http://test", false, HttpMethod.Post, null, null, retInfo);
 
-		using var content = await RequestBodySerializer.Json.Serialize(new SampleReflectionPayload("中文", 7), null, apiCtx, default);
-		var json = await content.ReadAsStringAsync();
+		using var content = await RequestBodySerializer.Json.Serialize(new SampleReflectionPayload("中文", 7), null, apiCtx, TestContext.Current.CancellationToken);
+		var json = await content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 		Assert.Contains("中文", json, StringComparison.Ordinal);
 
 		using var resp = new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
 			Content = new StringContent("{\"text\":\"中文\",\"count\":\"\"}", System.Text.Encoding.UTF8, "application/json")
 		};
-		var parsed = await ResponseBodyDeserializer.Json.Parse<SampleReflectionPayload>(resp, apiCtx, null, default);
+		var parsed = await ResponseBodyDeserializer.Json.Parse<SampleReflectionPayload>(resp, apiCtx, null, TestContext.Current.CancellationToken);
 		Assert.NotNull(parsed);
 		Assert.Equal("中文", parsed.Text);
 		Assert.Null(parsed.Count);

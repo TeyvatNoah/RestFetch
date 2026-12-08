@@ -204,17 +204,17 @@ dotnet pack -c Release -p:ImpersonateRequireAllNativeRids=true -p:RestoreLockedM
 依赖 Rust 动态库的测试统一标注了 `[Trait("Category", "Native")]`，支持按需隔离运行（Debug 与 Release 均已支持锁定模式直接运行）：
 
 ```bash
-# 纯托管测试（无需 Rust 工具链，当前 155 项）
-dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "Category!=Native"
-dotnet test -c Debug   src/RestFetch.Tests/RestFetch.Tests.csproj --filter "Category!=Native"
+# 纯托管测试（无需 Rust 工具链，当前 156 项；xUnit v3 MTP 模式需使用 --project）
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "Category!=Native"
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Debug   --filter "Category!=Native"
 
-# 全量测试（需先编译两个 Rust 原生库，当前 170 项，其中 15 项为 Native）
-dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj
+# 全量测试（需先编译两个 Rust 原生库，当前 171 项，其中 15 项为 Native）
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release
 
 # 定向运行单个模块测试
-dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "FullyQualifiedName~HyperTransportTests"
-dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "FullyQualifiedName~ImpersonateTransportTests"
-dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --filter "FullyQualifiedName~OpenApi"
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "FullyQualifiedName~HyperTransportTests"
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "FullyQualifiedName~ImpersonateTransportTests"
+dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "FullyQualifiedName~OpenApi"
 ```
 
 #### 示例项目与 Native AOT 冒烟（`RestFetch.Examples`）
@@ -280,7 +280,7 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
    cargo build --release --offline --manifest-path native/restfetch-hyper/Cargo.toml
    cargo build --release --offline --manifest-path native/restfetch-impersonate/Cargo.toml
    dotnet build -c Release RestFetch.slnx --no-restore
-   dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj --no-build
+   dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --no-build
    ```
 3. **Dry-Run 预检**：推送至 `next` 后，触发 `gh workflow run release.yml --ref next -f dry_run=true -f force_all=true` 确认全部 Job 全绿。
 4. **正式发布**：将 `next` 合入 `main` 并推送 `v<X.Y.Z>` 标签（或在 `main` 上执行 `release.yml` 并设置 `dry_run=false` + `force_all=true`，前提已在仓库 Secrets 配置 `NUGET_TOKEN`）。
@@ -296,5 +296,5 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
 - **PR 提交前自检**：
   - [ ] `dotnet restore RestFetch.slnx`（Debug）与 `dotnet restore -p:Configuration=Release` 锁定模式均无 `NU1004`
   - [ ] `dotnet build -c Release RestFetch.slnx --no-restore`（含 Debug 后切换 Release）0 警告 0 错误
-  - [ ] `dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj` 对应测试全部通过（若新增原生依赖测试已加 `[Trait("Category", "Native")]`）
+  - [ ] `dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release` 对应测试全部通过（若新增原生依赖测试已加 `[Trait("Category", "Native")]`）
   - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md) / [README-zh.md](./README-zh.md)、[docs/zh-cn/API.md](./docs/zh-cn/API.md) / [docs/en-us/API.md](./docs/en-us/API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)

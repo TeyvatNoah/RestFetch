@@ -95,7 +95,7 @@ public sealed class OpenApiMsBuildTaskTests {
 			var specPath = Path.Combine(tempRoot, "petstore.yaml");
 			var outDir = Path.Combine(tempRoot, "obj", "petstore");
 			var manifestPath = Path.Combine(tempRoot, "obj", "petstore.manifest.txt");
-			await File.WriteAllTextAsync(specPath, SpecV1, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, SpecV1, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var engine1 = new RecordingBuildEngine();
 			var task1 = new RestFetchOpenApiGenerateTask {
@@ -113,7 +113,7 @@ public sealed class OpenApiMsBuildTaskTests {
 			Assert.True(File.Exists(petCs));
 			Assert.True(File.Exists(legacyCs));
 
-			var manifestLines1 = await File.ReadAllLinesAsync(manifestPath);
+			var manifestLines1 = await File.ReadAllLinesAsync(manifestPath, TestContext.Current.CancellationToken);
 			Assert.Contains(petCs, manifestLines1);
 			Assert.Contains(legacyCs, manifestLines1);
 
@@ -121,7 +121,7 @@ public sealed class OpenApiMsBuildTaskTests {
 			// Pet.RestFetch.g.cs content is unchanged -> timestamp preserved; LegacyExtra deleted.
 			var oldTimestamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 			File.SetLastWriteTimeUtc(petCs, oldTimestamp);
-			await File.WriteAllTextAsync(specPath, SpecV2WithoutLegacy, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, SpecV2WithoutLegacy, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var engine2 = new RecordingBuildEngine();
 			var task2 = new RestFetchOpenApiGenerateTask {
@@ -134,7 +134,7 @@ public sealed class OpenApiMsBuildTaskTests {
 			Assert.Equal(oldTimestamp, File.GetLastWriteTimeUtc(petCs));
 			Assert.False(File.Exists(legacyCs));
 
-			var manifestLines2 = await File.ReadAllLinesAsync(manifestPath);
+			var manifestLines2 = await File.ReadAllLinesAsync(manifestPath, TestContext.Current.CancellationToken);
 			Assert.DoesNotContain(legacyCs, manifestLines2);
 		} finally {
 			if (Directory.Exists(tempRoot)) {
@@ -152,10 +152,7 @@ public sealed class OpenApiMsBuildTaskTests {
 			var outDir = Path.Combine(tempRoot, "obj", "warn");
 			var manifestPath = Path.Combine(tempRoot, "obj", "warn.manifest.txt");
 
-			await File.WriteAllTextAsync(
-				warnSpec,
-				"""{"openapi":"3.0.3","info":{"title":"W","version":"1"},"paths":{"/x":{"get":{"parameters":[{"name":"c","in":"cookie","schema":{"type":"string"}}],"responses":{"204":{"description":"ok"}}}}}}""",
-				Encoding.UTF8);
+			await File.WriteAllTextAsync(warnSpec, """{"openapi":"3.0.3","info":{"title":"W","version":"1"},"paths":{"/x":{"get":{"parameters":[{"name":"c","in":"cookie","schema":{"type":"string"}}],"responses":{"204":{"description":"ok"}}}}}}""", Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			// Strict=true turns RFOPEN005 Warning into Error and does not write manifest
 			var strictEngine = new RecordingBuildEngine();

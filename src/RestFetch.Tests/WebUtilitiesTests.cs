@@ -80,7 +80,7 @@ public sealed class WebUtilitiesTests {
 		using var stream = new ChunkedStream(Encoding.UTF8.GetBytes(raw), chunkSize: 3);
 
 		var events = new List<SseEvent>();
-		await foreach (var res in SseEventParser.ParseEventsAsync(stream).ConfigureAwait(false)) {
+		await foreach (var res in SseEventParser.ParseEventsAsync(stream, TestContext.Current.CancellationToken).ConfigureAwait(false)) {
 			Assert.True(res.IsSuccess);
 			events.Add(res.Value);
 		}
@@ -110,9 +110,7 @@ public sealed class WebUtilitiesTests {
 		using var stream = new ChunkedStream(Encoding.UTF8.GetBytes(raw), chunkSize: 5);
 
 		var results = new List<SseEventResult<SseEvent<SsePayload?>>>();
-		await foreach (var res in SseEventParser.ParseEventsAsync<SsePayload?, JsonTypeInfoSseDataMapper<SsePayload>>(
-			stream,
-			new(SsePayloadContext.Default.SsePayload)).ConfigureAwait(false)) {
+		await foreach (var res in SseEventParser.ParseEventsAsync<SsePayload?, JsonTypeInfoSseDataMapper<SsePayload>>(stream, new(SsePayloadContext.Default.SsePayload), TestContext.Current.CancellationToken).ConfigureAwait(false)) {
 			results.Add(res);
 		}
 
@@ -129,7 +127,7 @@ public sealed class WebUtilitiesTests {
 	public async Task SseParserMapsJsonNodeJsonDocumentAndSseItem() {
 		var raw = "id: e1\nevent: update\nretry: 500\ndata: {\"k\":\"v\"}\n\n";
 		using var s1 = new MemoryStream(Encoding.UTF8.GetBytes(raw));
-		await foreach (var item in SseEventParser.ParseSseItemsAsync<JsonNode?, JsonNodeSseDataMapper>(s1, default).ConfigureAwait(false)) {
+		await foreach (var item in SseEventParser.ParseSseItemsAsync<JsonNode?, JsonNodeSseDataMapper>(s1, default, TestContext.Current.CancellationToken).ConfigureAwait(false)) {
 			Assert.True(item.IsSuccess);
 			Assert.Equal("e1", item.Value.EventId);
 			Assert.Equal("update", item.Value.EventType);
@@ -138,7 +136,7 @@ public sealed class WebUtilitiesTests {
 		}
 
 		using var s2 = new MemoryStream(Encoding.UTF8.GetBytes(raw));
-		await foreach (var item in SseEventParser.ParseDataAsync<JsonDocument, JsonDocumentSseDataMapper>(s2, default).ConfigureAwait(false)) {
+		await foreach (var item in SseEventParser.ParseDataAsync<JsonDocument, JsonDocumentSseDataMapper>(s2, default, TestContext.Current.CancellationToken).ConfigureAwait(false)) {
 			Assert.True(item.IsSuccess);
 			using var doc = item.Value;
 			Assert.Equal("v", doc.RootElement.GetProperty("k").GetString());

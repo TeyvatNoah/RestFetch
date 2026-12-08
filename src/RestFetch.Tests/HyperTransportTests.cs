@@ -85,12 +85,12 @@ public sealed partial class HyperTestApi: IRestFetchApi<HyperTestApi, HyperRespo
 }
 
 [Trait("Category", "Native")]
-public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
+public sealed class HyperTransportTests: IAsyncLifetime {
 	private LoopbackHttpServer _server = null!;
 	private HyperProxy _proxy = null!;
 	private HyperTestApi _api = null!;
 
-	public Task InitializeAsync() {
+	public ValueTask InitializeAsync() {
 		_server = new LoopbackHttpServer();
 		_server.Start();
 		_proxy = new HyperProxy(new HyperClientOptions {
@@ -102,10 +102,8 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 			BaseAddress = _server.BaseAddress
 		};
 		_api = HyperTestApi.Create(sharedClient: true, _proxy).Build();
-		return Task.CompletedTask;
+		return ValueTask.CompletedTask;
 	}
-
-	async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
 
 	public async ValueTask DisposeAsync() {
 		_api.Dispose();
@@ -115,27 +113,27 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 
 	[Fact]
 	public async Task GetAndPostJsonZeroBoilerplateWorksEndToEnd() {
-		var user = await _api.GetUserAsync(42);
+		var user = await _api.GetUserAsync(42, TestContext.Current.CancellationToken);
 		Assert.Equal(42, user.Id);
 		Assert.Equal("User-42", user.Name);
 
-		var created = await _api.CreateUserAsync(new HyperTestUser(99, "Ada"));
+		var created = await _api.CreateUserAsync(new HyperTestUser(99, "Ada"), TestContext.Current.CancellationToken);
 		Assert.Equal(99, created.Id);
 		Assert.Equal("Ada", created.Name);
 	}
 
 	[Fact]
 	public async Task TextJsonNodeJsonDocumentAndApiResponseHeadersWork() {
-		var text = await _api.GetTextAsync();
+		var text = await _api.GetTextAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("hello-hyper-plain", text);
 
-		var node = await _api.GetJsonNodeAsync(7);
+		var node = await _api.GetJsonNodeAsync(7, TestContext.Current.CancellationToken);
 		Assert.Equal(7, node["id"]?.GetValue<int>());
 
-		using var doc = await _api.GetJsonDocumentAsync(8);
+		using var doc = await _api.GetJsonDocumentAsync(8, TestContext.Current.CancellationToken);
 		Assert.Equal("User-8", doc.RootElement.GetProperty("name").GetString());
 
-		var apiResp = await _api.GetWithHeadersAsync("trace-123");
+		var apiResp = await _api.GetWithHeadersAsync("trace-123", TestContext.Current.CancellationToken);
 		Assert.Equal(HttpStatusCode.OK, apiResp.StatusCode);
 		Assert.NotNull(apiResp.Content);
 		Assert.Equal("trace-123", apiResp.Content.Name);
@@ -147,26 +145,26 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 
 	[Fact]
 	public async Task GzipDecompressionAndRedirectFollowingWork() {
-		var gzipUser = await _api.GetGzipUserAsync();
+		var gzipUser = await _api.GetGzipUserAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(100, gzipUser.Id);
 		Assert.Equal("GzipUser", gzipUser.Name);
 
-		var redirected = await _api.GetRedirectedUserAsync();
+		var redirected = await _api.GetRedirectedUserAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(42, redirected.Id);
 		Assert.Equal("User-42", redirected.Name);
 	}
 
 	[Fact]
 	public async Task ExceptionFactoryAllowAnyStatusCodeAndRetryPredicateWork() {
-		var ex = await Assert.ThrowsAsync<RestFetchApiException>(() => _api.GetServerErrorAsync());
+		var ex = await Assert.ThrowsAsync<RestFetchApiException>(() => _api.GetServerErrorAsync(TestContext.Current.CancellationToken));
 		Assert.Equal(HttpStatusCode.InternalServerError, ex.StatusCode);
 		Assert.Equal("boom-500", ex.ResponseBody);
 
-		var rawBody = await _api.GetServerErrorAllowedAsync();
+		var rawBody = await _api.GetServerErrorAllowedAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("boom-500", rawBody);
 
 		_server.ResetFlakyCounter();
-		var recovered = await _api.GetFlakyWithRetryAsync();
+		var recovered = await _api.GetFlakyWithRetryAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(200, recovered.Id);
 		Assert.Equal("Recovered", recovered.Name);
 		Assert.Equal(2, _server.FlakyCalls);
@@ -174,10 +172,10 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 
 	[Fact]
 	public async Task StreamingBodyAndPullBasedSseWork() {
-		var stream = await _api.GetStreamAsync();
+		var stream = await _api.GetStreamAsync(TestContext.Current.CancellationToken);
 		try {
 			using var reader = new StreamReader(stream, Encoding.UTF8);
-			var content = await reader.ReadToEndAsync();
+			var content = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
 			Assert.Equal(16 * 1024, content.Length);
 			Assert.StartsWith("CHUNK-", content, StringComparison.Ordinal);
 		} finally {
@@ -185,7 +183,7 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 		}
 
 		var events = new List<SseEvent<HyperTestUser>>();
-		await foreach (var ev in _api.StreamSseEventsAsync()) {
+		await foreach (var ev in _api.StreamSseEventsAsync(TestContext.Current.CancellationToken)) {
 			events.Add(ev);
 		}
 
@@ -205,13 +203,13 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 			tasks[i] = Task.Run(async () => {
 				using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
 				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _api.GetSlowAsync(cts.Token));
-			});
+			}, TestContext.Current.CancellationToken);
 		}
 
 		await Task.WhenAll(tasks);
 
 		// Verify client remains healthy after concurrent cancellations.
-		var user = await _api.GetUserAsync(12);
+		var user = await _api.GetUserAsync(12, TestContext.Current.CancellationToken);
 		Assert.Equal(12, user.Id);
 	}
 
@@ -256,7 +254,7 @@ public sealed class HyperTransportTests: IAsyncLifetime, IAsyncDisposable {
 				BaseAddress = $"https://127.0.0.1:{tlsPort}"
 			};
 			using var tlsApi = HyperTestApi.Create(sharedClient: true, tlsProxy).Build();
-			var user = await tlsApi.GetUserAsync(777);
+			var user = await tlsApi.GetUserAsync(777, TestContext.Current.CancellationToken);
 			Assert.Equal(777, user.Id);
 			Assert.Equal("TlsUser", user.Name);
 			await serverTask;

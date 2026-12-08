@@ -227,7 +227,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 			var specPath = Path.Combine(tempRoot, "multi.yaml");
 			var outDir = Path.Combine(tempRoot, "obj", "multi");
 			var manifestPath = Path.Combine(tempRoot, "obj", "multi.manifest.txt");
-			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var item = new MsBuildTaskItem(specPath);
 			item.SetMetadata("OutputDir", outDir);
@@ -268,7 +268,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 			Assert.Equal(0, first);
 			Assert.True(File.Exists(cfgPath));
 
-			var content = await File.ReadAllTextAsync(cfgPath, Encoding.UTF8);
+			var content = await File.ReadAllTextAsync(cfgPath, Encoding.UTF8, TestContext.Current.CancellationToken);
 			var parsed = JsonSerializer.Deserialize(content, RfapiConfigJsonContext.Default.RfapiConfig);
 			Assert.NotNull(parsed);
 			Assert.NotNull(parsed.Clients);
@@ -296,7 +296,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 			var subDir = Path.Combine(tempRoot, "config");
 			Directory.CreateDirectory(subDir);
 			var specPath = Path.Combine(tempRoot, "multi.yaml");
-			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var cfgPath = Path.Combine(subDir, "rfapi.json");
 			const string JsoncConfig = """
@@ -323,7 +323,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 				  ]
 				}
 				""";
-			await File.WriteAllTextAsync(cfgPath, JsoncConfig, Encoding.UTF8);
+			await File.WriteAllTextAsync(cfgPath, JsoncConfig, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			// Filter to only --client pets
 			var petsExit = await Program.RunAsync(["generate", "-c", cfgPath, "--client", "pets", "--no-spinner"]);
@@ -345,7 +345,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 
 			// Invalid JSON config -> exit 1
 			var badCfg = Path.Combine(subDir, "bad.json");
-			await File.WriteAllTextAsync(badCfg, "{ not valid json", Encoding.UTF8);
+			await File.WriteAllTextAsync(badCfg, "{ not valid json", Encoding.UTF8, TestContext.Current.CancellationToken);
 			Assert.Equal(1, await Program.RunAsync(["generate", "-c", badCfg, "--no-spinner"]));
 		} finally {
 			if (Directory.Exists(tempRoot)) {
@@ -361,7 +361,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 			Directory.CreateDirectory(tempRoot);
 			var specPath = Path.Combine(tempRoot, "multi.yaml");
 			var outDir = Path.Combine(tempRoot, "out");
-			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, MultiDomainSpec, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var exit = await Program.RunAsync([
 				"generate",
@@ -376,7 +376,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 			Assert.Equal(0, exit);
 			var petsApiPath = Path.Combine(outDir, "Apis", "PetsApi.RestFetch.g.cs");
 			Assert.True(File.Exists(petsApiPath));
-			var apiContent = await File.ReadAllTextAsync(petsApiPath);
+			var apiContent = await File.ReadAllTextAsync(petsApiPath, TestContext.Current.CancellationToken);
 			Assert.Contains("ListPetsAsync", apiContent);
 			Assert.DoesNotContain("GetPetAsync", apiContent);
 			Assert.True(File.Exists(Path.Combine(outDir, "Models", "Pet.RestFetch.g.cs")));
@@ -448,7 +448,7 @@ public sealed class OpenApiFilteringAndConfigTests {
 				await stream.WriteAsync(responseHeaderBytes);
 				await stream.WriteAsync(bodyBytes);
 				await stream.FlushAsync();
-			});
+			}, TestContext.Current.CancellationToken);
 
 			// Invalid header format returns 1 before making any network request
 			Assert.Equal(1, await Program.RunAsync([

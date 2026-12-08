@@ -84,7 +84,7 @@ public sealed class GeneratedApiTests {
 		var proxy = new ScriptedProxy();
 		using var api = TestApi.Create(proxy).Build();
 
-		var user = await api.GetUser(114514, "a b", "t-1");
+		var user = await api.GetUser(114514, "a b", "t-1", TestContext.Current.CancellationToken);
 
 		Assert.NotNull(user);
 		Assert.Equal(1, user!.Id);
@@ -99,7 +99,7 @@ public sealed class GeneratedApiTests {
 		var proxy = new ScriptedProxy();
 		using var api = TestApi.Create(proxy).Build();
 
-		_ = await api.GetUser(1, null, null);
+		_ = await api.GetUser(1, null, null, TestContext.Current.CancellationToken);
 
 		Assert.False(proxy.Headers.ContainsKey("X-Trace"));
 	}
@@ -109,7 +109,7 @@ public sealed class GeneratedApiTests {
 		var proxy = new ScriptedProxy();
 		using var api = TestApi.Create(proxy).Build();
 
-		_ = await api.PostUser(new TestUser(5, 6, "n"));
+		_ = await api.PostUser(new TestUser(5, 6, "n"), TestContext.Current.CancellationToken);
 
 		using var doc = System.Text.Json.JsonDocument.Parse(proxy.Bodies[0]);
 		Assert.Equal(5, doc.RootElement.GetProperty("id").GetInt32());
@@ -124,7 +124,7 @@ public sealed class GeneratedApiTests {
 		proxy.Statuses.Enqueue(HttpStatusCode.InternalServerError);
 		using var api = TestApi.Create(proxy).Build();
 
-		var user = await api.GetWithRetry();
+		var user = await api.GetWithRetry(TestContext.Current.CancellationToken);
 
 		Assert.Equal(3, proxy.Calls);
 		Assert.NotNull(user);
@@ -139,7 +139,7 @@ public sealed class GeneratedApiTests {
 
 		using var api = TestApi.Create(proxy).Build();
 
-		await Assert.ThrowsAsync<RestFetchApiException>(() => api.GetWithRetry());
+		await Assert.ThrowsAsync<RestFetchApiException>(() => api.GetWithRetry(TestContext.Current.CancellationToken));
 		Assert.Equal(3, proxy.Calls);
 	}
 
@@ -147,7 +147,7 @@ public sealed class GeneratedApiTests {
 	public async Task CallingWithoutBuildThrows() {
 		using var api = TestApi.Create(new ScriptedProxy());
 
-		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => api.GetUser(1, null, null));
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => api.GetUser(1, null, null, TestContext.Current.CancellationToken));
 
 		Assert.Contains("Build()", exception.Message, StringComparison.Ordinal);
 	}

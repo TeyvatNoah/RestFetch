@@ -156,11 +156,11 @@ public sealed class DependencyInjectionTests {
 		Assert.NotSame(apiAInterface, secondaryAInterface);
 
 		// apiA and apiB hit two completely different servers while sharing the single default HyperProxy runtime.
-		Assert.Equal("s1:/a:DefaultPool/1.0", await apiAInterface.PingAsync());
-		Assert.Equal("s2:/b:DefaultPool/1.0", await apiB.PingAsync());
+		Assert.Equal("s1:/a:DefaultPool/1.0", await apiAInterface.PingAsync(TestContext.Current.CancellationToken));
+		Assert.Equal("s2:/b:DefaultPool/1.0", await apiB.PingAsync(TestContext.Current.CancellationToken));
 
 		// Keyed transport pool carries its own isolated User-Agent & Tokio runtime.
-		Assert.Equal("s2:/a:SecondaryPool/2.0", await secondaryAInterface.PingAsync());
+		Assert.Equal("s2:/a:SecondaryPool/2.0", await secondaryAInterface.PingAsync(TestContext.Current.CancellationToken));
 	}
 
 	[Fact]
@@ -178,7 +178,7 @@ public sealed class DependencyInjectionTests {
 
 		await using var provider = services.BuildServiceProvider();
 		var api = provider.GetRequiredService<IHyperDiContract>();
-		Assert.StartsWith("new:/a:", await api.PingAsync(), StringComparison.Ordinal);
+		Assert.StartsWith("new:/a:", await api.PingAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
 	}
 
 	private sealed class StubMessageHandler(string prefix): HttpMessageHandler {

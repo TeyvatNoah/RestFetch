@@ -290,11 +290,11 @@ public sealed class LegacyGeneratorCoverageTests {
 		var observer = new RxObserver(v => firstReceived.TrySetResult(v));
 
 		var subscription = api.StreamStringsRx().Subscribe(observer);
-		Assert.Equal("first", await firstReceived.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal("first", await firstReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
 		subscription.Dispose();
-		await blockingStream.CancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-		await Task.Delay(50);
+		await blockingStream.CancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+		await Task.Delay(50, TestContext.Current.CancellationToken);
 
 		Assert.False(observer.Completed);
 		Assert.Null(observer.Error);

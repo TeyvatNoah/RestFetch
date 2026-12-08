@@ -90,13 +90,13 @@ public sealed class LegacyRuntimeCoverageTests {
 		var ctx = CreateContext();
 
 		using var strContent = await RequestBodySerializer.SystemString.Serialize("hello 中文", null, ctx, CancellationToken.None);
-		Assert.Equal("hello 中文", await strContent.ReadAsStringAsync());
+		Assert.Equal("hello 中文", await strContent.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
 		using var arrContent = await RequestBodySerializer.ByteArray.Serialize([1, 2, 3, 4], null, ctx, CancellationToken.None);
-		Assert.Equal([1, 2, 3, 4], await arrContent.ReadAsByteArrayAsync());
+		Assert.Equal([1, 2, 3, 4], await arrContent.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 
 		using var memContent = await RequestBodySerializer.ByteMemory.Serialize(new ReadOnlyMemory<byte>([9, 8, 7]), null, ctx, CancellationToken.None);
-		Assert.Equal([9, 8, 7], await memContent.ReadAsByteArrayAsync());
+		Assert.Equal([9, 8, 7], await memContent.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 
 		var formPairs = new KeyValuePair<string, string?>[] {
 			new("a b", "1+2&3"),
@@ -104,21 +104,21 @@ public sealed class LegacyRuntimeCoverageTests {
 		};
 		using var formContent = await RequestBodySerializer.Form.Serialize(formPairs, null, ctx, CancellationToken.None);
 		Assert.Equal("application/x-www-form-urlencoded", formContent.Headers.ContentType?.MediaType);
-		Assert.Equal("a%20b=1%2B2%263&empty=", await formContent.ReadAsStringAsync());
+		Assert.Equal("a%20b=1%2B2%263&empty=", await formContent.ReadAsStringAsync(TestContext.Current.CancellationToken));
 
 		using var bufferedAot = await RequestBodySerializer.JsonBuffered.Serialize(new TestUser(7, 18, "alice"), TestJsonContext.Default, ctx, CancellationToken.None);
 		Assert.IsType<ByteArrayContent>(bufferedAot);
 		Assert.Equal("application/json", bufferedAot.Headers.ContentType?.MediaType);
-		Assert.Contains("\"name\":\"alice\"", await bufferedAot.ReadAsStringAsync(), StringComparison.Ordinal);
+		Assert.Contains("\"name\":\"alice\"", await bufferedAot.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
 		using var bufferedReflect = await RequestBodySerializer.JsonBuffered.Serialize(new TestUser(8, 20, "bob"), null, ctx, CancellationToken.None);
 		Assert.IsType<ByteArrayContent>(bufferedReflect);
-		Assert.Contains("\"name\":\"bob\"", await bufferedReflect.ReadAsStringAsync(), StringComparison.Ordinal);
+		Assert.Contains("\"name\":\"bob\"", await bufferedReflect.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
 		using var rawStream = new MemoryStream([0xCA, 0xFE]);
 		using var octet = await RequestBodySerializer.OctetStream.Serialize(rawStream, null, ctx, CancellationToken.None);
 		Assert.Equal("application/octet-stream", octet.Headers.ContentType?.MediaType);
-		Assert.Equal([0xCA, 0xFE], await octet.ReadAsByteArrayAsync());
+		Assert.Equal([0xCA, 0xFE], await octet.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 	}
 
 	[Fact]
@@ -127,8 +127,8 @@ public sealed class LegacyRuntimeCoverageTests {
 		var f1 = Path.Combine(Path.GetTempPath(), $"rf-multi-1-{Guid.NewGuid():N}.txt");
 		var f2 = Path.Combine(Path.GetTempPath(), $"rf-multi-2-{Guid.NewGuid():N}.json");
 		try {
-			await File.WriteAllTextAsync(f1, "alpha");
-			await File.WriteAllTextAsync(f2, "{\"k\":1}");
+			await File.WriteAllTextAsync(f1, "alpha", TestContext.Current.CancellationToken);
+			await File.WriteAllTextAsync(f2, "{\"k\":1}", TestContext.Current.CancellationToken);
 
 			var infos = new[] {
 				new RestFetchFileInfo("doc", "a.txt", new FileInfo(f1), "text/plain"),
@@ -138,7 +138,7 @@ public sealed class LegacyRuntimeCoverageTests {
 			// 连续两次序列化(模拟重试)均应重新打开文件流并完整写出 Content-Type
 			for (var attempt = 0; attempt < 2; ++attempt) {
 				using var content = await RequestBodySerializer.MultipartFormData.Serialize(infos, null, ctx, CancellationToken.None);
-				var body = await content.ReadAsStringAsync();
+				var body = await content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 				Assert.Contains("name=doc", body, StringComparison.Ordinal);
 				Assert.Contains("filename=a.txt", body, StringComparison.Ordinal);
 				Assert.Contains("Content-Type: text/plain", body, StringComparison.Ordinal);
@@ -311,7 +311,7 @@ public sealed class LegacyRuntimeCoverageTests {
 		var sseBytes = Encoding.UTF8.GetBytes($"id: big-1\nevent: bulk\ndata: {bigPayload}\n\n");
 		using var trickle = new TrickleStream(sseBytes, maxChunkSize: 4096);
 		var list = new List<SseEvent>();
-		await foreach (var res in SseEventParser.ParseEventsAsync(trickle)) {
+		await foreach (var res in SseEventParser.ParseEventsAsync(trickle, TestContext.Current.CancellationToken)) {
 			Assert.True(res.IsSuccess);
 			list.Add(res.Value);
 		}

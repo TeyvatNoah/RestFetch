@@ -7,8 +7,10 @@
 		<!-- <Description>TODO</Description> -->
 
 		<!-- <TargetFrameworks>net11.0;netstandard2.1;</TargetFrameworks> -->
+		<OutputType>Exe</OutputType>
 		<IsPackable>false</IsPackable>
 		<IsTestProject>true</IsTestProject>
+		<UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <!-- 输出exe,dll文件名 -->
     <!-- <AssemblyName>$(Exefile)</AssemblyName> -->
 		<!-- 输出目录 -->
@@ -82,8 +84,6 @@
 		<PackageReference Include="Microsoft.Build.Framework" />
 		<PackageReference Include="Microsoft.Build.Utilities.Core" />
 		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-		<PackageReference Include="Microsoft.NET.Test.Sdk" />
-		<PackageReference Include="xunit" />
-		<PackageReference Include="xunit.runner.visualstudio" />
+		<PackageReference Include="xunit.v3" />
 	</ItemGroup>
 </Project>

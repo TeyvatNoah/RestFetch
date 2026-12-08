@@ -302,7 +302,7 @@ public sealed class OpenApiUnionTests {
 			Directory.CreateDirectory(tempRoot);
 			var specPath = Path.Combine(tempRoot, "union.yaml");
 			var outDir = Path.Combine(tempRoot, "out");
-			await File.WriteAllTextAsync(specPath, UnionSpecYaml, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, UnionSpecYaml, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var exit = await Program.RunAsync([
 				"generate",
@@ -334,16 +334,13 @@ public sealed class OpenApiUnionTests {
 		var trees = new List<SyntaxTree> {
 			// Hand-written partial companion WITHOUT BaseList placed FIRST to verify ModelExtractor
 			// still discovers the generated `: IRestFetchApi<ItemsApi>` declaration.
-			CSharpSyntaxTree.ParseText(
-				"""
+			CSharpSyntaxTree.ParseText("""
 				#nullable enable
 				namespace E2E.Unions;
 				[global::RestFetch.Header("User-Agent", "RestFetch-E2E")]
 				public sealed partial class ItemsApi;
-				""",
-				parseOptions,
-				path: "ItemsApi.Custom.cs"),
-			CSharpSyntaxTree.ParseText("global using System;", parseOptions, path: "GlobalUsings.g.cs")
+				""", parseOptions, path: "ItemsApi.Custom.cs", cancellationToken: TestContext.Current.CancellationToken),
+			CSharpSyntaxTree.ParseText("global using System;", parseOptions, path: "GlobalUsings.g.cs", cancellationToken: TestContext.Current.CancellationToken)
 		};
 		trees.AddRange(result.Files
 			.Select(f => CSharpSyntaxTree.ParseText(f.Content, parseOptions, path: f.RelativePath)));
@@ -365,7 +362,7 @@ public sealed class OpenApiUnionTests {
 					global::System.Threading.CancellationToken cancellationToken = default);
 			}
 			""";
-		trees.Add(CSharpSyntaxTree.ParseText(ExtraBodyApi, parseOptions, path: "ExtraBodyApi.RestFetch.g.cs"));
+		trees.Add(CSharpSyntaxTree.ParseText(ExtraBodyApi, parseOptions, path: "ExtraBodyApi.RestFetch.g.cs", cancellationToken: TestContext.Current.CancellationToken));
 
 		// Minimal stub for STJ-generated half of UnionShowcaseJsonContext
 		const string StjStub = """
@@ -378,7 +375,7 @@ public sealed class OpenApiUnionTests {
 				public override global::System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(global::System.Type type) => null;
 			}
 			""";
-		trees.Add(CSharpSyntaxTree.ParseText(StjStub, parseOptions, path: "UnionShowcaseJsonContext.StjStub.g.cs"));
+		trees.Add(CSharpSyntaxTree.ParseText(StjStub, parseOptions, path: "UnionShowcaseJsonContext.StjStub.g.cs", cancellationToken: TestContext.Current.CancellationToken));
 
 		var compilation = CSharpCompilation.Create(
 			assemblyName: "RestFetch.OpenApi.UnionE2E",
@@ -391,12 +388,11 @@ public sealed class OpenApiUnionTests {
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(
 			generators: [new RestFetchSourceGenerator().AsSourceGenerator()],
 			parseOptions: parseOptions);
-		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
+		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics, TestContext.Current.CancellationToken);
 
 		Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
 
-		var diagnostics = outputCompilation.GetDiagnostics()
-			.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+		var diagnostics = outputCompilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
 			.ToList();
 		Assert.True(
 			diagnostics.Count == 0,

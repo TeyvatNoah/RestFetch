@@ -491,8 +491,8 @@ public sealed class AuditReproTests {
 		var callTask = api.PostStreamWithBackoff(factory);
 
 		// 等到 OnRetry 被调用后短暂等待进入 200ms 退避窗口, 此时第 1 次尝试的 Stream 应当已经释放(ADR-0002)
-		await onRetryEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-		await Task.Delay(50);
+		await onRetryEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+		await Task.Delay(50, TestContext.Current.CancellationToken);
 		disposedDuringBackoff = factory.CreatedStreams.Count > 0 && factory.CreatedStreams[0].IsDisposed;
 
 		_ = await callTask;
@@ -507,7 +507,7 @@ public sealed class AuditReproTests {
 		using var api = AuditCoreApi.Create(proxy).Build();
 
 		// 设计文档 L1843: AttemptTimeout 覆盖 请求体转换 -> BeforeSend -> SendAsync -> AfterResponse
-		var ex = await Assert.ThrowsAsync<RestFetchTimeoutException>(() => api.GetWithSlowBeforeSend());
+		var ex = await Assert.ThrowsAsync<RestFetchTimeoutException>(() => api.GetWithSlowBeforeSend(TestContext.Current.CancellationToken));
 		Assert.True(ex.IsAttemptTimeout);
 	}
 
@@ -569,11 +569,11 @@ public sealed class AuditReproTests {
 		// 9999999999999999 是合法 long, 但超出 TimeSpan.FromMilliseconds 上限 (约 9.22e14 ms)
 		var sseBytes = Encoding.UTF8.GetBytes("retry: 9999999999999999\ndata: hello\n\n");
 		var pipe = new Pipe();
-		await pipe.Writer.WriteAsync(sseBytes);
+		await pipe.Writer.WriteAsync(sseBytes, TestContext.Current.CancellationToken);
 		await pipe.Writer.CompleteAsync();
 
 		var events = new List<SseEvent>();
-		await foreach (var item in SseEventParser.ParseEventsAsync<string, StringSseDataMapper>(pipe.Reader, default)) {
+		await foreach (var item in SseEventParser.ParseEventsAsync<string, StringSseDataMapper>(pipe.Reader, default, TestContext.Current.CancellationToken)) {
 			Assert.True(item.IsSuccess);
 			events.Add(new SseEvent(item.Value.Id, item.Value.Event, item.Value.Retry, item.Value.Data));
 		}
@@ -627,10 +627,10 @@ public sealed class AuditReproTests {
 		var observer = new AuditObserver<string>();
 		using var sub = api.ObserveWithCancellationToken(cts.Token).Subscribe(observer);
 
-		await Task.Delay(30);
+		await Task.Delay(30, TestContext.Current.CancellationToken);
 		cts.Cancel();
 
-		await requestCancelled.Task.WaitAsync(TimeSpan.FromMilliseconds(300));
+		await requestCancelled.Task.WaitAsync(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
 	}
 
 	[Fact]
@@ -672,7 +672,7 @@ public sealed class AuditReproTests {
 	[Fact]
 	public async Task Issue19aHyperRetryPredicateIsolatesNonTransportHookException() {
 		var shouldHandle = HyperRetryPredicate.CreateShouldHandle(null, HttpMethod.Get);
-		var rc = ResilienceContextPool.Shared.Get();
+		var rc = ResilienceContextPool.Shared.Get(TestContext.Current.CancellationToken);
 		try {
 			rc.Properties.Set(ResilienceHelper.AttemptStateKey, new AttemptExecutionState { InTransport = false });
 			var outcome = Outcome.FromException<HyperResponse>(new HttpRequestException("thrown in BeforeSend"));
@@ -708,7 +708,7 @@ public sealed class AuditReproTests {
 				}
 			} catch (OperationCanceledException) {
 			}
-		});
+		}, TestContext.Current.CancellationToken);
 
 		using var proxy = new HyperProxy(new HyperClientOptions {
 			HttpVersionMode = HyperHttpVersionMode.Http1Only,
@@ -728,7 +728,7 @@ public sealed class AuditReproTests {
 
 		Assert.NotNull(pipeline);
 
-		var rc = ResilienceContextPool.Shared.Get();
+		var rc = ResilienceContextPool.Shared.Get(TestContext.Current.CancellationToken);
 		try {
 			rc.Properties.Set(ResilienceHelper.AttemptStateKey, new AttemptExecutionState { InTransport = true });
 			var ctx = new ApiContext(
@@ -774,7 +774,7 @@ public sealed class AuditReproTests {
 		Assert.NotNull(resp.RequestMessage);
 		Assert.NotNull(resp.RequestMessage!.Content);
 		// 设计文档 L1629: 返回 HttpResponseMessage 时, 请求的 HttpRequestMessage 和 HttpContent 不应在方法结束前释放
-		var reqBody = await resp.RequestMessage.Content!.ReadAsStringAsync();
+		var reqBody = await resp.RequestMessage.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("hello-body", reqBody);
 	}
 
@@ -1075,10 +1075,10 @@ public sealed class AuditReproTests {
 
 		var observable = new AsyncEnumerableObservable<int>(ct => Iterate(ct, pumpStarted, pumpExited));
 		var sub = observable.Subscribe(new AuditNoOpObserver<int>());
-		Assert.True(pumpStarted.Wait(TimeSpan.FromSeconds(3)));
+		Assert.True(pumpStarted.Wait(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken));
 
-		var disposeTask = Task.Run(sub.Dispose);
-		await disposeTask.WaitAsync(TimeSpan.FromSeconds(3));
+		var disposeTask = Task.Run(sub.Dispose, TestContext.Current.CancellationToken);
+		await disposeTask.WaitAsync(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
 
 		static async IAsyncEnumerable<int> Iterate(
 			[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,

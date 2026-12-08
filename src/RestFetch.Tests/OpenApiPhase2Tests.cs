@@ -341,7 +341,7 @@ public sealed class OpenApiPhase2Tests {
 			Directory.CreateDirectory(tempRoot);
 			var specPath = Path.Combine(tempRoot, "p2.yaml");
 			var outDir = Path.Combine(tempRoot, "out");
-			await File.WriteAllTextAsync(specPath, Phase2PolymorphicAndStreamingYaml, Encoding.UTF8);
+			await File.WriteAllTextAsync(specPath, Phase2PolymorphicAndStreamingYaml, Encoding.UTF8, TestContext.Current.CancellationToken);
 
 			var exit = await Program.RunAsync([
 				"generate",
@@ -353,7 +353,7 @@ public sealed class OpenApiPhase2Tests {
 			]);
 
 			Assert.Equal(0, exit);
-			var shapesApi = await File.ReadAllTextAsync(Path.Combine(outDir, "Apis", "ShapesApi.RestFetch.g.cs"));
+			var shapesApi = await File.ReadAllTextAsync(Path.Combine(outDir, "Apis", "ShapesApi.RestFetch.g.cs"), TestContext.Current.CancellationToken);
 			Assert.Contains("ApiResponse<global::Cli.Phase2.Shape?>", shapesApi);
 		} finally {
 			if (Directory.Exists(tempRoot)) {

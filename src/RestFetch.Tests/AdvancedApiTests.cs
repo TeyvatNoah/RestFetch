@@ -204,7 +204,7 @@ public sealed class AdvancedApiTests {
 		});
 
 		using var api = AdvancedApi.Create(proxy).Build();
-		var user = await api.SignedWithRetry(3);
+		var user = await api.SignedWithRetry(3, TestContext.Current.CancellationToken);
 
 		Assert.NotNull(user);
 		Assert.Equal(7, user!.Id);
@@ -224,7 +224,7 @@ public sealed class AdvancedApiTests {
 			var proxy = new TrackingProxy((_, _, _) => Task.FromResult(JsonOk("{}")));
 			using var api = AdvancedApi.Create(proxy).Build();
 
-			await Assert.ThrowsAsync<HttpRequestException>(() => api.SignedWithRetry(1));
+			await Assert.ThrowsAsync<HttpRequestException>(() => api.SignedWithRetry(1, TestContext.Current.CancellationToken));
 			Assert.Equal(0, proxy.Calls);
 			Assert.Equal(1, CountingBeforeSendHook.CallCount);
 		} finally {
@@ -381,7 +381,7 @@ public sealed class AdvancedApiTests {
 		});
 
 		using var api = AdvancedApi.Create(proxy).Build();
-		var stream = api.StreamSse();
+		var stream = api.StreamSse(TestContext.Current.CancellationToken);
 
 		var received = new List<int>();
 		await foreach (var ev in stream.ConfigureAwait(false)) {
@@ -415,12 +415,12 @@ public sealed class AdvancedApiTests {
 		using var api = AdvancedApi.Create(proxy).Build();
 
 		// 第一次尝试超时 -> 重试 -> 第二次成功
-		var res = await api.SlowWithAttemptTimeout();
+		var res = await api.SlowWithAttemptTimeout(TestContext.Current.CancellationToken);
 		Assert.Equal("fast", res);
 		Assert.Equal(2, calls);
 
 		// TotalTimeout 耗尽 -> 包装为 RestFetchTimeoutException(IsAttemptTimeout = false)
-		var timeoutEx = await Assert.ThrowsAsync<RestFetchTimeoutException>(() => api.SlowWithTotalTimeout());
+		var timeoutEx = await Assert.ThrowsAsync<RestFetchTimeoutException>(() => api.SlowWithTotalTimeout(TestContext.Current.CancellationToken));
 		Assert.False(timeoutEx.IsAttemptTimeout);
 	}
 
@@ -469,7 +469,7 @@ public sealed class AdvancedApiTests {
 			using var api = AdvancedApi.Create(proxy).Build();
 			var received = new List<int>();
 			await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(async () => {
-				await foreach (var ev in api.StreamSse().ConfigureAwait(false)) {
+				await foreach (var ev in api.StreamSse(TestContext.Current.CancellationToken).ConfigureAwait(false)) {
 					received.Add(ev.Data!.Id);
 				}
 			});
@@ -502,14 +502,14 @@ public sealed class AdvancedApiTests {
 			onCompleted: () => tcs.TrySetResult());
 
 		using var sub = api.ObserveSse().Subscribe(observer);
-		await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 		Assert.Equal([10, 20], items);
 	}
 
 	[Fact]
 	public async Task MultipartUploadSendsFileInfoFieldNameAndContent() {
 		var tempPath = Path.Combine(Path.GetTempPath(), $"rf_test_{Guid.NewGuid():N}.txt");
-		await File.WriteAllTextAsync(tempPath, "multipart-body-content");
+		await File.WriteAllTextAsync(tempPath, "multipart-body-content", TestContext.Current.CancellationToken);
 		try {
 			string? capturedBody = null;
 			string? capturedMediaType = null;

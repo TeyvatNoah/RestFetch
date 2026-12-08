@@ -71,12 +71,12 @@ public sealed partial class ImpersonateTestApi: IImpersonateTestContract, IRestF
 }
 
 [Trait("Category", "Native")]
-public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable {
+public sealed class ImpersonateTransportTests: IAsyncLifetime {
 	private ImpersonateLoopbackServer _server = null!;
 	private ImpersonateProxy _chromeProxy = null!;
 	private ImpersonateTestApi _api = null!;
 
-	public Task InitializeAsync() {
+	public ValueTask InitializeAsync() {
 		_server = new ImpersonateLoopbackServer();
 		_server.Start();
 		_chromeProxy = new ImpersonateProxy(new ImpersonateClientOptions {
@@ -88,10 +88,8 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 			BaseAddress = _server.BaseAddress
 		};
 		_api = ImpersonateTestApi.Create(sharedClient: true, _chromeProxy).Build();
-		return Task.CompletedTask;
+		return ValueTask.CompletedTask;
 	}
-
-	async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
 
 	public async ValueTask DisposeAsync() {
 		_api.Dispose();
@@ -101,7 +99,7 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 
 	[Fact]
 	public async Task EmulatedChromeAndFirefoxProfilesEmitAuthenticBrowserHeaders() {
-		var chromeHeaders = await _api.EchoFingerprintHeadersAsync();
+		var chromeHeaders = await _api.EchoFingerprintHeadersAsync(TestContext.Current.CancellationToken);
 		Assert.Contains("Chrome/", chromeHeaders, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains("Windows", chromeHeaders, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains("sec-ch-ua:", chromeHeaders, StringComparison.OrdinalIgnoreCase);
@@ -114,7 +112,7 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 			BaseAddress = _server.BaseAddress
 		};
 		using var firefoxApi = ImpersonateTestApi.Create(sharedClient: true, firefoxProxy).Build();
-		var firefoxHeaders = await firefoxApi.EchoFingerprintHeadersAsync();
+		var firefoxHeaders = await firefoxApi.EchoFingerprintHeadersAsync(TestContext.Current.CancellationToken);
 		Assert.Contains("Firefox/", firefoxHeaders, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains("Linux", firefoxHeaders, StringComparison.OrdinalIgnoreCase);
 		Assert.DoesNotContain("sec-ch-ua:", firefoxHeaders, StringComparison.OrdinalIgnoreCase);
@@ -122,30 +120,30 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 
 	[Fact]
 	public async Task ZeroBoilerplateJsonCookieStoreGzipRedirectRetryAndSseWork() {
-		var user = await _api.GetUserAsync(42);
+		var user = await _api.GetUserAsync(42, TestContext.Current.CancellationToken);
 		Assert.Equal(42, user.Id);
 		Assert.Equal("User-42", user.Name);
 
-		var created = await _api.CreateUserAsync(new ImpersonateTestUser(7, "Grace"));
+		var created = await _api.CreateUserAsync(new ImpersonateTestUser(7, "Grace"), TestContext.Current.CancellationToken);
 		Assert.Equal(7, created.Id);
 		Assert.Equal("Grace", created.Name);
 
 		// Cookie store persists Set-Cookie across requests
-		Assert.Equal("cookie-set", await _api.SetCookieAsync());
-		Assert.Contains("sid=rf-imp-42", await _api.CheckCookieAsync(), StringComparison.Ordinal);
+		Assert.Equal("cookie-set", await _api.SetCookieAsync(TestContext.Current.CancellationToken));
+		Assert.Contains("sid=rf-imp-42", await _api.CheckCookieAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
-		var gz = await _api.GetGzipAsync();
+		var gz = await _api.GetGzipAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("GzipImp", gz.Name);
 
-		var redir = await _api.GetRedirectedAsync();
+		var redir = await _api.GetRedirectedAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(42, redir.Id);
 
 		_server.ResetFlaky();
-		var recovered = await _api.GetFlakyAsync();
+		var recovered = await _api.GetFlakyAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("Recovered", recovered.Name);
 
 		var events = new List<SseEvent<ImpersonateTestUser>>();
-		await foreach (var ev in _api.StreamSseAsync()) {
+		await foreach (var ev in _api.StreamSseAsync(TestContext.Current.CancellationToken)) {
 			events.Add(ev);
 		}
 		Assert.Equal(2, events.Count);
@@ -198,7 +196,7 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 				BaseAddress = $"https://127.0.0.1:{tlsPort}"
 			};
 			using var tlsApi = ImpersonateTestApi.Create(sharedClient: true, tlsProxy).Build();
-			var user = await tlsApi.GetUserAsync(888);
+			var user = await tlsApi.GetUserAsync(888, TestContext.Current.CancellationToken);
 			Assert.Equal(888, user.Id);
 			Assert.Equal("BoringSslTls", user.Name);
 			await serverTask;
@@ -235,8 +233,8 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime, IAsyncDisposable 
 		Assert.Same(defaultApi, defaultImpl);
 		Assert.NotSame(defaultApi, ffApi);
 
-		Assert.Contains("Chrome/", await defaultApi.EchoFingerprintHeadersAsync(), StringComparison.OrdinalIgnoreCase);
-		Assert.Contains("Firefox/", await ffApi.EchoFingerprintHeadersAsync(), StringComparison.OrdinalIgnoreCase);
+		Assert.Contains("Chrome/", await defaultApi.EchoFingerprintHeadersAsync(TestContext.Current.CancellationToken), StringComparison.OrdinalIgnoreCase);
+		Assert.Contains("Firefox/", await ffApi.EchoFingerprintHeadersAsync(TestContext.Current.CancellationToken), StringComparison.OrdinalIgnoreCase);
 	}
 
 	[Fact]

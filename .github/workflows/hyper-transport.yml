@@ -200,4 +200,4 @@ jobs:
           ls -lh "native/restfetch-hyper/target/release/${{ matrix.lib }}"
 
       - name: Run Hyper Transport Integration Tests (${{ matrix.rid }})
-        run: dotnet test -c Release -p:RestoreLockedMode=false --filter "FullyQualifiedName~HyperTransport" src/RestFetch.Tests/RestFetch.Tests.csproj
+        run: dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release -p:RestoreLockedMode=false --filter "FullyQualifiedName~HyperTransport"
