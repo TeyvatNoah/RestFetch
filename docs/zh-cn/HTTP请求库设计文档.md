@@ -15,7 +15,7 @@
 
 
  ### OpenAPI 支持
- DONE 已落地 `RestFetch.OpenApi`（编译前置 MSBuild Task + 纯内存代码生成引擎）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具），详见 `src/RestFetch.OpenApi/README.md` 与 `docs/OpenApi-Edge-Cases-and-Pitfalls.md`。
+ DONE 已落地 `RestFetch.OpenApi`（编译前置 MSBuild Task + 纯内存代码生成引擎）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具），详见 `src/RestFetch.OpenApi/README.md` 与 `docs/zh-cn/OpenApi-Edge-Cases-and-Pitfalls.md`。
 
 
  ## API 设计
@@ -1609,7 +1609,7 @@ public interface IStreamFactory {
  只接受引用类型的 `IDisposable` 资源(`where T : class, IDisposable`): 注册 `struct` 资源会被装箱, 之后释放的是那个副本, 等于静默泄漏, 所以干脆不提供入口
  只接受 `IDisposable`, 不接受 `IAsyncDisposable`: 两个释放点(退避前的尝试作用域清理, 请求方法末尾)都处在同步上下文, 对纯 `IAsyncDisposable` 只能 sync-over-async, 在 AOT/受限线程池下会死锁. 需要异步释放的资源应当由 Hook 内部 `await using` 自行管理
  内部为内联 4 个槽位加溢出 `List<IDisposable>?`, 常见情况下除 `ResourceManager` 自身外零分配; 释放顺序为 LIFO(反向), 因为后注册的资源通常依赖先注册的资源(`HttpContent` 依赖 `Stream`)
- 不池化: 它可能被 Hook 捕获, 也可能活到 `IAsyncEnumerable<T>` 的迭代期, 不存在安全归还点(同 `ApiContext`, 见 `docs/adr/0003-do-not-pool-api-context.md`). `ApiContext` 与 `ResourceManager` 是每次请求仅有的两个分配, 其余路径(含 Retry)应当零分配, 这条是性能基线
+ 不池化: 它可能被 Hook 捕获, 也可能活到 `IAsyncEnumerable<T>` 的迭代期, 不存在安全归还点(同 `ApiContext`, 见 `docs/zh-cn/adr/0003-do-not-pool-api-context.md`). `ApiContext` 与 `ResourceManager` 是每次请求仅有的两个分配, 其余路径(含 Retry)应当零分配, 这条是性能基线
  清理时的异常策略: 某个 `Dispose()` 抛异常不中断后续释放; 若当前已在异常路径上则吞掉它(不聚合, 不塞 `Exception.Data`, `IOnError` 也只看到原始异常), 若当前是正常返回路径则抛出第一个 `Dispose()` 异常. 这是全库唯一静默丢弃异常的地方
  `Promote` 只作为给 Hook 的运行时 API(再注册进请求作用域, 不从尝试作用域移除, 重复释放由幂等契约兜底), 生成代码不使用它: 所有权归属在编译期已按重放方式确定
 
@@ -1634,7 +1634,7 @@ public interface IStreamFactory {
 
  ### `ApiContext`
  `ApiContext` 作为贯穿整个请求生命周期的对象, 包含一些请求 ID, 接口组的类型名, 请求方法名, URL, Headers 等信息. 原则上 `ApiContext` 的身份与只读元数据字段均是 `readonly` 的, 仅允许 `Url` 与 `Headers` 在 `BeforeSend` 中修改(用于签名追加、动态鉴权/追踪头注入等), 其他部分则都是 `readonly`.
- 因为它并不是很大, 且只会在请求方法内被使用, 所以曾考虑实现为 `struct`, 但由于它会逃逸进 Polly 的 `ResilienceContext.Properties`、被 Hook 捕获、并活到 `IAsyncEnumerable<T>` 的迭代期, 不存在安全归还点, 所以最终实现为 `class`(见 `docs/adr/0003-do-not-pool-api-context.md`)
+ 因为它并不是很大, 且只会在请求方法内被使用, 所以曾考虑实现为 `struct`, 但由于它会逃逸进 Polly 的 `ResilienceContext.Properties`、被 Hook 捕获、并活到 `IAsyncEnumerable<T>` 的迭代期, 不存在安全归还点, 所以最终实现为 `class`(见 `docs/zh-cn/adr/0003-do-not-pool-api-context.md`)
  ```csharp
  public sealed class ApiContext(
  	RequestId id,
@@ -1875,7 +1875,7 @@ public interface IStreamFactory {
  手写 pipeline(`AddResiliencePipeline`/`AddResiliencePipelineFor`)与 `Retry`/`Timeout` 配置是互斥的: 同一种子上两者同时存在时在 `Build()` 抛异常, 不允许静默忽略其中一方, 否则默认的 `ShouldHandle` 判定已在用户无感知的情况下失效
 
  ##### 实现细节
- 构建 Polly 的 pipeline 不应当每次请求都执行, 而应当缓存起来: 在 `Build()` 时按**每个请求方法声明的编译期独立序号**把 pipeline 构建进槽位数组, 热路径是常量数组下标访问加一次引用读取, 没有字符串哈希. 因此同名重载的编译期 `[Retry]`/`[Timeout]`/`HttpMethod`/`Predicate`/`OnRetry` 各自独立、互不污染; 而运行时 `AddRetryFor(nameof(X), ...)` / `AddTimeoutFor(nameof(X), ...)` 仍以方法名为键, 在 `Build()` 时广播应用到名为 `X` 的全部重载槽位(详见修订后的 `docs/adr/0001-pipeline-cache-key-is-request-method-name.md`), 对存在同名重载的接口组方法仍发出警告级诊断提示运行时配置将作用于全部同名重载.
+ 构建 Polly 的 pipeline 不应当每次请求都执行, 而应当缓存起来: 在 `Build()` 时按**每个请求方法声明的编译期独立序号**把 pipeline 构建进槽位数组, 热路径是常量数组下标访问加一次引用读取, 没有字符串哈希. 因此同名重载的编译期 `[Retry]`/`[Timeout]`/`HttpMethod`/`Predicate`/`OnRetry` 各自独立、互不污染; 而运行时 `AddRetryFor(nameof(X), ...)` / `AddTimeoutFor(nameof(X), ...)` 仍以方法名为键, 在 `Build()` 时广播应用到名为 `X` 的全部重载槽位(详见修订后的 `docs/zh-cn/adr/0001-pipeline-cache-key-is-request-method-name.md`), 对存在同名重载的接口组方法仍发出警告级诊断提示运行时配置将作用于全部同名重载.
  槽位数组、`nameof` 到下标的方法名映射表以及所有已冻结的配置项一起打包进一个不可变的配置对象(`sealed class BuiltConfig`), 通过 `private BuiltConfig? _config` 单字段发布: 写侧 `Volatile.Write(ref _config, cfg)`, 读侧 `Volatile.Read(ref _config)`. 不用 `bool _isBuilt` 加独立数组字段, 因为那也是两个 store, ECMA-335 允许 `_isBuilt = true` 先于数组元素对别的线程可见(x86 上侥幸不会, ARM64 上会), 单引用发布把可见性问题降成原子引用问题
  所有方法(包括泛型方法)的槽位都在 `Build()` 内一次性填满: 因为 `IRetryPredicate.CreateShouldHandle` 已去除 `<TRequestBody>` 与 `body` 参数, pipeline 构建完全与泛型方法单态化无关, 热路径彻底消除运行期懒构建、CAS 竞争以及丢弃重复构建 pipeline 的风险(对将来扩展 `CircuitBreaker` 等持状态策略也无泄漏隐患, 详见修订后的 ADR `0001`).
  `Build()` 是幂等的: 已经构建过则直接返回同一个实例, 并发调用由 `Interlocked.CompareExchange` 收敛; 未调用 `Build()` 而调用请求方法时抛 `InvalidOperationException`(而不是 `Debug.Assert`, 后者在 Release 下被剥掉, 会让"忘了 Build"退化成 `NullReferenceException` 或静默按零配置路径发送)
@@ -2004,7 +2004,7 @@ public interface IStreamFactory {
  		}
  	}
  
- 	// 异常构造与抛出统一交给 ThrowHelper (见 docs/Style-Conventions.md): 热路径不再出现 throw new
+ 	// 异常构造与抛出统一交给 ThrowHelper (见 docs/zh-cn/Style-Conventions.md): 热路径不再出现 throw new
  }
  ```
  `CreateShouldHandle` 在 `Build()` 时一次性执行, 返回的 lambda 建议始终实现为 `static`, 不捕获可变请求状态; 如果在回调里需要 `ApiContext`, 可从 `args.Context.Properties` 通过 `ApiContextKey` 取得. 此过程应当尽可能简单且不要抛出异常.
@@ -2048,7 +2048,7 @@ public interface IStreamFactory {
 
 
  ### OpenAPI
- DONE 已通过 `RestFetch.OpenApi`（编译前置 MSBuild 增量任务）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具）完整落地，详见 `docs/adr/0012-openapi-precompilation-codegen.md` 与 `docs/OpenApi-Edge-Cases-and-Pitfalls.md`。
+ DONE 已通过 `RestFetch.OpenApi`（编译前置 MSBuild 增量任务）与 `RestFetch.OpenApi.Cli`（`rfapi` 多平台 Native AOT 工具）完整落地，详见 `docs/zh-cn/adr/0012-openapi-precompilation-codegen.md` 与 `docs/zh-cn/OpenApi-Edge-Cases-and-Pitfalls.md`。
 
 
  ### 其他功能需求和决策考量

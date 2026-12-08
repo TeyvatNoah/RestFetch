@@ -13,17 +13,17 @@
 
 ### 1.0 `Microsoft.OpenApi` v3（3.11.1）与 v1/v2 的破坏性差异与 YAML / BOM 探测
 - **YAML 读取器需显式注册**：`Microsoft.OpenApi` v3 不再默认内置 YAML 解析，必须额外引入 `Microsoft.OpenApi.YamlReader` 并在 `OpenApiReaderSettings` 上显式调用 `readerSettings.AddYamlReader()`；同时 `OpenApiDocument.Load(stream, format, settings)` 需要传入 `"json"` 或 `"yaml"`。
-- **UTF-8 BOM 干扰格式探测**：带 BOM（`0xEF 0xBB 0xBF`）的 JSON 规范若直接看首字节会被误判为 YAML；[OpenApiCodeGenerator.cs](../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 的 `DetectFormat` 必须先跳过 UTF-8 BOM 及前导空白，再判断首个有效字节是否为 `'{'`。
+- **UTF-8 BOM 干扰格式探测**：带 BOM（`0xEF 0xBB 0xBF`）的 JSON 规范若直接看首字节会被误判为 YAML；[OpenApiCodeGenerator.cs](../../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 的 `DetectFormat` 必须先跳过 UTF-8 BOM 及前导空白，再判断首个有效字节是否为 `'{'`。
 - **`JsonSchemaType` 位掩码与 `OpenApiSchemaReference`**：v3 移除了旧版字符串 `Type` 与 `bool Nullable`，改为 `JsonSchemaType` 位标志（`Null` 作为独立 bit，需用 `(t & JsonSchemaType.Null) != 0` 与 `t & ~JsonSchemaType.Null` 分离可空性与核心类型）；组件引用不再是带 `Reference` 属性的普通 `OpenApiSchema`，而是独立的 `OpenApiSchemaReference`（通过 `schemaRef.Reference.Id` 定位组件键、`schemaRef.Target` 访问解析目标）。
 
 ### 1.1 真实规范自带非致命 OpenAPI Lint 校验错误
 - **现象**：GitHub `api.github.com.json` 存在 3 条 OpenAPI 校验违例（如 `discriminator` 属性未写入 `required`、两条路径签名冲突）；OpenAI `openapi.yaml` 存在 `$recursiveAnchor` / `min_items` 等非标准字段。`Microsoft.OpenApi` 虽然已成功产出完整 `OpenApiDocument`，但仍会向 `readResult.Diagnostic.Errors` 写入条目；原先将其一律作为致命 `RFOPEN001` Error，导致直接中止生成。
-- **方案**：在 [OpenApiCodeGenerator.cs](../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 中判定 `hasUsableDocument`（`Document` 非空且含 `Paths` / `Components.Schemas` / `Info.Title`）。文档可用时，将 `readResult.Diagnostic.Errors` 降级为 `RFOPEN001` **Warning**（常规构建放行，`--strict` / `Strict="true"` 仍严格拦截）；真正损坏无法解析的文档维持致命 **Error** 且不写盘。
+- **方案**：在 [OpenApiCodeGenerator.cs](../../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 中判定 `hasUsableDocument`（`Document` 非空且含 `Paths` / `Components.Schemas` / `Info.Title`）。文档可用时，将 `readResult.Diagnostic.Errors` 降级为 `RFOPEN001` **Warning**（常规构建放行，`--strict` / `Strict="true"` 仍严格拦截）；真正损坏无法解析的文档维持致命 **Error** 且不写盘。
 - **回归测试**：`OpenApiUnionTests.GenerateDowngradesNonFatalOpenApiSpecLintErrorsToWarningsWhenDocumentIsUsable`。
 
 ### 1.2 路由模板占位符与 `parameters` 失配（`RF0012`）
 - **现象**：OpenAI `CertificatesApi` 在路由模板中写了 `/organization/certificates/{certificate_id}` 与 `/organization/projects/{project_id}/certificates`，但在 `parameters` 中要么漏声明对应路径参数，要么将 `certificate_id` 误拼成 `cert_id`。生成出的 `[Param("cert_id")]` 会触发 `RestFetch.SourceGenerator` 的 `RF0012` 编译错误。
-- **方案**：[OperationMapper.cs](../src/RestFetch.OpenApi/OperationMapper.cs) 先从 `routeTemplate` 提取有序 `{placeholder}` 集合：
+- **方案**：[OperationMapper.cs](../../src/RestFetch.OpenApi/OperationMapper.cs) 先从 `routeTemplate` 提取有序 `{placeholder}` 集合：
   1. 声明了 `in: path` 但未出现在 `routeTemplate` 中的孤立参数直接跳过并发 Warning；
   2. `routeTemplate` 中存在但规范漏声明的占位符自动补齐必填 `string` 类型的 `[Param("<placeholder>")]`。
 - **回归测试**：`OpenApiUnionTests.GenerateSynthesizesMissingPathParamsSkipsOrphanPathParamsAndUnwrapsSingleBranchUnions`。
@@ -78,7 +78,7 @@
 
 ### 2.1 STJ 合成包装属性名撞车（`SYSLIB1031` → 运行期 `NotSupportedException`）
 - **现象**：GitHub 规范同时存在 `repository`（含可空枚举属性 `RepositoryMergeCommitMessage?`）与 `nullable-repository`（含同名枚举 `NullableRepositoryMergeCommitMessage`）。STJ 源生成器默认将 `Nullable<RepositoryMergeCommitMessage>` 的上下文属性命名为 `NullableRepositoryMergeCommitMessage`，与后者撞车并报 `SYSLIB1031`；**更重要的是 STJ 会跳过第二个类型的元数据生成，导致运行期在零反射 AOT 模式下直接抛出 `NotSupportedException`！**
-- **方案**：[OpenApiCodeGenerator.cs](../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 在生成 `JsonSerializerContext` 前扫描全部生成类型：凡是简单名匹配 `Nullable<ValueType>`、`List<T>`、`IReadOnlyList<T>`、`DictionaryString<T>` 的类型，自动附加显式 `[JsonSerializable(typeof(...), TypeInfoPropertyName = "<Name>Type")]`（即使在 `IncludeUnusedSchemas = false` 模式下也会为传递命中的撞车类型补齐该特性），彻底清零 `SYSLIB1031` 与运行期异常。
+- **方案**：[OpenApiCodeGenerator.cs](../../src/RestFetch.OpenApi/OpenApiCodeGenerator.cs) 在生成 `JsonSerializerContext` 前扫描全部生成类型：凡是简单名匹配 `Nullable<ValueType>`、`List<T>`、`IReadOnlyList<T>`、`DictionaryString<T>` 的类型，自动附加显式 `[JsonSerializable(typeof(...), TypeInfoPropertyName = "<Name>Type")]`（即使在 `IncludeUnusedSchemas = false` 模式下也会为传递命中的撞车类型补齐该特性），彻底清零 `SYSLIB1031` 与运行期异常。
 - **回归测试**：`OpenApiUnionTests.GenerateDisambiguatesStjNullableWrapperPropertyCollisionsWithTypeInfoPropertyName`。
 
 ### 2.2 C# 15 `union` + `JsonUnionTypeStructuralClassifier` 的 3 类硬约束（`SYSLIB1227` / 运行期 `NotSupportedException`）
@@ -89,7 +89,7 @@
      - **同 JSON 标量/集合 Token 冲突**：如 `integer | number`（同为 `Number`）、`string | uuid`（同为 `String`）、`Array<A> | Array<B>`（同为 `Array`）。
      - **对象结构遮蔽**：实测 `JsonUnionTypeStructuralClassifier.ValidatePocoObjectCases` 的精确规则为——对任意两个 POCO 分支 $(A, B)$，若 $P(A) \subseteq P(B)$ 且 $R(B) \subseteq P(A)$（其中 $P$ 为可识别 JSON 属性名集合，$R$ 为 `required` 属性集合），则 $B$ 完全遮蔽 $A$，构造 `JsonTypeInfo` 时直接抛 `NotSupportedException`；同时若任一对象分支含 `[JsonExtensionData]` 或为 `Dictionary<string, T>`，也无法与另一对象区分。
      - **带 `[JsonConverter]` 的字符串枚举**（GitHub `GistsCreateRequest.public: oneOf [bool, enum["true","false"]]`）：STJ 分析器无法静态限定带自定义 `JsonConverter`（含 `JsonStringEnumConverter<T>`）的 JSON Token 类型，会触发 `SYSLIB1227`；整型枚举（无自定义 Converter）则可安全归类为 `Number`。
-- **方案**：[SchemaResolver.cs](../src/RestFetch.OpenApi/SchemaResolver.cs) 的 `TryValidateUnionCases` + `HasStructuralShadowing` 在代码生成期精确镜像 STJ 的运行时判别定理，满足条件才发射 C# 15 `union`，否则输出带具体原因的 `RFOPEN002` 并降级为 `JsonNode`。
+- **方案**：[SchemaResolver.cs](../../src/RestFetch.OpenApi/SchemaResolver.cs) 的 `TryValidateUnionCases` + `HasStructuralShadowing` 在代码生成期精确镜像 STJ 的运行时判别定理，满足条件才发射 C# 15 `union`，否则输出带具体原因的 `RFOPEN002` 并降级为 `JsonNode`。
 - **回归测试**：`OpenApiUnionTests.GenerateMapsUntaggedUnionsAndMultiTypeSchemasToCSharp15Unions`、`GenerateFallsBackToJsonNodeWithRFOPEN002ForAmbiguousOrShadowedUnions`、`GenerateFallsBackToJsonNodeForUnionContainingStringEnum`。
 
 ### 2.3 多态重复 Discriminator 值（`SYSLIB1242`）
@@ -106,7 +106,7 @@
   1. 在静态字段上标注 `[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(JsonSerializer))]` 会迫使 ILLink 在所有 Native AOT 应用中保留 `JsonSerializer` 的完整反射树，且静态构造会提前分配 `JavaScriptEncoder` 与 12 个 Converter。
   2. `JsonSerializerOptions.Encoder` **运行期完全支持源生成与 Native AOT**（仅 `[JsonSourceGenerationOptions]` 特性语法不支持 `Encoder` 属性）；若不在 AOT 默认选项中设置 CJK `Encoder`，中文字符会被转义为 `\u4E2D\u6587`。
   3. 当默认选项从单个 `DefaultOptions` 拆分为 `RequestBodySerializer.DefaultAotOptions` 与 `ResponseBodyDeserializer.DefaultAotOptions` 后，`JsonOptionsCache` 必须分别为二者维护单层 `ConditionalWeakTable<JsonSerializerContext, JsonSerializerOptions>` 快速路径，避免 80% 热路径退化为双层 CWT 查找。
-- **方案**：移除 `[DynamicDependency]`，将反射配置收敛到嵌套类 `ReflectionDefaults` 并以 `JsonSerializer.IsReflectionEnabledByDefault`（裁剪期常量开关）保护，使其在 Native AOT 中被完全死代码消除；[JsonOptionsCache.cs](../src/RestFetch.Core/JsonOptionsCache.cs) 提供 `GetForDefaultSerializer` / `GetForDefaultDeserializer` 单层快速路径。
+- **方案**：移除 `[DynamicDependency]`，将反射配置收敛到嵌套类 `ReflectionDefaults` 并以 `JsonSerializer.IsReflectionEnabledByDefault`（裁剪期常量开关）保护，使其在 Native AOT 中被完全死代码消除；[JsonOptionsCache.cs](../../src/RestFetch.Core/JsonOptionsCache.cs) 提供 `GetForDefaultSerializer` / `GetForDefaultDeserializer` 单层快速路径。
 
 ---
 
@@ -114,7 +114,7 @@
 
 ### 3.1 手写 `partial class FooApi;` 伴随文件排在首位导致 API 组被静默跳过
 - **现象**：用户按推荐做法在手写文件 `ReposApi.Custom.cs` 中添加 `[Header("User-Agent", ...)] public sealed partial class ReposApi;`（未重复写 `: IRestFetchApi<ReposApi>`）。当该文件在编译列表里排在生成文件 `ReposApi.RestFetch.g.cs` 之前时，`IsCandidateType` 跳过无 `BaseList` 的手写声明，而 `Extract` 处理生成声明时又检查 `typeSymbol.DeclaringSyntaxReferences.FirstOrDefault()`，命中了手写声明从而直接返回 `null`——整个 API 组被静默跳过，导致 `CS8795` / `CS0535`。
-- **方案**：[ModelExtractor.cs](../src/RestFetch.SourceGenerator/ModelExtractor.cs) 改为查找 `DeclaringSyntaxReferences` 中**第一个带 `BaseList` 的候选声明**作为唯一提取锚点。
+- **方案**：[ModelExtractor.cs](../../src/RestFetch.SourceGenerator/ModelExtractor.cs) 改为查找 `DeclaringSyntaxReferences` 中**第一个带 `BaseList` 的候选声明**作为唯一提取锚点。
 - **回归测试**：`OpenApiUnionTests.GeneratedCSharp15UnionsCompileCleanlyWithRestFetchSourceGenerator`（刻意将无基类的 `ItemsApi.Custom.cs` 置于语法树首位）。
 
 ### 3.2 `[Body]` 抽象类型 `RF0010` 放行多态基类与 `JsonNode`
@@ -125,7 +125,7 @@
 - **现象**：
   1. 可选的 C# 15 `union?` 请求体（值类型 `Nullable<TUnion>`）在生成代码 `if (body is not null) { Serialize<TUnion>(body, ...); }` 中，由于 `is not null` 不拆包 `Nullable<T>`，触发 `CS1503`，并进一步导致外层 Polly `ExecuteAsync(async (__pollyCtx) => ...)` 重载推导错选 `CancellationToken` 重载，级联出大量 `CS1061`。
   2. **更隐蔽的 C# 15 陷阱**：若改成 `if (body is { } __bodyVal)`，在 C# 15 中对 `Nullable<TUnion>` 做 `{ }` 模式匹配不仅会拆掉 `Nullable<T>`，还会**继续拆包 `union.Value`**，把 `__bodyVal` 推导成 `object` 而非 `TUnion`！
-- **方案**：`BodyParamSpec` 显式区分 `IsNullableValueType`；在 [MethodEmitter.cs](../src/RestFetch.SourceGenerator/MethodEmitter.cs) 中对可空值类型统一发射 `if (body.HasValue) { ... Serialize<T>(body.Value, ...); }`，对引用类型保持 `if (body is not null)`。
+- **方案**：`BodyParamSpec` 显式区分 `IsNullableValueType`；在 [MethodEmitter.cs](../../src/RestFetch.SourceGenerator/MethodEmitter.cs) 中对可空值类型统一发射 `if (body.HasValue) { ... Serialize<T>(body.Value, ...); }`，对引用类型保持 `if (body is not null)`。
 
 ---
 

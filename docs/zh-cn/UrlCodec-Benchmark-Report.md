@@ -1,7 +1,7 @@
 # URL Encode / Decode 性能与语义对比基准测试报告
 
 > **测试日期**：2026-11-28  
-> **基准代码**：[UrlCodecBenchmarks.cs](../src/Benchmark/UrlCodecBenchmarks.cs)、[NodeURL.cs](../src/Benchmark/NodeURL.cs)、[BunURL.cs](../src/Benchmark/BunURL.cs)  
+> **基准代码**：[UrlCodecBenchmarks.cs](../../src/Benchmark/UrlCodecBenchmarks.cs)、[NodeURL.cs](../../src/Benchmark/NodeURL.cs)、[BunURL.cs](../../src/Benchmark/BunURL.cs)  
 > **适用组件**：`RestFetch.WebUtilities`（`IURLEncoder`、`UrlHelper`、`QueryString`、`FastQueryString`）
 
 ---
@@ -152,11 +152,11 @@ Baseline：`UrlEncoderDefault`（`UrlEncoder.Default.Encode`）
 
 综合性能、内存分配、RFC 3986 语义一致性、Span 支持与 Native AOT 友好度，`IURLEncoder` 与 `UrlHelper`（由 `QueryString` 和 `FastQueryString` 共同使用）最终选型如下：
 
-1. **Encode**：选定 **`UrlEncoder.Default.Encode`**（[UrlHelper.cs](../src/RestFetch.WebUtilities/UrlHelper.cs)、[IURLEncoder.cs](../src/RestFetch.WebUtilities/IURLEncoder.cs)）。
+1. **Encode**：选定 **`UrlEncoder.Default.Encode`**（[UrlHelper.cs](../../src/RestFetch.WebUtilities/UrlHelper.cs)、[IURLEncoder.cs](../../src/RestFetch.WebUtilities/IURLEncoder.cs)）。
    - `string` 重载直接调用 `UrlEncoder.Default.Encode(str)`。
-   - `ReadOnlySpan<char>` 重载及源生成器零分配路径 `QueryStringBuilderWriter.AppendEncoded`（[IQueryStringAppender.cs](../src/RestFetch.WebUtilities/IQueryStringAppender.cs)）增加 `SearchValues<char>` SIMD 快速判断（纯安全字符零编码直写）+ `stackalloc char[256]` 栈上缓冲。
-   - **顺带修复隐藏 Bug**：原先 `ReadOnlySpan<char>` 编码与 `QueryStringBuilderWriter.AppendEncoded` 按 `Length * 3` 估算目标缓冲区长度，但单个 UTF-16 CJK 字符（3 字节 UTF-8）百分号编码会展开为 **9 字符**（如 `'中'` → `%E4%B8%AD`），现已统一修正为 `Length * 9` 并补齐 CJK + Emoji 代理对单元测试（[WebUtilitiesTests.cs](../src/RestFetch.Tests/WebUtilitiesTests.cs)）。
-2. **Decode**：选定基于 Node.js 查表思路改进的 **SIMD `IndexOf('%')` + `stackalloc byte[256]` / `ArrayPool<byte>` + `UTF8.GetString`** 实现（[UrlHelper.cs](../src/RestFetch.WebUtilities/UrlHelper.cs)），同时覆盖 `string?` 与 `ReadOnlySpan<char>` 两个重载，统一服务 `QueryString.Parse` / `TryParse` 及 `IURLEncoder` 默认实现。
+   - `ReadOnlySpan<char>` 重载及源生成器零分配路径 `QueryStringBuilderWriter.AppendEncoded`（[IQueryStringAppender.cs](../../src/RestFetch.WebUtilities/IQueryStringAppender.cs)）增加 `SearchValues<char>` SIMD 快速判断（纯安全字符零编码直写）+ `stackalloc char[256]` 栈上缓冲。
+   - **顺带修复隐藏 Bug**：原先 `ReadOnlySpan<char>` 编码与 `QueryStringBuilderWriter.AppendEncoded` 按 `Length * 3` 估算目标缓冲区长度，但单个 UTF-16 CJK 字符（3 字节 UTF-8）百分号编码会展开为 **9 字符**（如 `'中'` → `%E4%B8%AD`），现已统一修正为 `Length * 9` 并补齐 CJK + Emoji 代理对单元测试（[WebUtilitiesTests.cs](../../src/RestFetch.Tests/WebUtilitiesTests.cs)）。
+2. **Decode**：选定基于 Node.js 查表思路改进的 **SIMD `IndexOf('%')` + `stackalloc byte[256]` / `ArrayPool<byte>` + `UTF8.GetString`** 实现（[UrlHelper.cs](../../src/RestFetch.WebUtilities/UrlHelper.cs)），同时覆盖 `string?` 与 `ReadOnlySpan<char>` 两个重载，统一服务 `QueryString.Parse` / `TryParse` 及 `IURLEncoder` 默认实现。
    - 保持 RFC 3986 严格语义（不擅自将 `+` 解为空格），在全部 5 类场景均显著快于原 `Uri.UnescapeDataString`（**-9.5% ~ -35.1%**）且零额外堆分配。
 
 ---

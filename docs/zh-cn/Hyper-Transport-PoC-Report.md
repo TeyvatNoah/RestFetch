@@ -2,7 +2,7 @@
 
 > **测试日期**：2026-11-29  
 > **实验分支**：`exp/hyper-transport`  
-> **相关代码**：[Cargo.toml](../native/restfetch-hyper/Cargo.toml)、[lib.rs](../native/restfetch-hyper/src/lib.rs)、[HyperTransport.cs](../src/Benchmark/HyperTransport.cs)、[HyperTransportBenchmarks.cs](../src/Benchmark/HyperTransportBenchmarks.cs)
+> **相关代码**：[Cargo.toml](../../native/restfetch-hyper/Cargo.toml)、[lib.rs](../../native/restfetch-hyper/src/lib.rs)、[HyperTransport.cs](../../src/Benchmark/HyperTransport.cs)、[HyperTransportBenchmarks.cs](../../src/Benchmark/HyperTransportBenchmarks.cs)
 
 ---
 
@@ -103,7 +103,7 @@
 当前 `RestFetch.SourceGenerator` 的 `ModelExtractor` 默认只为 `HttpResponseMessage` 绑定内置的 `JsonRequestBodySerializer`、`JsonResponseBodyDeserializer` 与 `DefaultExceptionFactory`。当用户切换到自定义 `TResponse`（如 `HyperResponse`）时：
 
 - `RF0026` 强制接口/类显式声明 `[ExceptionFactory<HyperExceptionFactory>]`；
-- **每个方法**都不得不重复标注 `[Response<HyperJsonResponseDeserializer>]` 与 `[Body<HyperJsonBodySerializer>]`（参见 [HyperTransportBenchmarks.cs](../src/Benchmark/HyperTransportBenchmarks.cs) 中的 `HyperLoopbackApi`），且无法无缝套用在 `rfapi` 自动生成的 OpenAPI 客户端上。
+- **每个方法**都不得不重复标注 `[Response<HyperJsonResponseDeserializer>]` 与 `[Body<HyperJsonBodySerializer>]`（参见 [HyperTransportBenchmarks.cs](../../src/Benchmark/HyperTransportBenchmarks.cs) 中的 `HyperLoopbackApi`），且无法无缝套用在 `rfapi` 自动生成的 OpenAPI 客户端上。
 
 **推荐改进方案**：在 `RestFetch.SourceGenerator`（与 `RestFetch.Common`）引入**传输层默认处理器声明约定**，例如在自定义 Proxy 类型上标注：
 

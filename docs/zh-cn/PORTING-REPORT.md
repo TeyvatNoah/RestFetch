@@ -2,7 +2,7 @@
 
 > 来源仓库：`C:\Codes\RestFetch`（历史实现）  
 > 目标仓库：`c:\Users\al0rid4l\Desktop\RestFetch`（基线提交 `9aebb5f`，分支 `feat/port-legacy-merits` → 合并至 `next`）  
-> 原则：**所有语义冲突一律以现行 `docs/HTTP请求库设计文档.md` 与现行 ADR 为准，绝不牺牲现有语义；所有性能优化与运行时改动均以 BenchmarkDotNet 实测数据确认收益或零回归。**
+> 原则：**所有语义冲突一律以现行 `docs/zh-cn/HTTP请求库设计文档.md` 与现行 ADR 为准，绝不牺牲现有语义；所有性能优化与运行时改动均以 BenchmarkDotNet 实测数据确认收益或零回归。**
 
 ---
 
@@ -135,7 +135,7 @@
 
 全部测试严格遵循**现行版本文档语义**，拆分于两个独立测试文件并按 Release 构建（0 警告、0 错误）通过：
 
-### 1. 运行时与 WebUtilities 覆盖（[`LegacyRuntimeCoverageTests.cs`](../src/RestFetch.Tests/LegacyRuntimeCoverageTests.cs)，提交 `a9f6e29`）
+### 1. 运行时与 WebUtilities 覆盖（[`LegacyRuntimeCoverageTests.cs`](../../src/RestFetch.Tests/LegacyRuntimeCoverageTests.cs)，提交 `a9f6e29`）
 
 | 对应缺口组 | 测试方法 | 覆盖场景 |
 |---|---|---|
@@ -148,7 +148,7 @@
 | 组 7 | `HttpClientProxyCoversCreateBaseAddressOptionsRequestOwnershipAndSharedHandler` | `Create(baseAddress)` 无尾部 `/`、运行时修改 `BaseAddress`、`Options` 透传至 `ApiContext.Options`、`SendAsync` 将 `HttpRequestMessage` 托管至 `ResourceManager`、`SharedHandler = true` vs `false` 释放语义 |
 | 组 9 + 移植特性 | `JsonBodyPreEncodedCtorSse256KbTrickleAndSseEventConversionWork` | `JsonBody<T>(ReadOnlySpan<byte>)` 预编码构造器复用与幂等释放、256 KB 超大 SSE 载荷按 4 KB `TrickleStream` 跨缓冲重组、`SseEvent<string>` 隐式转换为 `SseEvent` |
 
-### 2. 源生成器、钩子与响应式流覆盖（[`LegacyGeneratorCoverageTests.cs`](../src/RestFetch.Tests/LegacyGeneratorCoverageTests.cs)，提交 `552e50d`）
+### 2. 源生成器、钩子与响应式流覆盖（[`LegacyGeneratorCoverageTests.cs`](../../src/RestFetch.Tests/LegacyGeneratorCoverageTests.cs)，提交 `552e50d`）
 
 | 对应缺口组 | 测试方法 | 覆盖场景 |
 |---|---|---|

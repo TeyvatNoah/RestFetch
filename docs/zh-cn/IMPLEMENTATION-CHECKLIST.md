@@ -6,7 +6,7 @@
 > ① 自定义 `Task` 类型；② u8 `string`（需要改公开接口）。
 > 验证基线：`dotnet build -c Release -p:Entry=./BodyExample.cs RestFetch.slnx` 0 warning 0 error；`dotnet test` **118/118**（不含审计新增的 `AuditReproTests`）；GitHub（13.62 MB / 8,003 文件）与 OpenAI（1.31 MB OpenAPI 3.1 / 1,280 文件）全量零反射编译 `0 Warning(s), 0 Error(s)`。
 
-来源：本次 grill 会话的决策集合（`docs/HTTP请求库设计文档.md` 已同步，决策理由见 `docs/adr/0001`–`0007`；术语见 `GLOSSARY.md`）。
+来源：本次 grill 会话的决策集合（`docs/zh-cn/HTTP请求库设计文档.md` 已同步，决策理由见 `docs/zh-cn/adr/0001`–`0007`；术语见 `GLOSSARY.md`）。
 顺序按编译依赖排列，同一个 P 阶段内的项目彼此独立，可并行。
 
 ## P0 基础类型（`src/RestFetch.Common`）
@@ -343,7 +343,7 @@
 ### P3 类型级 `[Query]` 与文档 TODO 对账（历史记录 — 类型级 `[Query]` 后续已按设计文档收口移除，仅允许参数级标注）
 
 - **类型级 `[Query]`**：`Parser.ParseGroup` 解析类型上的 `[Query]`，`ParseMethod`/`ParseParameter` 逐层下传；参数没写任何角色注解时按类型级配置成为查询参数（`ApplyGroupQuery` 只继承 `Alias`/`ValueOnly`/`Serializer`，`IsNonNullableValueType` 与泛型实参由具体参数类型决定）。参数上的 `[Param]`/`[Body]`/`[Header]`/`[Query]` 一律优先。`CancellationToken` 不参与。`[Query<T>]` 在类型上时同样会走 `RF0015` 校验。
-- **文档 TODO 对账**（`docs/HTTP请求库设计文档.md`）：`:676` 类型级 `[Query]` → `DONE`；`:1790`/`:1791`/`:1792` 三条 `ApiContext` 池化 TODO → `DONE(不采纳)` 并写明 ADR 0003 的理由（逃逸后无归还点）；`:2323` "同名重载方法应报错" → `DONE`（改为共享 pipeline 槽位 + 警告级诊断，ADR 0001）。
+- **文档 TODO 对账**（`docs/zh-cn/HTTP请求库设计文档.md`）：`:676` 类型级 `[Query]` → `DONE`；`:1790`/`:1791`/`:1792` 三条 `ApiContext` 池化 TODO → `DONE(不采纳)` 并写明 ADR 0003 的理由（逃逸后无归还点）；`:2323` "同名重载方法应报错" → `DONE`（改为共享 pipeline 槽位 + 警告级诊断，ADR 0001）。
 - **`RF0018` 文案**：从"尚未实现, 目前只支持默认 Json"改为"不适用于该方法的返回类型: `Task<T>` 需要实现 `IResponseBodyDeserializer<HttpResponseMessage, 返回类型>`, `IAsyncEnumerable<T>` 需要实现 `IResponseAsyncEnumerableDeserializer<HttpResponseMessage>`"，覆盖文档 `:1642` 的"形状不匹配应当报错"。
 - 新增测试 `ClassQueryApiTests` 两条：`/search?term=a%20b&page=2`（未注解参数自动成查询参数）、`/typed/7?name=n`（`[Param]` 优先于类型级 `[Query]`）。总数 62 全绿。
 
@@ -370,7 +370,7 @@
 - **角色叠加**：`Parser.ParseParameter` 不再因 `distinctRoles.Length > 1` 报 `RF0006`，`Param`/`Query`/`Body` 由 `distinctRoles.Contains(...)` 决定；`ResolvePathParameters` 的候选条件从 `candidate.Roles.Length != 1` 放宽为 `candidate.Param is not null`。`[Header]` + `[Param]`、`[Header]` + `[Query]` 现可修饰同一参数，只有"同类重复"（例如两个 `[Header]`）仍报 `RF0006`。
 - **测试**：`src/RestFetch.Tests/ParamSerializerTests.cs` 6 条 —— `Serialize` 控制文本但不编码（`/slug/hello-world`）、`Encode` 只编码一次（`/enc/name%3Aa%20b`）、`TReturn = int` 走 `Convert.ToString`（`/double/42`）、无转换器时保留内置行为（`/builtin/a b/c`）、`[Param] [Header]` 同参数、`[Query] [Header]` 同参数。总数 **76** 全绿。
 - **生成器取舍（`RestFetchGenerator`）**：有 Error 级诊断时**仍然生成代码**。跳过生成会让用户看到"必须实现 `IRestFetchApi.Create()`"这类误导性的 `CS0535`，真正原因 `RF00xx` 反而被埋没；照常生成时错误只落在出问题的那一个方法体上。此结论写在 `RegisterSourceOutput` 的注释里。
-- **文档**：`docs/HTTP请求库设计文档.md:584`（`UrlEncode` 与接口配对 → DONE + `RF0022`）、`:594-596`（自定义转换器的求值方式、不叠加编码、角色可叠加）、`:485` 之后（`[Header]` 可与 `[Param]`/`[Query]`/`[Body]` 叠加）。
+- **文档**：`docs/zh-cn/HTTP请求库设计文档.md:584`（`UrlEncode` 与接口配对 → DONE + `RF0022`）、`:594-596`（自定义转换器的求值方式、不叠加编码、角色可叠加）、`:485` 之后（`[Header]` 可与 `[Param]`/`[Query]`/`[Body]` 叠加）。
 
 ### P3 `[Query]` 参数级零分配（已完成，端到端验证通过）
 
@@ -380,7 +380,7 @@
 - **URL 与 query 一次成型**：`EmitUrlBuilder` 现在生成 `var __builder = ZString.CreateStringBuilder(); try { ... } finally { __builder.Dispose(); }`，base address、路径段、查询串写进同一个 builder，只在末尾 `ToString()` 一次；`EmitQueryCall`/`EmitQueryBuilder` 已删除，`EmitBuildUrlCall` 的参数表是路径参数与查询参数的并集（按名字去重，同一参数可两用）。
 - **两条硬约束（编译期实测）**：`AppendEncoded` 的 `scoped` 不能省（序列化器内 `stackalloc` 传参否则 `CS8350`）；生成代码不能用 `using var __builder`（using 变量不能 `ref` 传递，`CS1657`，改成普通变量加 `try/finally` 才不会漏掉池化缓冲区的归还）。
 - **实测**：探针 10 万次 `id=42&name=a%20b&c`，字符串接口路径 80 B/op、appender 路径 64 B/op（即最终字符串本身）。基准 `PathQueryAndHeaders` 从 112.9 ns / 776 B 降到 95.2 ns / 568 B（`ZeroCostPath` 基线 456 B），时间与分配同时下降。`dotnet test` 76 通过、`dotnet build -c Release RestFetch.slnx` 0 warning 0 error。
-- **文档**：`docs/HTTP请求库设计文档.md:656-670` 增 `IQueryStringWriter`/`IQueryStringAppender<T>` 契约、优先级（appender > 字符串接口）、默认支持的类型、URL 一次成型与"参数级零分配"的准确定义、以及上述两条硬约束。
+- **文档**：`docs/zh-cn/HTTP请求库设计文档.md:656-670` 增 `IQueryStringWriter`/`IQueryStringAppender<T>` 契约、优先级（appender > 字符串接口）、默认支持的类型、URL 一次成型与"参数级零分配"的准确定义、以及上述两条硬约束。
 
 ### P3 `MediaTypeHeaderValue` 作为 Header 值 / 泛型方法的 `[Param] T`（已完成，端到端验证通过）
 
@@ -388,7 +388,7 @@
 - **泛型方法**：`ApiMethodModel` 增加 `TypeParameterList`（`<T, U>`）与 `Constraints`（` where T : ... `）。`Parser.Constraints` 只重排不改写（`class`/`struct`/`unmanaged`/`notnull` 必须在前、`new()` 必须在后），因为 partial 声明的两半约束必须逐字一致。类型形参表与约束必须同时出现在公开 `partial` 方法、私有 `__X`、`__BuildUrlN`、`__BuildHeadersN` 上；所有调用点显式写类型实参（`__BuildHeaders5<T>()` 的参数表里可能根本没有 `T`，推断会 `CS0411`）。
 - **顺带修掉的两个形态限制**：① 请求方法没有 `CancellationToken` 参数时，生成代码原先把字面量 `cancellationToken` 当实参传（`CS0103`），现在传 `global::System.Threading.CancellationToken.None`，`IsUnsupported` 的"必须有 token 参数"限制随之删除；② `DeclareParameters` 在方法无参数时不再凭空补一个 `CancellationToken` 形参（那会让公开签名与用户声明不一致）。
 - **测试**：`GeneratedApi.GetBookById<T>([Param] T book) where T : IBook` + `[Get("/books/{book.bid}/{book.user.uid}")]` → `http://example.test/books/7/9`；`GeneratedApiTests.TypedHeaderValuesAreFormattedThroughToString` / `NullTypedHeaderValueIsSkipped`。总数 **79** 全绿，`dotnet build -c Release RestFetch.slnx` 0 warning 0 error。
-- **文档**：`docs/HTTP请求库设计文档.md:491`（`MediaTypeHeaderValue` → DONE）、`:600`（泛型形参 → DONE，含两半约束一致与显式类型实参两条实现约束）。
+- **文档**：`docs/zh-cn/HTTP请求库设计文档.md:491`（`MediaTypeHeaderValue` → DONE）、`:600`（泛型形参 → DONE，含两半约束一致与显式类型实参两条实现约束）。
 
 ### P3 `IObservable<T>` 返回类型（已完成，端到端验证通过）
 
@@ -396,7 +396,7 @@
 - **运行时适配器** `src/RestFetch.Common/AsyncEnumerableObservable.cs`：`public sealed class AsyncEnumerableObservable<T> : IObservable<T>`，ctor 收 `Func<CancellationToken, IAsyncEnumerable<T>>`；`Subscribe` 每次新建 `Subscription`（自带 `CancellationTokenSource`）并启动 `PumpAsync`；`Dispose()` 置 `_disposed` + `Cancel()`（`ObjectDisposedException` 吞掉，请求已结束时属正常）；`PumpAsync` 在 `OnNext` 前检查 `_disposed`，正常结束 `OnCompleted`，异常 `OnError`，`OperationCanceledException` 且已取消时静默，`finally` 释放 CTS。
 - **生成器**：`Parser.AsyncEnumerableElement` 同时认 `System.Collections.Generic.IAsyncEnumerable<T>` 与 `System.IObservable<T>`；`Parser.ReturnsObservable` 置 `ApiMethodModel.ReturnsObservable`，且 `ReturnsAsyncEnumerable = ReturnsAsyncEnumerable(...) || ReturnsObservable(...)`，从而复用 `EmitAsyncEnumerableMethod`；该方法里私有迭代器返回类型改成 `IAsyncEnumerable<elementType>`，公开方法体返回适配器，订阅令牌形参名 `__subscriptionToken`（用户声明了 `CancellationToken` 参数时替换该实参，否则追加）。
 - **测试**：`GeneratedApi.StreamEventsAsObservable()`（`IObservable<string?>`，`[Get("/events-observable")]`）+ `RecordingObserver<T>`；`ObservableStreamsEventsAndCompletes`（`data: a`/`data: b` 两项 + `OnCompleted`）、`DisposingObservableSubscriptionCancelsTheRequest`。总数 **81** 全绿，Release 0 warning 0 error。
-- **文档**：`docs/HTTP请求库设计文档.md:1656`（原 TODO → DONE，含四条语义约定）。
+- **文档**：`docs/zh-cn/HTTP请求库设计文档.md:1656`（原 TODO → DONE，含四条语义约定）。
 - **暂不做**：自定义 `Task` 类型（`:1657`）、OpenAPI（`:2333`）、u8 `string`（`:2343`，需要改接口）。
 
 ### P3 `[Metadata]` / `[IdGenerator<T>]` / `[HttpClientProxy<T>]` / 方法级 `[BaseAddress]`（已完成，端到端验证通过）
@@ -408,7 +408,7 @@
 - **生成**：`EmitInfrastructure` 用 `var proxyType = group.ProxyTypeName ?? "global::RestFetch.HttpClientProxy";` 驱动 `Create()`/`Create(string)`；`id: <IdGeneratorName(group, method)>.NextId()`（方法级 > 类型级 > 内置）；`metadata: <MetadataInitializer(method)>`（无声明时 `null`，否则 `new Dictionary<string, object?>(静态项 + 动态项)` 并逐项写值）；`EmitUrlBuilder` 的基地址改为 `method.BaseAddress ?? group.BaseAddress`。
 - **形态约束**：`IsUnsupported` 里"没有角色注解的参数"不再一律判不支持——带 `[Metadata("key")]` 的参数是合法的（它只进字典，不进 URL/body）。
 - **测试** `src/RestFetch.Tests/AttributeWiringTests.cs`：`FixedIdGenerator`（`NextId() => new(4242L)`）、`WiredProxy`（记录 `ApiContext`）、`WiredApi`（类型级 `[BaseAddress("http://type.test")]` + `[HttpClientProxy<WiredProxy>]` + `[IdGenerator<FixedIdGenerator>]`）；四条用例覆盖 Metadata 物化（`source` 静态 + `user` 动态）、ID 替换（`Id == 4242`）、工厂替换（`Create()` 返回 `WiredProxy`）、方法级 `[BaseAddress]` 覆盖（`http://method.test/override` vs `http://type.test/meta`）。总数 **85** 全绿，Release 0 warning 0 error（`Assert.Equal` 直接比对 `api.Client.BaseAddress` 期望 `null`：`[BaseAddress]` 在拼 URL 时使用，不写进代理）。
-- **文档**：`docs/HTTP请求库设计文档.md` 的 `IdGenerator`、`HttpClientProxyAttribute`、`MetadataAttribute` 三节各补一段"生成器行为"（优先级、零分配、`RF0023`/`RF0024`/`RF0004`）。
+- **文档**：`docs/zh-cn/HTTP请求库设计文档.md` 的 `IdGenerator`、`HttpClientProxyAttribute`、`MetadataAttribute` 三节各补一段"生成器行为"（优先级、零分配、`RF0023`/`RF0024`/`RF0004`）。
 
 ### P4 策略与请求体的回归测试（已完成，90/90 通过）
 
@@ -452,7 +452,7 @@
 - **运行时补漏**：`ResponseBodyDeserializer.JsonNodeDeserializer`/`JsonDocumentDeserializer` 原先用 `await using var stream = await ...`，`await using` 的 `DisposeAsync` 无法附加 `ConfigureAwait`（`ConfiguredAsyncDisposable` 不是 `Stream`，不能再声明成流类型），改为显式 `try/finally { await stream.DisposeAsync().ConfigureAwait(false); }`。
 - **`await foreach`**：生成代码不使用 `await foreach`（迭代器刻意用 `bool MoveNextAsync()` + `yield`，以便在 `try-catch` 里调用 `IOnError`），唯一一处是运行时 `AsyncEnumerableObservable.PumpAsync`，已带 `.ConfigureAwait(false)`。
 - **其余无开关调用点**（传输 `SendAsync`、Polly `ExecuteAsync`、迭代器 `MoveNextAsync`/`DisposeAsync`、`__Send*` 助手内部、`Timeout` 的 linked CTS 等待）本来就已带 `.ConfigureAwait(false)`，本次确认无遗漏。
-- 文档：`docs/HTTP请求库设计文档.md` 的`` #### `ConfigureAwait(false)` ``（Body 一节）补"全库统一约定"两段；同时把 10 处示例里语义写反的 `(ConfigureAwait = true)` 改为 `(ConfigureAwait = false)`。
+- 文档：`docs/zh-cn/HTTP请求库设计文档.md` 的`` #### `ConfigureAwait(false)` ``（Body 一节）补"全库统一约定"两段；同时把 10 处示例里语义写反的 `(ConfigureAwait = true)` 改为 `(ConfigureAwait = false)`。
 
 ## 代码整洁性四件事（已完成）
 
@@ -461,7 +461,7 @@
 - **实测约束**：Roslyn 不把 `[DoesNotReturn]` 用于确定赋值分析（`CS0165`）与"所有路径都返回"判断（`CS0161`）——`Temp/dnr`（跨程序集）与 `Temp/dnr2`（同程序集）都复现。因此 `catch` 末尾的裸 `throw;` 必须保留（它不构造异常）；`__Send*` 因此改成返回 `ValueTask<(HttpResponseMessage? Response, bool TimedOut)>`，由调用点 `if (__timedOut) { ThrowHelper.ThrowRestFetchTimeout(...); }` 翻译超时，避免 `try` 之后依赖确定赋值。
 - 无子类的 `class`/`record` 一律 `sealed`（`QueryString<TEncoder>` 例外：`QueryString` 由它派生，且有 `protected` 成员）；`RestFetchException`/`HttpClientProxyOptions` 保持 `abstract`。6 个 Hook Attribute 已 `sealed`。
 - "少于 10 行且最多一个 `if`"的非虚运行时方法标 `[MethodImpl(AggressiveInlining)]`（`RequestId`/`SseEvent`/`SseEventResult`/`ResourceManager` 内部方法/生成代码的 `Create` 与 `__ThrowIfBuilt`/`QueryStringSerializerHelper`/`ZStringQueryStringWriter.AppendRaw`）；`[MethodImpl]` 不能标在属性上（`CS0592`）。
-- 四条约定已写入 `docs/Style-Conventions.md`（异常、类型与内联、`ConfigureAwait` 透传）。
+- 四条约定已写入 `docs/zh-cn/Style-Conventions.md`（异常、类型与内联、`ConfigureAwait` 透传）。
 
 
 ## SSE 解析器迁移到 `RestFetch.WebUtilities`（已完成，100/100）

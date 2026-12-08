@@ -31,10 +31,12 @@
 ├── Directory.Build.targets
 ├── Directory.Packages.props
 ├── docs
-│   ├── adr
-│   ├── HTTP请求库设计文档.md
-│   ├── IMPLEMENTATION-CHECKLIST.md
-│   └── Style-Conventions.md
+│   ├── en-us
+│   └── zh-cn
+│       ├── adr
+│       ├── HTTP请求库设计文档.md
+│       ├── IMPLEMENTATION-CHECKLIST.md
+│       └── Style-Conventions.md
 ├── install.ps1
 ├── install.sh
 ├── LICENSE
@@ -56,7 +58,7 @@
 
 ## 开发之前
 
-请先阅读 `./docs/HTTP请求库设计文档.md`, 里面包含了 API 设计所需的一切信息
+请先阅读 `./docs/zh-cn/HTTP请求库设计文档.md`, 里面包含了 API 设计所需的一切信息
 
 ## 任务目标
 
@@ -103,7 +105,7 @@ $ dotnet restore --use-lock-file --force-evaluate -p:Configuration=Release
 
 ## 代码风格
 
-参考 `./docs/Style-Conventions.md`
+参考 `./docs/zh-cn/Style-Conventions.md`
 
 ## 依赖管理
 

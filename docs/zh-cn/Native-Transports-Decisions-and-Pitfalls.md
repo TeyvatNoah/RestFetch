@@ -31,7 +31,7 @@
 
 ### 1.3 Route B + `[TransportDefaults]`：零侵入 `RestFetch.Core` 的零样板接入
 早期自定义 `IHttpClientProxy<TSelf, TResponse>`（当 `TResponse != HttpResponseMessage` 时）必须在每个 API 方法上手写 `[ExceptionFactory<...>]`、`[Body<...>]`、`[Response<...>]`、`[Retry(Predicate = ...)]`，否则触发 `RF0026`。
-- **决策**：在 `RestFetch.Common` 新增 `[TransportDefaults]` 特性（[TransportDefaultsAttribute.cs](../src/RestFetch.Common/TransportDefaultsAttribute.cs)），由传输代理类自身声明默认处理器套件。
+- **决策**：在 `RestFetch.Common` 新增 `[TransportDefaults]` 特性（[TransportDefaultsAttribute.cs](../../src/RestFetch.Common/TransportDefaultsAttribute.cs)），由传输代理类自身声明默认处理器套件。
 - **双模式反序列化支持**：`RestFetch.SourceGenerator` 的 `ModelExtractor` 会检查 `ResponseDeserializer` 是否暴露与 `RestFetch.ResponseBodyDeserializer` 同构的嵌套类套件（`Stream` / `PlainText` / `JsonNode` / `JsonDocument` / `Json` / `ApiResponse` / `AsyncEnumerable`）。
   - 命中完整套件模式时，`Task<string>`、`Task<T>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 全部零样板自动路由，并保持 `Stream` 返回时的 `ResourceManager.Absolve` 所有权移交语义；
   - 否则回退为单类型 `IResponseBodyDeserializer<TResponse>`。
@@ -81,7 +81,7 @@
 > 关键观察：`Chrome 149` 与 `Edge 148` 每次握手的 JA3 哈希都会因 **BoringSSL TLS 扩展随机排列（Extension Permutation）** 而变化，同时排序后的 JA4 稳定锁定在真实 Chromium 的 `t13d1516h2_8daaf6152771_d8a2da3f94cd`、Akamai H2 哈希稳定锁定在 `52d84b11737d980aef856699f885ca86`，完全对齐现代 Chromium 行为。
 
 ### 2.2 离线 TLS `ClientHello` 字节级回归测试套件
-为避免 CI 依赖外部公网探测站点导致偶发失败，在 [ImpersonateTransportTests.cs](../src/RestFetch.Tests/ImpersonateTransportTests.cs) 中内置了 **0 外部依赖的本地 TCP TLS 记录抓包与 RFC 5246/8446 `ClientHello` 解析器**（`OfflineTlsClientHelloMatchesExpectedBrowserFingerprintFeatures`）：
+为避免 CI 依赖外部公网探测站点导致偶发失败，在 [ImpersonateTransportTests.cs](../../src/RestFetch.Tests/ImpersonateTransportTests.cs) 中内置了 **0 外部依赖的本地 TCP TLS 记录抓包与 RFC 5246/8446 `ClientHello` 解析器**（`OfflineTlsClientHelloMatchesExpectedBrowserFingerprintFeatures`）：
 - 在本地监听临时回环 `TcpListener`，向其发起 HTTPS 请求后读取首包原始 TLS Record (`0x16`) + Handshake (`0x01`) 字节流即刻关闭连接；
 - 字节级解析 Cipher Suites、Extensions、Supported Groups（`0x000A`）、Signature Algorithms（`0x000D`）、ALPN（`0x0010`）、Compress Certificate（`0x001B`）、ALPS（`0x4469` / `0x44CD`）与 GREASE 哨兵值（`0x?a?a`）；
 - 确定性断言：
@@ -97,18 +97,18 @@
 ### 3.1 `hyper-rustls 0.27` 预填 ALPN 触发运行时 Panic
 - **现象**：初始化 `HyperProxy` 在 Rust 侧直接触发 panic：`ALPN protocols should not be pre-defined`（`hyper-rustls/src/connector/builder.rs:61`）。所幸我们的 C-ABI 边界用 `std::panic::catch_unwind` 兜住了 panic，安全转成错误码返回而未导致 CLR 进程崩溃。
 - **根因**：`hyper-rustls 0.27` 的 `HttpsConnectorBuilder::new().with_tls_config(tls_config)` 显式断言传入的 `rustls::ClientConfig.alpn_protocols` 必须为空，由 builder 自身的 `.enable_http1()` / `.enable_http2()` 负责填充 ALPN；而我们在构造 `ClientConfig` 时提前写入了 `["h2", "http/1.1"]`。
-- **方案**：在 [tls.rs](../native/restfetch-hyper/src/tls.rs) 中保持传给 `HttpsConnectorBuilder` 的 `ClientConfig.alpn_protocols` 为空；仅在 [proxy.rs](../native/restfetch-hyper/src/proxy.rs) 构造 `CONNECT` 隧道专用 `TlsConnector` 时单独 clone 并按 `HttpVersionMode` 填充 ALPN。
+- **方案**：在 [tls.rs](../../native/restfetch-hyper/src/tls.rs) 中保持传给 `HttpsConnectorBuilder` 的 `ClientConfig.alpn_protocols` 为空；仅在 [proxy.rs](../../native/restfetch-hyper/src/proxy.rs) 构造 `CONNECT` 隧道专用 `TlsConnector` 时单独 clone 并按 `HttpVersionMode` 填充 ALPN。
 - **回归保障**：`HyperTransportTests` 全部 HTTPS / HTTP/2 场景（含自定义 TLS 配置与自签证书测试）。
 
 ### 3.2 `btls-sys` / BoringSSL 开启 `prefix-symbols` 引发 568 个链接缺失（`LNK2019`）
 - **现象**：首次构建 `native/restfetch-impersonate` 时启用了 `wreq` 的 `prefix-symbols` feature，Windows MSVC 链接阶段爆出 568 个 `LNK2019: unresolved external symbol build_script_main_*` 错误。
 - **根因**：`btls-sys` 的 `prefix-symbols` 机制依赖 **`go` 工具链** 在 BoringSSL 编译期重命名全部 C 符号；环境无 `go` 时，C 侧编译出了未加前缀的 BoringSSL 目标文件，但 Rust bindgen 却生成了带 `build_script_main_` 前缀的外部符号声明，导致链接失配。
-- **方案**：在 [native/restfetch-impersonate/Cargo.toml](../native/restfetch-impersonate/Cargo.toml) 中移除 `prefix-symbols`。因为我们的构建产物是独立的 `cdylib` 且开启了 `strip = "symbols"`，内部 BoringSSL 符号完全不对外导出，无须符号前缀，同时顺带消除了 4 平台 CI 对 `go` 的构建依赖。
+- **方案**：在 [native/restfetch-impersonate/Cargo.toml](../../native/restfetch-impersonate/Cargo.toml) 中移除 `prefix-symbols`。因为我们的构建产物是独立的 `cdylib` 且开启了 `strip = "symbols"`，内部 BoringSSL 符号完全不对外导出，无须符号前缀，同时顺带消除了 4 平台 CI 对 `go` 的构建依赖。
 - **回归保障**：GitHub Actions `impersonate-transport.yml` 4 平台（`win-x64` / `linux-x64` / `linux-arm64` / `osx-arm64`）全量编译打包测试。
 
 ### 3.3 响应头跨 FFI 传指针时的 `Vec<u8>` 扩容悬空风险
 - **现象/隐患**：若在遍历 HTTP 响应头时，一边向 `Vec<u8>` 追加字节，一边立刻记录 `&buf[start]` 原始指针写入 `Vec<RfHeader>`，只要后续响应头触发 `Vec<u8>` 扩容重分配，前面所有头的指针全部悬空（UB）。
-- **方案**：在 [native/restfetch-hyper/src/client.rs](../native/restfetch-hyper/src/client.rs) 与 [native/restfetch-impersonate/src/client.rs](../native/restfetch-impersonate/src/client.rs) 中统一采用两阶段构造：
+- **方案**：在 [native/restfetch-hyper/src/client.rs](../../native/restfetch-hyper/src/client.rs) 与 [native/restfetch-impersonate/src/client.rs](../../native/restfetch-impersonate/src/client.rs) 中统一采用两阶段构造：
   1. 第一阶段仅往 `Vec<u8>` 写入字节并记录 `(name_off, name_len, val_off, val_len)` 偏移四元组；
   2. 将 `Vec<u8>` 转为定长不可变堆块 `Box<[u8]>` 后，再基于固定基址 `base = header_arena.as_ptr()` 一次性物化 `Box<[RfHeader]>` 原始指针视图，且二者同属 `RfResponse` 结构体所有权管理，保证生命周期严格一致。
 
@@ -118,7 +118,7 @@
 
 ### 3.5 GitHub Actions `actions/upload-artifact` 单文件上传路径扁平化陷阱
 - **现象**：在 CI 打包矩阵中，若每个 OS job 上传单个原生库路径 `path: ./native-stage/${{ matrix.rid }}/native/${{ matrix.lib }}`，`actions/upload-artifact` v4 会剥离父级目录结构；后续 `pack-nupkg` job 执行 `download-artifact` (`merge-multiple: true`) 时，4 个动态库直接平铺到同一根目录，导致 NuGet 打包找不到 `runtimes/{rid}/native/` 目录。
-- **方案**：在 [hyper-transport.yml](../.github/workflows/hyper-transport.yml)、[impersonate-transport.yml](../.github/workflows/impersonate-transport.yml) 与 [release.yml](../.github/workflows/release.yml) 中统一上传根目录 `path: ./native-stage`，并配合 `RequireAllNativeRids=true` + Zip 条目校验脚本兜底。
+- **方案**：在 [hyper-transport.yml](../../.github/workflows/hyper-transport.yml)、[impersonate-transport.yml](../../.github/workflows/impersonate-transport.yml) 与 [release.yml](../../.github/workflows/release.yml) 中统一上传根目录 `path: ./native-stage`，并配合 `RequireAllNativeRids=true` + Zip 条目校验脚本兜底。
 
 ### 3.6 .NET 11 显式引用 `Microsoft.Extensions.DependencyInjection.Abstractions` 触发 `NU1510`
 - **现象**：在 `.NET 11` SDK + `TreatWarningsAsErrors` 环境下，直接添加 `Microsoft.Extensions.DependencyInjection.Abstractions` 的 `PackageReference` 会触发 `NU1510`（包已由框架/传递引用提供，不得冗余声明）。

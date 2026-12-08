@@ -1,7 +1,7 @@
 # RestFetch 性能与内存分配基准测试报告
 
 > **测试日期**：2026-11-28  
-> **基准代码**：[HttpPipelineBenchmarks.cs](../src/Benchmark/HttpPipelineBenchmarks.cs)、[RefitBenchmarkApi.cs](../src/Benchmark/RefitBenchmarkApi.cs)、[RestFetchBenchmarkApi.cs](../src/Benchmark/RestFetchBenchmarkApi.cs)
+> **基准代码**：[HttpPipelineBenchmarks.cs](../../src/Benchmark/HttpPipelineBenchmarks.cs)、[RefitBenchmarkApi.cs](../../src/Benchmark/RefitBenchmarkApi.cs)、[RestFetchBenchmarkApi.cs](../../src/Benchmark/RestFetchBenchmarkApi.cs)
 
 ---
 
@@ -131,19 +131,19 @@
 
 基于首轮 Benchmark 暴露的分配与耗时热点，实施了 6 项精准优化（全部通过 58 个单元测试与 Native AOT 全裁剪冒烟验证）：
 
-1. **`SseEventParser` SIMD 扫描与单层状态机**（[SseEventParser.cs](../src/RestFetch.WebUtilities/SseEventParser.cs)、[ResponseBodyDeserializer.cs](../src/RestFetch.Core/ResponseBodyDeserializer.cs)）：
+1. **`SseEventParser` SIMD 扫描与单层状态机**（[SseEventParser.cs](../../src/RestFetch.WebUtilities/SseEventParser.cs)、[ResponseBodyDeserializer.cs](../../src/RestFetch.Core/ResponseBodyDeserializer.cs)）：
    - 将逐字节扫描改为硬件向量化 `ReadOnlySpan<byte>.IndexOfAny` / `IndexOf` 与 `SequenceReader.TryAdvanceToAny`；
    - 单行 `data:` 零 `List` 分配、泛型值类型 `ISseProjector` 替代 `Func<>` 委托、重复 ASCII `event:` 字符串缓存复用；
    - 合并 `Stream` 与 `PipeReader` 为单层状态机，且 `ResponseBodyDeserializer.AsyncEnumerable` 在 `ReadAsStreamAsync` 同步完成时直接透传底层流（`leaveOpen: false`），砍掉 2 层冗余异步迭代器。
-2. **`HeaderCollection` 静态只读前缀 Copy-on-Write + 2 槽内联**（[HeaderCollection.cs](../src/RestFetch.Common/HeaderCollection.cs)、[ApiGroupScaffoldingEmitter.cs](../src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs)）：
+2. **`HeaderCollection` 静态只读前缀 Copy-on-Write + 2 槽内联**（[HeaderCollection.cs](../../src/RestFetch.Common/HeaderCollection.cs)、[ApiGroupScaffoldingEmitter.cs](../../src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs)）：
    - 编译期生成 `static readonly HeaderEntry[]`，无冲突时零 `List`、零数组拷贝。
-3. **纯静态 URL 编译期常量快路径 + `ISpanFormattable` 路径参数格式化**（[ApiGroupScaffoldingEmitter.cs](../src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs)、[IQueryStringAppender.cs](../src/RestFetch.WebUtilities/IQueryStringAppender.cs)）：
+3. **纯静态 URL 编译期常量快路径 + `ISpanFormattable` 路径参数格式化**（[ApiGroupScaffoldingEmitter.cs](../../src/RestFetch.SourceGenerator/ApiGroupScaffoldingEmitter.cs)、[IQueryStringAppender.cs](../../src/RestFetch.WebUtilities/IQueryStringAppender.cs)）：
    - 无占位符与 Query 的路由直接返回常量字符串；数值/Guid 等路径参数通过栈缓冲 `TryFormat` 写入，消灭 `Convert.ToString` 临时字符串分配。
-4. **`JsonBody<T>` 线程本地复用 `PooledBufferWriter` + `Utf8JsonWriter`**（[JsonBody.cs](../src/RestFetch.Core/JsonBody.cs)、[RequestBodySerializer.cs](../src/RestFetch.Core/RequestBodySerializer.cs)）：
+4. **`JsonBody<T>` 线程本地复用 `PooledBufferWriter` + `Utf8JsonWriter`**（[JsonBody.cs](../../src/RestFetch.Core/JsonBody.cs)、[RequestBodySerializer.cs](../../src/RestFetch.Core/RequestBodySerializer.cs)）：
    - `[ThreadStatic]` 复用序列化器与缓冲区写入器（`finally` 重置为 `NullBufferWriter` 防内存滞留），改用 2 参 `MediaTypeHeaderValue("application/json", "utf-8")`。
-5. **`ResponseBodyDeserializer` 去冗余包装 + `JsonOptionsCache` 默认选项快路径**（[ResponseBodyDeserializer.cs](../src/RestFetch.Core/ResponseBodyDeserializer.cs)、[JsonOptionsCache.cs](../src/RestFetch.Core/JsonOptionsCache.cs)）：
+5. **`ResponseBodyDeserializer` 去冗余包装 + `JsonOptionsCache` 默认选项快路径**（[ResponseBodyDeserializer.cs](../../src/RestFetch.Core/ResponseBodyDeserializer.cs)、[JsonOptionsCache.cs](../../src/RestFetch.Core/JsonOptionsCache.cs)）：
    - `PlainText.Parse` 直接返回 `ReadAsStringAsync` 消除多余 `async` 状态机；`Json.Parse` 增加 UTF-8 直读快路径绕过 `ReadFromJsonAsync` 额外包装；`JsonOptionsCache` 增加单层默认选项缓存表。
-6. **`HttpClientProxy` 消除新建请求上的冗余 `Headers.Remove`**（[HttpClientProxy.cs](../src/RestFetch.Common/HttpClientProxy.cs)）：
+6. **`HttpClientProxy` 消除新建请求上的冗余 `Headers.Remove`**（[HttpClientProxy.cs](../../src/RestFetch.Common/HttpClientProxy.cs)）：
    - 仅在写入 `Content.Headers` 且 `IsOverride == true` 时才执行 `Remove`。
 
 ### 优化前后实测收益总览

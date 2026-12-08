@@ -289,7 +289,7 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
 
 ## 六、代码风格、提交规范与 PR 自检清单
 
-- **代码风格**：严格遵循 [docs/Style-Conventions.md](./docs/Style-Conventions.md)（Tab 缩进、无子类 `class` 加 `sealed`、`await` 默认 `.ConfigureAwait(false)`、禁止 `await using`、高频字符串拼接用 `ZString`、避免运行时反射与多余堆分配）。
+- **代码风格**：严格遵循 [docs/zh-cn/Style-Conventions.md](./docs/zh-cn/Style-Conventions.md)（Tab 缩进、无子类 `class` 加 `sealed`、`await` 默认 `.ConfigureAwait(false)`、禁止 `await using`、高频字符串拼接用 `ZString`、避免运行时反射与多余堆分配）。
 - **提交粒度与格式**：
   - 采用 **Conventional Commits**（如 `feat(transport-hyper): ...`、`fix(ci): ...`、`docs: ...`）；
   - 单次提交聚焦单一职责，不含锁文件/自动生成文件的净变更建议控制在 **250–350 行**（原则不超过 **500 行**）。
@@ -297,4 +297,4 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
   - [ ] `dotnet restore RestFetch.slnx`（Debug）与 `dotnet restore -p:Configuration=Release` 锁定模式均无 `NU1004`
   - [ ] `dotnet build -c Release RestFetch.slnx --no-restore`（含 Debug 后切换 Release）0 警告 0 错误
   - [ ] `dotnet test -c Release src/RestFetch.Tests/RestFetch.Tests.csproj` 对应测试全部通过（若新增原生依赖测试已加 `[Trait("Category", "Native")]`）
-  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md)、[docs/API.md](./docs/API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)
+  - [ ] 若改动了公开 API、选项或诊断码，已同步更新 [README.md](./README.md) / [README-zh.md](./README-zh.md)、[docs/zh-cn/API.md](./docs/zh-cn/API.md) / [docs/en-us/API.md](./docs/en-us/API.md) 与 [skills/restfetch/](./skills/restfetch/SKILL.md)
