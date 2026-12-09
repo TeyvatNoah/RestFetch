@@ -43,6 +43,18 @@ public sealed partial class ImpersonateTestApi: IImpersonateTestContract, IRestF
 	[Get("/echo-fp")]
 	public partial Task<string> EchoFingerprintHeadersAsync(CancellationToken ct = default);
 
+	[Get("/bytes")]
+	public partial Task<byte[]> GetBytesAsync(CancellationToken ct = default);
+
+	[Get("/bytes")]
+	public partial ValueTask<byte[]> GetBytesValueTaskAsync(CancellationToken ct = default);
+
+	[Get("/bytes")]
+	public partial Task<ApiResponse<byte[]>> GetBytesApiResponseAsync(CancellationToken ct = default);
+
+	[Get("/empty")]
+	public partial Task<byte[]> GetEmptyBytesAsync(CancellationToken ct = default);
+
 	[Get("/set-cookie")]
 	public partial Task<string> SetCookieAsync(CancellationToken ct = default);
 
@@ -127,6 +139,14 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime {
 		var created = await _api.CreateUserAsync(new ImpersonateTestUser(7, "Grace"), TestContext.Current.CancellationToken);
 		Assert.Equal(7, created.Id);
 		Assert.Equal("Grace", created.Name);
+
+		byte[] expectedBytes = [0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF];
+		Assert.Equal(expectedBytes, await _api.GetBytesAsync(TestContext.Current.CancellationToken));
+		Assert.Equal(expectedBytes, await _api.GetBytesValueTaskAsync(TestContext.Current.CancellationToken));
+		var bytesResp = await _api.GetBytesApiResponseAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(HttpStatusCode.OK, bytesResp.StatusCode);
+		Assert.Equal(expectedBytes, bytesResp.Content);
+		Assert.Empty(await _api.GetEmptyBytesAsync(TestContext.Current.CancellationToken));
 
 		// Cookie store persists Set-Cookie across requests
 		Assert.Equal("cookie-set", await _api.SetCookieAsync(TestContext.Current.CancellationToken));
@@ -554,6 +574,16 @@ public sealed class ImpersonateTransportTests: IAsyncLifetime {
 					sb.Append(kv.Key.ToLowerInvariant()).Append(": ").AppendLine(kv.Value);
 				}
 				await WriteSimpleAsync(stream, 200, "OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()), null, ct).ConfigureAwait(false);
+				return;
+			}
+
+			if (req.Path == "/bytes") {
+				await WriteSimpleAsync(stream, 200, "OK", "application/octet-stream", [0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF], null, ct).ConfigureAwait(false);
+				return;
+			}
+
+			if (req.Path == "/empty") {
+				await WriteSimpleAsync(stream, 204, "No Content", "application/octet-stream", [], null, ct).ConfigureAwait(false);
 				return;
 			}
 

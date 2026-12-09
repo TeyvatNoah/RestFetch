@@ -40,6 +40,18 @@ public sealed partial class HyperTestApi: IRestFetchApi<HyperTestApi, HyperRespo
 	[Get("/text")]
 	public partial Task<string> GetTextAsync(CancellationToken ct = default);
 
+	[Get("/bytes")]
+	public partial Task<byte[]> GetBytesAsync(CancellationToken ct = default);
+
+	[Get("/bytes")]
+	public partial ValueTask<byte[]> GetBytesValueTaskAsync(CancellationToken ct = default);
+
+	[Get("/bytes")]
+	public partial Task<ApiResponse<byte[]>> GetBytesApiResponseAsync(CancellationToken ct = default);
+
+	[Get("/empty")]
+	public partial Task<byte[]> GetEmptyBytesAsync(CancellationToken ct = default);
+
 	[Get("/users/{id}")]
 	public partial Task<JsonNode> GetJsonNodeAsync([Param] int id, CancellationToken ct = default);
 
@@ -126,6 +138,17 @@ public sealed class HyperTransportTests: IAsyncLifetime {
 	public async Task TextJsonNodeJsonDocumentAndApiResponseHeadersWork() {
 		var text = await _api.GetTextAsync(TestContext.Current.CancellationToken);
 		Assert.Equal("hello-hyper-plain", text);
+
+		byte[] expectedBytes = [0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF];
+		var bytes = await _api.GetBytesAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(expectedBytes, bytes);
+		var vtBytes = await _api.GetBytesValueTaskAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(expectedBytes, vtBytes);
+		var bytesApiResp = await _api.GetBytesApiResponseAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(HttpStatusCode.OK, bytesApiResp.StatusCode);
+		Assert.Equal(expectedBytes, bytesApiResp.Content);
+		var emptyBytes = await _api.GetEmptyBytesAsync(TestContext.Current.CancellationToken);
+		Assert.Empty(emptyBytes);
 
 		var node = await _api.GetJsonNodeAsync(7, TestContext.Current.CancellationToken);
 		Assert.Equal(7, node["id"]?.GetValue<int>());
@@ -379,6 +402,16 @@ public sealed class HyperTransportTests: IAsyncLifetime {
 
 			if (req.Path == "/text") {
 				await WriteSimpleAsync(stream, 200, "OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("hello-hyper-plain"), null, ct).ConfigureAwait(false);
+				return true;
+			}
+
+			if (req.Path == "/bytes") {
+				await WriteSimpleAsync(stream, 200, "OK", "application/octet-stream", [0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF], null, ct).ConfigureAwait(false);
+				return true;
+			}
+
+			if (req.Path == "/empty") {
+				await WriteSimpleAsync(stream, 204, "No Content", "application/octet-stream", [], null, ct).ConfigureAwait(false);
 				return true;
 			}
 
