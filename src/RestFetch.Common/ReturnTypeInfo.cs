@@ -11,7 +11,8 @@ public enum ReturnTypeKind {
 	ApiResponse,
 	SseEvent,
 	SseItem,
-	SseData
+	SseData,
+	ByteArray
 }
 
 public enum ReturnTypeWrapperKind {

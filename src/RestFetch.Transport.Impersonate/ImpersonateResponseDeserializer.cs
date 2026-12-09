@@ -123,6 +123,27 @@ public static class ImpersonateResponseDeserializer {
 		}
 	}
 
+	public sealed class ByteArray: IResponseBodyDeserializer<ImpersonateResponse, byte[]> {
+		private static readonly Task<byte[]?> s_empty = Task.FromResult<byte[]?>([]);
+
+		public static Task<byte[]?> Parse(
+			ImpersonateResponse resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken) {
+			if (IsEmptyBodyResponse(resp)) {
+				return s_empty;
+			}
+
+			return resp.IsStreaming
+				? ReadAsync(resp, cancellationToken)
+				: Task.FromResult<byte[]?>(resp.ReadAsByteArray());
+
+			static async Task<byte[]?> ReadAsync(ImpersonateResponse r, CancellationToken ct)
+				=> await r.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+		}
+	}
+
 	public sealed class Stream: IResponseBodyDeserializer<ImpersonateResponse, System.IO.Stream> {
 		public static Task<System.IO.Stream?> Parse(
 			ImpersonateResponse resp,
@@ -206,6 +227,15 @@ public static class ImpersonateResponseDeserializer {
 			CancellationToken cancellationToken) {
 			var content = await PlainText.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false);
 			return new ApiResponse<string>(resp.StatusCode, resp.ReasonPhrase, context.Url, content, resp.SnapshotHeaders());
+		}
+
+		public static async Task<ApiResponse<byte[]>> ParseByteArray(
+			ImpersonateResponse resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken) {
+			var content = await ByteArray.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false);
+			return new ApiResponse<byte[]>(resp.StatusCode, resp.ReasonPhrase, context.Url, content, resp.SnapshotHeaders());
 		}
 
 		public static async Task<ApiResponse<System.Text.Json.Nodes.JsonNode>> ParseJsonNode(

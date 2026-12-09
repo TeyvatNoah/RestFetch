@@ -24,7 +24,7 @@ public sealed class TransportDefaultsAttribute: Attribute {
 
 	/// <summary>
 	/// Default response deserializer type. May either be a full deserializer suite exposing nested
-	/// <c>Stream</c>, <c>PlainText</c>, <c>JsonNode</c>, <c>JsonDocument</c>, <c>Json</c>, <c>ApiResponse</c>,
+	/// <c>Stream</c>, <c>PlainText</c>, <c>ByteArray</c>, <c>JsonNode</c>, <c>JsonDocument</c>, <c>Json</c>, <c>ApiResponse</c>,
 	/// and <c>AsyncEnumerable</c> types (mirroring <c>RestFetch.ResponseBodyDeserializer</c>), or a single
 	/// <see cref="IResponseBodyDeserializer{TResponse}"/> implementation.
 	/// </summary>

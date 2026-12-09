@@ -188,6 +188,22 @@ public static class ResponseBodyDeserializer {
 		}
 	}
 
+	public sealed class ByteArray: IResponseBodyDeserializer<HttpResponseMessage, byte[]> {
+		private static readonly Task<byte[]?> s_empty = Task.FromResult<byte[]?>([]);
+
+		public static Task<byte[]?> Parse(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken) {
+			if (IsEmptyBodyResponse(resp)) {
+				return s_empty;
+			}
+
+			return resp.Content.ReadAsByteArrayAsync(cancellationToken)!;
+		}
+	}
+
 	public sealed class Stream: IResponseBodyDeserializer<HttpResponseMessage, System.IO.Stream> {
 		public static Task<System.IO.Stream?> Parse(
 			HttpResponseMessage resp,
@@ -258,6 +274,13 @@ public static class ResponseBodyDeserializer {
 			JsonSerializerContext? jsonContext,
 			CancellationToken cancellationToken)
 			=> CreateApiResponse(resp, context, await PlainText.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
+
+		public static async Task<ApiResponse<byte[]>> ParseByteArray(
+			HttpResponseMessage resp,
+			ApiContext context,
+			JsonSerializerContext? jsonContext,
+			CancellationToken cancellationToken)
+			=> CreateApiResponse(resp, context, await ByteArray.Parse(resp, context, jsonContext, cancellationToken).ConfigureAwait(false));
 
 		public static async Task<ApiResponse<System.Text.Json.Nodes.JsonNode>> ParseJsonNode(
 			HttpResponseMessage resp,

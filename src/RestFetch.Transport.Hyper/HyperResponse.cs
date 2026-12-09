@@ -196,6 +196,35 @@ public sealed unsafe class HyperResponse: IDisposable {
 		}
 	}
 
+	public byte[] ReadAsByteArray() {
+		var span = BodySpan;
+		return span.IsEmpty ? [] : span.ToArray();
+	}
+
+	public async Task<byte[]> ReadAsByteArrayAsync(CancellationToken cancellationToken = default) {
+		if (!IsStreaming) {
+			return ReadAsByteArray();
+		}
+
+		var stream = AsStream();
+		try {
+			var capacity = ContentLength is > 0 and <= int.MaxValue ? (int)ContentLength.Value : 0;
+			using var ms = capacity > 0 ? new MemoryStream(capacity) : new MemoryStream();
+			await stream.CopyToAsync(ms, cancellationToken).ConfigureAwait(false);
+			if (ms.Length == 0) {
+				return [];
+			}
+
+			if (ms.TryGetBuffer(out var seg) && seg.Offset == 0 && seg.Array is not null && seg.Count == seg.Array.Length) {
+				return seg.Array;
+			}
+
+			return ms.ToArray();
+		} finally {
+			await stream.DisposeAsync().ConfigureAwait(false);
+		}
+	}
+
 	public Stream AsStream() {
 		ObjectDisposedException.ThrowIf(_handle.IsClosed || _handle.IsInvalid, this);
 		if (IsStreaming) {

@@ -633,7 +633,7 @@ internal static class ModelExtractor {
 	}
 
 	private static bool IsFullResponseDeserializerSuite(INamedTypeSymbol type) {
-		var required = new[] { "Stream", "PlainText", "JsonNode", "JsonDocument", "Json", "ApiResponse", "AsyncEnumerable" };
+		var required = new[] { "Stream", "PlainText", "ByteArray", "JsonNode", "JsonDocument", "Json", "ApiResponse", "AsyncEnumerable" };
 		foreach (var name in required) {
 			var found = false;
 			foreach (var nested in type.GetTypeMembers(name)) {
@@ -1745,6 +1745,10 @@ internal static class ModelExtractor {
 			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.String, wrapper, "Text", wrapperEnumName, null, false, null);
 		}
 
+		if (IsByteArrayType(nonNullInner)) {
+			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.ByteArray, wrapper, "ByteArray", wrapperEnumName, null, false, null);
+		}
+
 		if (nonNullInnerName == "global::System.Text.Json.Nodes.JsonNode") {
 			return new ReturnSpec(fullRetName, innerTypeName, nonNullInnerName, isInnerValueType, isInnerNullable, isInnerGenericParam, needsNull, skipNullableCheck, configureAwait, MethodReturnKind.JsonNode, wrapper, "JsonNode", wrapperEnumName, null, false, null);
 		}
@@ -1764,11 +1768,13 @@ internal static class ModelExtractor {
 
 			var kind = payloadSym.SpecialType == SpecialType.System_String
 				? MethodReturnKind.ApiResponseString
-				: payloadName == "global::System.Text.Json.Nodes.JsonNode"
-					? MethodReturnKind.ApiResponseJsonNode
-					: payloadName == "global::System.Text.Json.JsonDocument"
-						? MethodReturnKind.ApiResponseJsonDocument
-						: MethodReturnKind.ApiResponseJson;
+				: IsByteArrayType(payloadSym)
+					? MethodReturnKind.ApiResponseByteArray
+					: payloadName == "global::System.Text.Json.Nodes.JsonNode"
+						? MethodReturnKind.ApiResponseJsonNode
+						: payloadName == "global::System.Text.Json.JsonDocument"
+							? MethodReturnKind.ApiResponseJsonDocument
+							: MethodReturnKind.ApiResponseJson;
 
 			return new ReturnSpec(fullRetName, innerTypeName, payloadName, payloadSym.IsValueType, isInnerNullable, payloadSym.TypeKind == TypeKind.TypeParameter, false, skipNullableCheck, configureAwait, kind, wrapper, "ApiResponse", wrapperEnumName, null, false, jsonContextTypeName);
 		}
@@ -2094,6 +2100,9 @@ internal static class ModelExtractor {
 
 		return null;
 	}
+
+	private static bool IsByteArrayType(ITypeSymbol type)
+		=> type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
 
 	private static bool IsNullableType(ITypeSymbol type)
 		=> type.NullableAnnotation == NullableAnnotation.Annotated

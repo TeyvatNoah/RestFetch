@@ -971,6 +971,13 @@ internal static class MethodEmitter {
 				sb.Append(')');
 				break;
 
+			case MethodReturnKind.ByteArray:
+				sb.Append(root);
+				sb.Append(".ByteArray.Parse(__resp, __context, null, ");
+				sb.Append(ctVar);
+				sb.Append(')');
+				break;
+
 			case MethodReturnKind.JsonNode:
 				sb.Append(root);
 				sb.Append(".JsonNode.Parse(__resp, __context, null, ");
@@ -988,6 +995,13 @@ internal static class MethodEmitter {
 			case MethodReturnKind.ApiResponseString:
 				sb.Append(root);
 				sb.Append(".ApiResponse.ParseString(__resp, __context, null, ");
+				sb.Append(ctVar);
+				sb.Append(')');
+				break;
+
+			case MethodReturnKind.ApiResponseByteArray:
+				sb.Append(root);
+				sb.Append(".ApiResponse.ParseByteArray(__resp, __context, null, ");
 				sb.Append(ctVar);
 				sb.Append(')');
 				break;
