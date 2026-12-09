@@ -50,7 +50,7 @@ jobs:
           dotnet-version: '11.0.x'
 
       - name: Run Unit & E2E Tests
-        run: dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --filter "Category!=Native"
+        run: dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release -p:RestoreLockedMode=false --filter "Category!=Native"
 
   pack-cli:
     name: Pack rfapi (${{ matrix.rid }})

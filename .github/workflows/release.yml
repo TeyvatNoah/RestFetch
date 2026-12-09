@@ -58,22 +58,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Use Cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Install .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '11.0.x'
-
-      - name: Install Dependencies
-        run: dotnet restore -p:Configuration=Release
-
       - name: Get prev commit
         id: vars
         run: echo "prev_sha=$(git rev-parse HEAD~1)" >> $GITHUB_OUTPUT
@@ -105,6 +89,22 @@ jobs:
             ImpersonateTransport:
               - 'native/restfetch-impersonate/**'
               - 'src/RestFetch.Transport.Impersonate/**'
+
+      - name: Use Cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install Dependencies
+        run: dotnet restore -p:Configuration=Release -p:RestoreLockedMode=false
 
       - name: Determine OpenApi.Cli Release Gate
         id: cli_gate
