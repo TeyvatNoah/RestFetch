@@ -4,7 +4,7 @@
   <PropertyGroup>
     <!-- 包信息 -->
     <PackageId>RestFetch.Transport.Hyper</PackageId>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <Title>RestFetch.Transport.Hyper</Title>
     <PackageType>Dependency</PackageType>
     <Description>High-performance native Rust hyper 1.x HTTP/1.1, HTTP/2, and rustls transport for RestFetch.</Description>

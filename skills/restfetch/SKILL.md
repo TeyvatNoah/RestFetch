@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires .NET 11+ (net11.0) and C# with Roslyn source generators. Fully compatible with Native AOT (PublishAot=true, JsonSerializerIsReflectionEnabledByDefault=false) and full IL trimming.
 metadata:
   author: RestFetch
-  version: "0.3.0"
+  version: "0.3.1"
   repository: https://github.com/TeyvatNoah/RestFetch
 ---
 
