@@ -15,6 +15,7 @@ public readonly struct RestFetchFileInfo(
 
 	public readonly string? ContentType = contentType;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public RestFetchFileInfo(string name, string fileName, FileInfo file): this(name, fileName, file, null) { }
 
 	public RestFetchFileInfo(FileInfo fileInfo, string? contentType = null): this(

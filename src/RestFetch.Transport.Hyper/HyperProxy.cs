@@ -278,5 +278,6 @@ public sealed unsafe class HyperProxy: IHttpClientProxy<HyperProxy, HyperRespons
 		};
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Dispose() => _client.Dispose();
 }

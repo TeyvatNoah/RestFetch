@@ -175,6 +175,7 @@ public static class ResponseBodyDeserializer {
 	}
 
 	public sealed class PlainText: IResponseBodyDeserializer<HttpResponseMessage, string> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<string?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -191,6 +192,7 @@ public static class ResponseBodyDeserializer {
 	public sealed class ByteArray: IResponseBodyDeserializer<HttpResponseMessage, byte[]> {
 		private static readonly Task<byte[]?> s_empty = Task.FromResult<byte[]?>([]);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<byte[]?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -205,6 +207,7 @@ public static class ResponseBodyDeserializer {
 	}
 
 	public sealed class Stream: IResponseBodyDeserializer<HttpResponseMessage, System.IO.Stream> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<System.IO.Stream?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -220,6 +223,7 @@ public static class ResponseBodyDeserializer {
 	}
 
 	public sealed class JsonNode: IResponseBodyDeserializer<HttpResponseMessage, System.Text.Json.Nodes.JsonNode> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<System.Text.Json.Nodes.JsonNode?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -244,6 +248,7 @@ public static class ResponseBodyDeserializer {
 	}
 
 	public sealed class JsonDocument: IResponseBodyDeserializer<HttpResponseMessage, System.Text.Json.JsonDocument> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<System.Text.Json.JsonDocument?> Parse(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -305,6 +310,7 @@ public static class ResponseBodyDeserializer {
 	}
 
 	public static class AsyncEnumerable {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<string?>> ParseSseString(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -312,6 +318,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<string?, string?, StringNullableSseDataMapper, DataDispatch<string?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<System.Text.Json.Nodes.JsonNode?>> ParseSseJsonNode(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -319,6 +326,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, System.Text.Json.Nodes.JsonNode?, JsonNodeSseDataMapper, DataDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<System.Text.Json.JsonDocument?>> ParseSseJsonDocument(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -326,6 +334,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.JsonDocument?, System.Text.Json.JsonDocument?, JsonDocumentNullableSseDataMapper, DataDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseEvent>> ParseSseEvent(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -333,6 +342,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<string, SseEvent, StringSseDataMapper, RawEventDispatch>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseEvent<string?>>> ParseSseEventString(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -340,6 +350,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<string?, SseEvent<string?>, StringNullableSseDataMapper, EventDispatch<string?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseEvent<System.Text.Json.Nodes.JsonNode?>>> ParseSseEventJsonNode(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -347,6 +358,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, SseEvent<System.Text.Json.Nodes.JsonNode?>, JsonNodeSseDataMapper, EventDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseEvent<System.Text.Json.JsonDocument?>>> ParseSseEventJsonDocument(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -354,6 +366,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.JsonDocument?, SseEvent<System.Text.Json.JsonDocument?>, JsonDocumentNullableSseDataMapper, EventDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseEvent<T?>>> ParseSseEventJson<T>(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -361,6 +374,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseJsonAsync<T, SseEvent<T?>, EventDispatch<T?>>(resp, context, jsonContext, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseItem<string?>>> ParseSseItemString(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -368,6 +382,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<string?, SseItem<string?>, StringNullableSseDataMapper, ItemDispatch<string?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseItem<System.Text.Json.Nodes.JsonNode?>>> ParseSseItemJsonNode(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -375,6 +390,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.Nodes.JsonNode?, SseItem<System.Text.Json.Nodes.JsonNode?>, JsonNodeSseDataMapper, ItemDispatch<System.Text.Json.Nodes.JsonNode?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseItem<System.Text.Json.JsonDocument?>>> ParseSseItemJsonDocument(
 			HttpResponseMessage resp,
 			ApiContext context,
@@ -382,6 +398,7 @@ public static class ResponseBodyDeserializer {
 			CancellationToken cancellationToken)
 			=> StreamSseAsync<System.Text.Json.JsonDocument?, SseItem<System.Text.Json.JsonDocument?>, JsonDocumentNullableSseDataMapper, ItemDispatch<System.Text.Json.JsonDocument?>>(resp, default, cancellationToken);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static IAsyncEnumerable<SseEventResult<SseItem<T?>>> ParseSseItemJson<T>(
 			HttpResponseMessage resp,
 			ApiContext context,

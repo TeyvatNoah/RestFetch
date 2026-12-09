@@ -105,6 +105,7 @@ public static class ImpersonateResponseDeserializer {
 	}
 
 	public sealed class PlainText: IResponseBodyDeserializer<ImpersonateResponse, string> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<string?> Parse(
 			ImpersonateResponse resp,
 			ApiContext context,
@@ -126,6 +127,7 @@ public static class ImpersonateResponseDeserializer {
 	public sealed class ByteArray: IResponseBodyDeserializer<ImpersonateResponse, byte[]> {
 		private static readonly Task<byte[]?> s_empty = Task.FromResult<byte[]?>([]);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<byte[]?> Parse(
 			ImpersonateResponse resp,
 			ApiContext context,
@@ -145,6 +147,7 @@ public static class ImpersonateResponseDeserializer {
 	}
 
 	public sealed class Stream: IResponseBodyDeserializer<ImpersonateResponse, System.IO.Stream> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<System.IO.Stream?> Parse(
 			ImpersonateResponse resp,
 			ApiContext context,

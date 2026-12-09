@@ -44,18 +44,30 @@ public sealed unsafe class ImpersonateResponse: IDisposable {
 		_view = view;
 	}
 
-	public HttpStatusCode StatusCode => (HttpStatusCode)_view.StatusCode;
+	public HttpStatusCode StatusCode {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => (HttpStatusCode)_view.StatusCode;
+	}
 
-	public bool IsSuccessStatusCode => _view.StatusCode is >= 200 and <= 299;
+	public bool IsSuccessStatusCode {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _view.StatusCode is >= 200 and <= 299;
+	}
 
-	public bool IsStreaming => _view.IsStreaming != 0;
+	public bool IsStreaming {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _view.IsStreaming != 0;
+	}
 
-	public Version Version => _view.HttpVersion switch {
-		10 => HttpVersion.Version10,
-		20 => HttpVersion.Version20,
-		30 => HttpVersion.Version30,
-		_ => HttpVersion.Version11
-	};
+	public Version Version {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _view.HttpVersion switch {
+			10 => HttpVersion.Version10,
+			20 => HttpVersion.Version20,
+			30 => HttpVersion.Version30,
+			_ => HttpVersion.Version11
+		};
+	}
 
 	public string ReasonPhrase => StatusCode.ToString();
 
@@ -69,11 +81,20 @@ public sealed unsafe class ImpersonateResponse: IDisposable {
 		}
 	}
 
-	public int BodyLength => (int)_view.BodyLen;
+	public int BodyLength {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => (int)_view.BodyLen;
+	}
 
-	public int HeaderCount => (int)_view.HeadersCount;
+	public int HeaderCount {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => (int)_view.HeadersCount;
+	}
 
-	public string? ContentType => TryGetHeaderValue("content-type");
+	public string? ContentType {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => TryGetHeaderValue("content-type");
+	}
 
 	public string? MediaType {
 		get {
@@ -173,6 +194,7 @@ public sealed unsafe class ImpersonateResponse: IDisposable {
 		}
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public string ReadAsString() {
 		var span = BodySpan;
 		return span.IsEmpty ? string.Empty : Encoding.UTF8.GetString(span);
@@ -192,6 +214,7 @@ public sealed unsafe class ImpersonateResponse: IDisposable {
 		}
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public byte[] ReadAsByteArray() {
 		var span = BodySpan;
 		return span.IsEmpty ? [] : span.ToArray();
@@ -305,6 +328,7 @@ public sealed unsafe class ImpersonateResponse: IDisposable {
 		return true;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Dispose() {
 		_handle.Dispose();
 	}

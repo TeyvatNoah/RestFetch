@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace RestFetch;
 
-public sealed class ResourceManager: IDisposable {
+public sealed class ResourceManager(ResourceManager? parentScope = null) : IDisposable {
 	private IDisposable? _slot0;
 	private IDisposable? _slot1;
 	private IDisposable? _slot2;
@@ -13,11 +13,7 @@ public sealed class ResourceManager: IDisposable {
 	private List<IDisposable>? _overflow;
 	private int _count;
 	private bool _disposed;
-	private readonly ResourceManager? _parentScope;
-
-	public ResourceManager(ResourceManager? parentScope = null) {
-		_parentScope = parentScope;
-	}
+	private readonly ResourceManager? _parentScope = parentScope;
 
 	public T TakeOwnership<T>(T resource) where T: class, IDisposable {
 		if (_disposed) {

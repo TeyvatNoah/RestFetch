@@ -14,6 +14,7 @@ public readonly struct HeaderEntry(string key, string value, bool isOverride = t
 public readonly struct HeaderSnapshot {
 	internal readonly int BaselineCount;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal HeaderSnapshot(int baselineCount) {
 		BaselineCount = baselineCount;
 	}
@@ -166,6 +167,7 @@ public sealed class HeaderCollection: IEnumerable<HeaderEntry> {
 		return removed;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public HeaderSnapshot CaptureSnapshot() {
 		var count = Count;
 		_snapshotBoundary = count;

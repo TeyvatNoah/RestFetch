@@ -1,6 +1,9 @@
+using System.Runtime.CompilerServices;
+
 namespace RestFetch;
 
 public sealed class DefaultExceptionFactory: IExceptionFactory {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static ValueTask<Exception?> CreateException(
 		HttpResponseMessage resp,
 		ApiContext context,

@@ -112,6 +112,7 @@ internal static class ImpersonateJsonOptions {
 		return combined;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static JsonWriterOptions CreateWriterOptions(JsonSerializerOptions options) => new() {
 		Encoder = options.Encoder,
 		Indented = options.WriteIndented,
@@ -220,6 +221,7 @@ public sealed class ImpersonateRetryPredicate: IRetryPredicate<ImpersonateRespon
 		return null;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool IsTransientException(Exception ex)
 		=> ex is HttpRequestException
 			or TimeoutException
@@ -227,6 +229,7 @@ public sealed class ImpersonateRetryPredicate: IRetryPredicate<ImpersonateRespon
 			or RestFetchTimeoutException { IsAttemptTimeout: true }
 			or OperationCanceledException { InnerException: TimeoutException };
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool IsTransientStatusCode(HttpStatusCode statusCode)
 		=> statusCode is HttpStatusCode.RequestTimeout
 			or HttpStatusCode.TooManyRequests
@@ -372,6 +375,7 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 	/// Use via <c>[Body&lt;ImpersonateRequestBodySerializer.Form&gt;]</c> (aligned with <c>RequestBodySerializer.Form</c>).
 	/// </summary>
 	public sealed class Form: IRequestBodySerializer<IEnumerable<KeyValuePair<string, string>>, ImpersonateRequestBody> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static ValueTask<ImpersonateRequestBody> Serialize(
 			IEnumerable<KeyValuePair<string, string>>? value,
 			JsonSerializerContext? jsonContext,
@@ -431,6 +435,7 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 		private byte[]? _buffer;
 		private int _written;
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public void Reset() {
 			if (_buffer is not null) {
 				ArrayPool<byte>.Shared.Return(_buffer);
@@ -439,6 +444,7 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 			_written = 0;
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public (byte[] Buffer, int Length) DetachBuffer() {
 			var buf = _buffer ?? ArrayPool<byte>.Shared.Rent(64);
 			var len = _written;
@@ -447,13 +453,16 @@ public sealed class ImpersonateRequestBodySerializer: IRequestBodySerializer<Imp
 			return (buf, len);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public void Advance(int count) => _written += count;
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public Memory<byte> GetMemory(int sizeHint = 0) {
 			EnsureCapacity(sizeHint);
 			return _buffer!.AsMemory(_written);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public Span<byte> GetSpan(int sizeHint = 0) {
 			EnsureCapacity(sizeHint);
 			return _buffer!.AsSpan(_written);

@@ -107,6 +107,7 @@ public static class HyperResponseDeserializer {
 	}
 
 	public sealed class PlainText: IResponseBodyDeserializer<HyperResponse, string> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<string?> Parse(
 			HyperResponse resp,
 			ApiContext context,
@@ -128,6 +129,7 @@ public static class HyperResponseDeserializer {
 	public sealed class ByteArray: IResponseBodyDeserializer<HyperResponse, byte[]> {
 		private static readonly Task<byte[]?> s_empty = Task.FromResult<byte[]?>([]);
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<byte[]?> Parse(
 			HyperResponse resp,
 			ApiContext context,
@@ -147,6 +149,7 @@ public static class HyperResponseDeserializer {
 	}
 
 	public sealed class Stream: IResponseBodyDeserializer<HyperResponse, System.IO.Stream> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static Task<System.IO.Stream?> Parse(
 			HyperResponse resp,
 			ApiContext context,

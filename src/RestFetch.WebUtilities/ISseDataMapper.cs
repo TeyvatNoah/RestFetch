@@ -18,6 +18,7 @@ public readonly struct StringSseDataMapper: ISseDataMapper<string> {
 }
 
 public readonly struct JsonNodeSseDataMapper: ISseDataMapper<JsonNode?> {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public JsonNode? Map(in ReadOnlySequence<byte> utf8Data) {
 		var reader = new Utf8JsonReader(utf8Data);
 		return JsonNode.Parse(ref reader);
@@ -32,6 +33,7 @@ public readonly struct JsonDocumentSseDataMapper: ISseDataMapper<JsonDocument> {
 public readonly struct JsonTypeInfoSseDataMapper<T>(JsonTypeInfo<T> typeInfo): ISseDataMapper<T?> {
 	private readonly JsonTypeInfo<T> _typeInfo = typeInfo;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public T? Map(in ReadOnlySequence<byte> utf8Data) {
 		var reader = new Utf8JsonReader(utf8Data);
 		return JsonSerializer.Deserialize(ref reader, _typeInfo);
@@ -41,6 +43,7 @@ public readonly struct JsonTypeInfoSseDataMapper<T>(JsonTypeInfo<T> typeInfo): I
 public readonly struct JsonOptionsSseDataMapper<T>(JsonSerializerOptions options): ISseDataMapper<T?> {
 	private readonly JsonSerializerOptions _options = options;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fallback used only when no JsonSerializerContext is supplied.")]
 	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection fallback used only when no JsonSerializerContext is supplied.")]
 	public T? Map(in ReadOnlySequence<byte> utf8Data) {

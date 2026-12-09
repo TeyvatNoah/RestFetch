@@ -24,6 +24,7 @@ public interface IQueryStringAppender<in T> where T: allows ref struct {
 public ref struct QueryStringBuilderWriter: IQueryStringWriter {
 	private Utf16ValueStringBuilder _builder;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public QueryStringBuilderWriter() {
 		_builder = ZString.CreateStringBuilder();
 	}

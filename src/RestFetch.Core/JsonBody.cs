@@ -13,6 +13,7 @@ public sealed class JsonBody<T>: IJsonBodyPayload {
 	private bool _serialized;
 	private bool _disposed;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public JsonBody(T value) {
 		_value = value;
 	}
@@ -194,18 +195,22 @@ internal sealed class JsonBodyThreadState: IDisposable {
 		private byte[]? _buffer;
 		private int _index;
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public void Advance(int count) => _index += count;
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public Memory<byte> GetMemory(int sizeHint = 0) {
 			EnsureCapacity(sizeHint);
 			return _buffer.AsMemory(_index);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public Span<byte> GetSpan(int sizeHint = 0) {
 			EnsureCapacity(sizeHint);
 			return _buffer.AsSpan(_index);
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public byte[] Detach(out int written) {
 			written = _index;
 			var buf = _buffer ?? ArrayPool<byte>.Shared.Rent(16);
@@ -214,6 +219,7 @@ internal sealed class JsonBodyThreadState: IDisposable {
 			return buf;
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public void ResetAndReturn() {
 			var buf = _buffer;
 			_buffer = null;

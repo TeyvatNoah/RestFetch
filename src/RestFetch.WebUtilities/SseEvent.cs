@@ -13,6 +13,7 @@ public readonly struct SseEvent<T>(T dat): IEquatable<SseEvent<T>> {
 
 	// public readonly Exception? Error;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public SseEvent(string? id, string? @event, long? retry, T data, Exception? error = null): this(data) {
 		Id = id;
 		Event = @event;
@@ -20,6 +21,7 @@ public readonly struct SseEvent<T>(T dat): IEquatable<SseEvent<T>> {
 		// Error = error;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public SseEvent(string? id, string? @event, TimeSpan? retry, T data, Exception? error = null): this(data) {
 		Id = id;
 		Event = @event;
@@ -55,6 +57,7 @@ public readonly struct SseEvent(string dat): IEquatable<SseEvent> {
 
 	// public readonly Exception? Error;
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public SseEvent(string? id, string? @event, long? retry, string data, Exception? error = null): this(data) {
 		Id = id;
 		Event = @event;
@@ -62,6 +65,7 @@ public readonly struct SseEvent(string dat): IEquatable<SseEvent> {
 		// Error = error;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public SseEvent(string? id, string? @event, TimeSpan? retry, string data, Exception? error = null): this(data) {
 		Id = id;
 		Event = @event;

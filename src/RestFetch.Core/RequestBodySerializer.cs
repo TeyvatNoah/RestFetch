@@ -13,6 +13,7 @@ using Cysharp.Text;
 namespace RestFetch;
 
 public static class RequestBodySerializer {
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static MediaTypeHeaderValue CreateJsonMediaType() => new("application/json", "utf-8");
 
 	private static readonly JavaScriptEncoder s_cjkEncoder = JavaScriptEncoder.Create(
@@ -225,6 +226,7 @@ public static class RequestBodySerializer {
 	}
 
 	public sealed class OctetStream: IRequestBodySerializer<System.IO.Stream, HttpContent> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static ValueTask<HttpContent> Serialize(
 			System.IO.Stream? value,
 			JsonSerializerContext? jsonContext,
@@ -241,6 +243,7 @@ public static class RequestBodySerializer {
 	}
 
 	public sealed class StreamFactory: IRequestBodySerializer<IStreamFactory, HttpContent> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static ValueTask<HttpContent> Serialize(
 			IStreamFactory? value,
 			JsonSerializerContext? jsonContext,

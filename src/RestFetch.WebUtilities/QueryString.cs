@@ -87,13 +87,22 @@ public partial class QueryString<TEncoder>:
 
 	protected ShouldUpdateStatus _shouldUpdate = ShouldUpdateStatus.Raw | ShouldUpdateStatus.Escaped;
 
-	public bool HasValue => _dict.Count > 0;
+	public bool HasValue {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _dict.Count > 0;
+	}
 
 	public string Value => "?" + ToUriComponent();
 
-	public int Count => _dict.Count;
+	public int Count {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _dict.Count;
+	}
 
-	public ICollection<string> Keys => _dict.Keys;
+	public ICollection<string> Keys {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		get => _dict.Keys;
+	}
 
 	public QueryString() {}
 
@@ -458,6 +467,7 @@ public partial class QueryString<TEncoder>:
 		return sb.ToString();
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static string Serialize(string _, IEnumerable<KeyValuePair<string, bool>> collection) => Serialize(collection);
 
 	// IEnumerable<KeyValuePair<string, bool?>>
@@ -490,6 +500,7 @@ public partial class QueryString<TEncoder>:
 
 	// IDictionary
 	public List<string>? this[string k] {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		get => _dict[k];
 		[param: DisallowNull]
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -512,6 +523,7 @@ public partial class QueryString<TEncoder>:
 		return this;
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public QueryString<TEncoder> Add(string key, string value) {
 		if (_dict.TryGetValue(key, out var values)) {
 			values.Add(value);
@@ -685,6 +697,7 @@ public partial class QueryString<TEncoder>:
 
 		private List<string>.Enumerator _listEnumerator;
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public Enumerator(QueryString<TEncoder> qs) {
 			_dictEnumerator = qs._dict.GetEnumerator();
 			_dictEnumerator.MoveNext();

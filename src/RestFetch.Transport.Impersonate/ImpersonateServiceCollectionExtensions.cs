@@ -152,6 +152,7 @@ public static class ImpersonateServiceCollectionExtensions {
 		public string? BaseAddress { get; set; } = baseAddress ?? inner.BaseAddress;
 
 		public object? Options {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			get => _inner.Options;
 			init { }
 		}

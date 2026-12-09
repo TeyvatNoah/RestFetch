@@ -291,5 +291,6 @@ public sealed unsafe class ImpersonateProxy: IHttpClientProxy<ImpersonateProxy, 
 		};
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Dispose() => _client.Dispose();
 }

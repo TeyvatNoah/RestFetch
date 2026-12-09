@@ -132,7 +132,10 @@ public sealed class SingleUseAsyncEnumerable<T>(
 		private readonly IAsyncEnumerator<T> _inner = inner;
 		private readonly CancellationTokenSource _linkedCts = linkedCts;
 
-		public T Current => _inner.Current;
+		public T Current {
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			get => _inner.Current;
+		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public ValueTask<bool> MoveNextAsync() => _inner.MoveNextAsync();

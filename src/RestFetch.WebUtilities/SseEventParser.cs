@@ -656,10 +656,12 @@ public static class SseEventParser {
 		=> seq.IsEmpty ? string.Empty : Encoding.UTF8.GetString(seq);
 
 	private sealed class ChainedSegment: ReadOnlySequenceSegment<byte> {
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public ChainedSegment(ReadOnlyMemory<byte> memory) {
 			Memory = memory;
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public ChainedSegment Append(ReadOnlyMemory<byte> memory) {
 			var next = new ChainedSegment(memory) {
 				RunningIndex = RunningIndex + Memory.Length
