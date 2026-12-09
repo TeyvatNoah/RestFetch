@@ -283,7 +283,7 @@ gh workflow run release.yml --ref next -f dry_run=true -f force_all=true
    dotnet test --project src/RestFetch.Tests/RestFetch.Tests.csproj -c Release --no-build
    ```
 3. **Dry-Run 预检**：推送至 `next` 后，触发 `gh workflow run release.yml --ref next -f dry_run=true -f force_all=true` 确认全部 Job 全绿。
-4. **正式发布**：将 `next` 合入 `main` 并推送 `v<X.Y.Z>` 标签（或在 `main` 上执行 `release.yml` 并设置 `dry_run=false` + `force_all=true`，前提已在仓库 Secrets 配置 `NUGET_TOKEN`）。
+4. **正式发布**：将 `next` 合入 `main` 并推送 `v<X.Y.Z>` 标签（或在 `main` 上执行 `release.yml` 并设置 `dry_run=false` + `force_all=true`，前提已在 NuGet.org 配置 Trusted Publishing 策略并在仓库 Secrets 配置 `NUGET_USER`）。
 
 ---
 

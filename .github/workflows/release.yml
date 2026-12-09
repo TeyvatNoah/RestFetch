@@ -136,6 +136,12 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: NuGet login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Build WebUtilities
         if: steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true
         run: bash ./build.sh -z 1 -c src/RestFetch.WebUtilities/RestFetch.WebUtilities.csproj
@@ -146,7 +152,9 @@ jobs:
 
       - name: Publish WebUtilities
         if: (steps.changes.outputs.WebUtilities == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.WebUtilities/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
       - name: Build Common
         if: steps.changes.outputs.Common == 'true' || inputs.force_all == true
@@ -158,7 +166,9 @@ jobs:
 
       - name: Publish Common
         if: (steps.changes.outputs.Common == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.Common/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
       - name: Build SourceGenerator
         if: steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true
@@ -170,7 +180,9 @@ jobs:
 
       - name: Publish SourceGenerator
         if: (steps.changes.outputs.SourceGenerator == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.SourceGenerator/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
       - name: Build Extensions
         if: steps.changes.outputs.Extensions == 'true' || inputs.force_all == true
@@ -182,7 +194,9 @@ jobs:
 
       - name: Publish Extensions
         if: (steps.changes.outputs.Extensions == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.Extensions/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
       - name: Build Core
         if: steps.changes.outputs.Core == 'true' || inputs.force_all == true
@@ -194,7 +208,9 @@ jobs:
 
       - name: Publish Core
         if: (steps.changes.outputs.Core == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.Core/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
       - name: Build OpenApi
         if: steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true
@@ -206,7 +222,9 @@ jobs:
 
       - name: Publish OpenApi
         if: (steps.changes.outputs.OpenApi == 'true' || inputs.force_all == true) && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
-        run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg --skip-duplicate -k ${{ secrets.NUGET_TOKEN }} -s https://api.nuget.org/v3/index.json
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push src/RestFetch.OpenApi/bin/Release/*.nupkg --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
 
   pack-openapi-cli:
     name: Pack rfapi (${{ matrix.rid }})
@@ -361,10 +379,16 @@ jobs:
           merge-multiple: true
           path: ./release-nupkgs
 
+      - name: NuGet login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Push RID Tool Packages First, Pointer Package Last
         shell: bash
         env:
-          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           set -euo pipefail
           ls -lh ./release-nupkgs
@@ -374,14 +398,14 @@ jobs:
           for rid in win-x64 osx-arm64 linux-x64 linux-arm64 any; do
             for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli."$rid".*.nupkg; do
               echo "Pushing RID package: $pkg"
-              dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+              dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
             done
           done
 
           # Push the RID-agnostic pointer package last.
           for pkg in ./release-nupkgs/RestFetch.OpenApi.Cli.[0-9]*.nupkg; do
             echo "Pushing pointer package: $pkg"
-            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
           done
 
   build-hyper-native:
@@ -478,16 +502,23 @@ jobs:
           done
           ls -lh ./release-hyper
 
+      - name: NuGet login (OIDC → temp API key)
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish RestFetch.Transport.Hyper to NuGet
         if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
         shell: bash
         env:
-          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           set -euo pipefail
           for pkg in ./release-hyper/RestFetch.Transport.Hyper.*.nupkg; do
             echo "Pushing $pkg"
-            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
           done
 
   build-impersonate-native:
@@ -606,14 +637,21 @@ jobs:
           done
           ls -lh ./release-impersonate
 
+      - name: NuGet login (OIDC → temp API key)
+        if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish RestFetch.Transport.Impersonate to NuGet
         if: github.event_name != 'workflow_dispatch' || inputs.dry_run != true
         shell: bash
         env:
-          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           set -euo pipefail
           for pkg in ./release-impersonate/RestFetch.Transport.Impersonate.*.nupkg; do
             echo "Pushing $pkg"
-            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_TOKEN" -s https://api.nuget.org/v3/index.json
+            dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
           done
