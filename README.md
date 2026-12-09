@@ -214,6 +214,7 @@ RestFetch automatically selects a built-in deserializer based on the method retu
 |---|---|
 | `Task` / `ValueTask` | Does not deserialize the body; validates status code and disposes the response automatically |
 | `string` | Reads plain-text response body (returns `""` for 204 / empty body) |
+| `byte[]` | Reads raw binary bytes (accepts any `Content-Type`, returns an empty `byte[]` for 204 / empty body; underlying response is disposed automatically before returning) |
 | `T` (custom POCO/Record) | Deserializes `application/json` / `*+json`; **non-nullable return types throw `ReturnTypeException` on `204` or `null`** (use `Task<T?>` or `[Response(SkipNullableCheck = true)]` to allow null) |
 | `JsonNode` / `JsonDocument` | Parses as JSON DOM (**caller owns and must `Dispose` `JsonDocument`**) |
 | `Stream` | Returns `ResponseStream` (disposing the stream automatically disposes the underlying `HttpResponseMessage`) |
@@ -355,7 +356,7 @@ To replace the underlying transport completely (including using a custom respons
 
 #### Official Native Rust Transports: `RestFetch.Transport.Hyper` & `RestFetch.Transport.Impersonate`
 
-Both official native transport packages declare `[TransportDefaults]`, so switching transport engines takes just one `[HttpClientProxy<...>]` attribute — `Task<T>`, `Task<ApiResponse<T>>`, `Task<Stream>`, `IAsyncEnumerable<SseEvent<T>>`, `[Retry]`, and `[Timeout]` all work out of the box:
+Both official native transport packages declare `[TransportDefaults]`, so switching transport engines takes just one `[HttpClientProxy<...>]` attribute — `Task<T>`, `Task<string>`, `Task<byte[]>`, `Task<ApiResponse<T>>`, `Task<Stream>`, `IAsyncEnumerable<SseEvent<T>>`, `[Retry]`, and `[Timeout]` all work out of the box:
 
 ```csharp
 using RestFetch;

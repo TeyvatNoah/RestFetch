@@ -88,7 +88,7 @@ All inherit from `HttpMethodAttribute(string method, string path = "/")` and app
   | `ExceptionFactory` | `Type?` | `null` | Default exception factory (must implement `IExceptionFactory<TResponse>`) |
   | `RetryPredicate` | `Type?` | `null` | Default retry predicate (must implement `IRetryPredicate<TResponse>`) |
   | `BodySerializer` | `Type?` | `null` | Default request body serializer (must implement `IRequestBodySerializer<TRequestBodyContent>`) |
-  | `ResponseDeserializer` | `Type?` | `null` | Default response deserializer: may point either to a full suite exposing nested `Stream`/`PlainText`/`JsonNode`/`JsonDocument`/`Json`/`ApiResponse`/`AsyncEnumerable` types (mirroring `RestFetch.ResponseBodyDeserializer`), or to a single `IResponseBodyDeserializer<TResponse>` |
+  | `ResponseDeserializer` | `Type?` | `null` | Default response deserializer: may point either to a full suite exposing nested `Stream`/`PlainText`/`ByteArray`/`JsonNode`/`JsonDocument`/`Json`/`ApiResponse`/`AsyncEnumerable` types (mirroring `RestFetch.ResponseBodyDeserializer`), or to a single `IResponseBodyDeserializer<TResponse>` |
   | `AsyncEnumerableDeserializer` | `Type?` | `null` | Default streaming deserializer (`IResponseAsyncEnumerableDeserializer<TResponse>`) when `ResponseDeserializer` does not provide a nested `AsyncEnumerable` suite |
 
 ### 1.3 Parameter Mapping Attributes
@@ -348,7 +348,7 @@ public sealed record ApiResponse<T>(
 Describes the return shape of a method (cached as `static readonly` on the API group for non-generic methods, zero per-request allocation):
 - `ReturnType` (`Type`): unwrapped payload type
 - `IsNullable` (`bool`), `SkipNullableCheck` (`bool`), `IsGenericParameter` (`bool`)
-- `ReturnTypeKind`: `Other`, `Void`, `Text`, `Stream`, `RawResponse`, `JsonNode`, `JsonDocument`, `ApiResponse`, `SseEvent`, `SseItem`, `SseData`
+- `ReturnTypeKind`: `Other`, `Void`, `Text`, `Stream`, `RawResponse`, `JsonNode`, `JsonDocument`, `ApiResponse`, `SseEvent`, `SseItem`, `SseData`, `ByteArray`
 - `WrapperKind`: `Task`, `TaskT`, `ValueTask`, `ValueTaskT`, `AsyncEnumerable`, `Observable`
 
 ### 3.4 `HeaderCollection` and `HeaderEntry`
@@ -420,10 +420,11 @@ Custom deserializer interfaces:
 
 Built-in routing rules on `ResponseBodyDeserializer`:
 - `string` -> `ResponseBodyDeserializer.PlainText`
+- `byte[]` -> `ResponseBodyDeserializer.ByteArray` (accepts any `Content-Type`, returns an empty `byte[]` on `204`/`304`/`ContentLength == 0`; underlying response is disposed automatically before returning)
 - `Stream` -> `ResponseBodyDeserializer.Stream` (wrapped in `ResponseStream`)
 - `JsonNode` -> `ResponseBodyDeserializer.JsonNode`
 - `JsonDocument` -> `ResponseBodyDeserializer.JsonDocument`
-- `ApiResponse<T>` -> `ResponseBodyDeserializer.ApiResponse.ParseString` / `ParseJsonNode` / `ParseJsonDocument` / `ParseJson<T>`
+- `ApiResponse<T>` -> `ResponseBodyDeserializer.ApiResponse.ParseString` / `ParseByteArray` / `ParseJsonNode` / `ParseJsonDocument` / `ParseJson<T>`
 - Other `T` -> `ResponseBodyDeserializer.Json` (validates `application/json` or `*+json`, direct UTF-8 read fast path)
 - `IAsyncEnumerable<SseEvent>` / `SseEvent<T>` / `SseItem<T>` / `T` -> `ResponseBodyDeserializer.AsyncEnumerable.ParseSse*` or `ParseJsonOrSse<T>`
 
@@ -689,7 +690,7 @@ A high-throughput, low-managed-allocation transport package built on pure Rust `
 - `ExceptionFactory = typeof(HyperExceptionFactory)` (maps non-2xx to `RestFetchApiException`)
 - `RetryPredicate = typeof(HyperRetryPredicate)` (retries `408`/`429`/`500`/`502`/`503`/`504` and transient transport / attempt-timeout exceptions by default, parsing `Retry-After`)
 - `BodySerializer = typeof(HyperRequestBodySerializer)` (supports `HyperRequestBody`, `string`, `byte[]`, `ReadOnlyMemory<byte>`, `Stream`, `IStreamFactory`, `FileInfo`/`RestFetchFileInfo` multipart file uploads, and AOT/reflection pooled JSON serialization; form submissions require explicit `[Body<HyperRequestBodySerializer.Form>]`)
-- `ResponseDeserializer = typeof(HyperResponseDeserializer)` (full nested suite: `Stream`, `PlainText`, `JsonNode`, `JsonDocument`, `Json`, `ApiResponse`, `AsyncEnumerable`)
+- `ResponseDeserializer = typeof(HyperResponseDeserializer)` (full nested suite: `Stream`, `PlainText`, `ByteArray`, `JsonNode`, `JsonDocument`, `Json`, `ApiResponse`, `AsyncEnumerable`)
 
 Constructors:
 - `HyperProxy()` — uses default `HyperClientOptions`
@@ -718,7 +719,7 @@ Constructors:
 
 - **`HyperResponse`** (`sealed class : IDisposable`):
   - Status & metadata: `StatusCode`, `IsSuccessStatusCode`, `IsStreaming`, `Version`, `ReasonPhrase`, `BodyLength`, `HeaderCount`, `ContentType`, `MediaType`, `ContentLength`
-  - Zero-copy reads: `ReadOnlySpan<byte> BodySpan` (points directly into Rust `Bytes` memory in buffered mode, valid only before `Dispose()`), `TryGetHeaderValue(string name)` (allocation-free case-insensitive ASCII scan), `SnapshotHeaders()`, `ReadAsString()`, `ReadAsStringAsync(CancellationToken)`, `AsStream()` (returns a backpressured pull-mode `Stream` in streaming mode)
+  - Zero-copy reads: `ReadOnlySpan<byte> BodySpan` (points directly into Rust `Bytes` memory in buffered mode, valid only before `Dispose()`), `TryGetHeaderValue(string name)` (allocation-free case-insensitive ASCII scan), `SnapshotHeaders()`, `ReadAsString()`, `ReadAsStringAsync(CancellationToken)`, `ReadAsByteArray()`, `ReadAsByteArrayAsync(CancellationToken)`, `AsStream()` (returns a backpressured pull-mode `Stream` in streaming mode)
 - **`HyperRequestBody`** (`sealed class : IDisposable`): pooled byte buffer automatically returned to `ArrayPool<byte>.Shared`; static factories `FromString(string text, string contentType = "text/plain; charset=utf-8")`, `FromBytes(ReadOnlyMemory<byte> bytes, string contentType = "application/octet-stream")`; members `ContentType`, `Length`, `AsMemory()`, `AsSpan()`.
 - **`HyperTransportException(int errorCode, string message) : HttpRequestException`**: carries native C-ABI error code `ErrorCode`.
 

@@ -32,15 +32,15 @@
 ### 1.3 Route B + `[TransportDefaults]`：零侵入 `RestFetch.Core` 的零样板接入
 早期自定义 `IHttpClientProxy<TSelf, TResponse>`（当 `TResponse != HttpResponseMessage` 时）必须在每个 API 方法上手写 `[ExceptionFactory<...>]`、`[Body<...>]`、`[Response<...>]`、`[Retry(Predicate = ...)]`，否则触发 `RF0026`。
 - **决策**：在 `RestFetch.Common` 新增 `[TransportDefaults]` 特性（[TransportDefaultsAttribute.cs](../../src/RestFetch.Common/TransportDefaultsAttribute.cs)），由传输代理类自身声明默认处理器套件。
-- **双模式反序列化支持**：`RestFetch.SourceGenerator` 的 `ModelExtractor` 会检查 `ResponseDeserializer` 是否暴露与 `RestFetch.ResponseBodyDeserializer` 同构的嵌套类套件（`Stream` / `PlainText` / `JsonNode` / `JsonDocument` / `Json` / `ApiResponse` / `AsyncEnumerable`）。
-  - 命中完整套件模式时，`Task<string>`、`Task<T>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 全部零样板自动路由，并保持 `Stream` 返回时的 `ResourceManager.Absolve` 所有权移交语义；
+- **双模式反序列化支持**：`RestFetch.SourceGenerator` 的 `ModelExtractor` 会检查 `ResponseDeserializer` 是否暴露与 `RestFetch.ResponseBodyDeserializer` 同构的嵌套类套件（`Stream` / `PlainText` / `ByteArray` / `JsonNode` / `JsonDocument` / `Json` / `ApiResponse` / `AsyncEnumerable`）。
+  - 命中完整套件模式时，`Task<string>`、`Task<byte[]>`、`Task<T>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 全部零样板自动路由，并保持 `Stream` 返回时的 `ResourceManager.Absolve` 所有权移交语义；
   - 否则回退为单类型 `IResponseBodyDeserializer<TResponse>`。
 - **结果**：用户切换至 Hyper 或 Impersonate 只需在 API 类上加一行 `[HttpClientProxy<HyperProxy>]` 或 `[HttpClientProxy<ImpersonateProxy>]`，两包仅依赖 `RestFetch.Common`，完全不修改 `RestFetch.Core`。
 
 ### 1.4 缓冲零拷贝 vs 拉模式流式双轨执行
 - 代理层直接检查源生成器在编译期缓存的 `context.ReturnTypeInfo.ReturnTypeKind`：
   - `Stream` / `SseEvent` / `SseItem` / `SseData` → 传递 `RF_FLAG_STREAMING`，Rust 侧收到响应头即回调返回句柄，后续由 `Stream.ReadAsync` 按需调用 `rf_*_body_read` 拉取数据块（天然带背压）；
-  - 其余类型（JSON / 文本 / `ApiResponse<T>` / `Void`）→ Rust 侧在 Tokio 线程内完成收集与解压缩，通过 `BodySpan` 直接暴露指向 Rust `Bytes` 的只读 `ReadOnlySpan<byte>`，STJ `Utf8JsonReader` **零托管拷贝直接反序列化**。
+  - 其余类型（JSON / 文本 / `byte[]` / `ApiResponse<T>` / `Void`）→ Rust 侧在 Tokio 线程内完成收集与解压缩，通过 `BodySpan` 直接暴露指向 Rust `Bytes` 的只读 `ReadOnlySpan<byte>`，STJ `Utf8JsonReader` **零托管拷贝直接反序列化**。
 
 ### 1.5 代际句柄表（Generation-Tagged Handle Table）与 `oneshot` 精确一次回调
 跨语言异步 FFI 最隐蔽的风险是**取消竞态引发的 UAF（Use-After-Free）与悬空固定缓冲写入**：若 .NET 在 `CancellationToken` 触发时立即 `MemoryHandle.Dispose()` 或回收槽位，而 Rust Tokio 线程恰好同时向该指针写入读取到的字节，将直接破坏托管堆。

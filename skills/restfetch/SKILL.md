@@ -159,6 +159,7 @@ Supports `Task`, `ValueTask`, `Task<T>`, `ValueTask<T>`, `IAsyncEnumerable<T>`, 
 |---|---|
 | `Task` / `ValueTask` | Validates status code, discards body, disposes response. |
 | `string` | Reads plain text (`204`/empty returns `""`). |
+| `byte[]` | Reads raw binary bytes via `ResponseBodyDeserializer.ByteArray` (any `Content-Type`; `204`/empty returns `[]`; underlying response is disposed automatically before returning). |
 | `T` / `T?` (POCO/record) | Deserializes `application/json` / `*+json`. `Task<T?>` returns `null` on `204 No Content` or JSON `null`. **Non-nullable `Task<T>` throws `ReturnTypeException` on `204` or `null`** unless `[Response(SkipNullableCheck = true)]` (which returns `default!`). |
 | `JsonNode` / `JsonDocument` | DOM parsing. **Caller must dispose `JsonDocument`.** |
 | `Stream` | Returns `ResponseStream`; disposing the stream also disposes the underlying response. |

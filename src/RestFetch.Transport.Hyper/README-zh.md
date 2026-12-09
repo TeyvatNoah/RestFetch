@@ -8,7 +8,7 @@
 
 - **零拷贝缓冲热路径**：直接基于 Rust 原生 `Bytes` 内存（`HyperResponse.BodySpan`）执行 JSON 反序列化，相比 `SocketsHttpHandler` 将托管堆分配降低 **66%–77%**，Gen0 GC 压力降低最高 **75%**。
 - **零样板接入**：`HyperProxy` 内置 `[TransportDefaults(...)]` 标注，切换 API 组传输层仅需声明 `[HttpClientProxy<HyperProxy>]` 与 `IRestFetchApi<TSelf, HyperResponse>`。
-- **完整 RestFetch 特性对齐**：完整支持 `Task<T>`、`Task<string>`、`Task<Stream>`、`Task<ApiResponse<T>>`、`Task<JsonNode>`、`Task<JsonDocument>`、拉模式流式 SSE（`IAsyncEnumerable<SseEvent<T>>`）、`[Retry]`、`[Timeout]`、`gzip`/`deflate`/`br` 自动解压、重定向、HTTP/HTTPS 代理隧道以及代际安全的跨 FFI `CancellationToken` 取消。
+- **完整 RestFetch 特性对齐**：完整支持 `Task<T>`、`Task<string>`、`Task<byte[]>`、`Task<Stream>`、`Task<ApiResponse<T>>`、`Task<JsonNode>`、`Task<JsonDocument>`、拉模式流式 SSE（`IAsyncEnumerable<SseEvent<T>>`）、`[Retry]`、`[Timeout]`、`gzip`/`deflate`/`br` 自动解压、重定向、HTTP/HTTPS 代理隧道以及代际安全的跨 FFI `CancellationToken` 取消。
 - **Native AOT 与多 RID 开箱即用**：配合 `System.Text.Json` 源生成实现零运行时反射；内置 `win-x64`、`linux-x64`、`linux-arm64` 与 `osx-arm64` 预编译原生库。
 
 ## 快速开始

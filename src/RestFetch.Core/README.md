@@ -18,7 +18,7 @@ dotnet add package RestFetch.Core
 - **High-Performance Hot Paths**: Static generic dispatch, `ZString` / `IQueryStringAppender<T>` zero-allocation query building, copy-on-write `HeaderCollection`, `JsonBody<T>` pooled serialization, and SIMD-accelerated SSE parsing.
 - **Built-In Polly v8 Resilience**: Supports declarative `[Retry]` / `[Timeout]` (separating per-attempt `AttemptTimeout` and end-to-end `TotalTimeout`), non-idempotent method and non-replayable body guards, and `Retry-After` header parsing.
 - **Transport-Agnostic**: Uses `HttpClientProxy` by default and seamlessly swaps to native Rust transports (`RestFetch.Transport.Hyper`, `RestFetch.Transport.Impersonate`) or custom `IHttpClientProxy<TSelf, TResponse>` implementations.
-- **First-Class Streaming & SSE**: Native support for `Stream`, `IAsyncEnumerable<T>` (JSON streams & SSE), `SseEvent<T>`, `SseItem<T>`, `ApiResponse<T>`, `JsonNode`, `JsonDocument`, and lifecycle hooks (`[BeforeSend]`, `[AfterResponse]`, `[OnSuccess]`, `[OnError]`, `[ExceptionFactory]`).
+- **First-Class Streaming & SSE**: Native support for `byte[]`, `Stream`, `IAsyncEnumerable<T>` (JSON streams & SSE), `SseEvent<T>`, `SseItem<T>`, `ApiResponse<T>`, `JsonNode`, `JsonDocument`, and lifecycle hooks (`[BeforeSend]`, `[AfterResponse]`, `[OnSuccess]`, `[OnError]`, `[ExceptionFactory]`).
 
 ## Quick Start
 

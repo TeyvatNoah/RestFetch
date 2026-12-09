@@ -8,7 +8,7 @@ High-performance native HTTP/1.1, HTTP/2, and TLS (`rustls`) transport for [Rest
 
 - **Zero-Copy Buffered Hot Path**: Deserializes JSON directly from Rust native `Bytes` memory (`HyperResponse.BodySpan`), cutting managed heap allocations by **66%–77%** and Gen0 GC pressure by up to **75%** compared to `SocketsHttpHandler`.
 - **Zero-Boilerplate Integration**: `HyperProxy` declares `[TransportDefaults(...)]`, so switching an API group requires only `[HttpClientProxy<HyperProxy>]` and `IRestFetchApi<TSelf, HyperResponse>`.
-- **Full RestFetch Feature Parity**: Supports `Task<T>`, `Task<string>`, `Task<Stream>`, `Task<ApiResponse<T>>`, `Task<JsonNode>`, `Task<JsonDocument>`, pull-based streaming SSE (`IAsyncEnumerable<SseEvent<T>>`), `[Retry]`, `[Timeout]`, automatic `gzip`/`deflate`/`br` decompression, redirects, HTTP/HTTPS proxy tunneling, and generation-safe cross-FFI `CancellationToken` cancellation.
+- **Full RestFetch Feature Parity**: Supports `Task<T>`, `Task<string>`, `Task<byte[]>`, `Task<Stream>`, `Task<ApiResponse<T>>`, `Task<JsonNode>`, `Task<JsonDocument>`, pull-based streaming SSE (`IAsyncEnumerable<SseEvent<T>>`), `[Retry]`, `[Timeout]`, automatic `gzip`/`deflate`/`br` decompression, redirects, HTTP/HTTPS proxy tunneling, and generation-safe cross-FFI `CancellationToken` cancellation.
 - **Native AOT & Multi-RID Ready**: Zero runtime reflection when paired with `System.Text.Json` source generation; bundles native libraries for `win-x64`, `linux-x64`, `linux-arm64`, and `osx-arm64`.
 
 ## Quick Start

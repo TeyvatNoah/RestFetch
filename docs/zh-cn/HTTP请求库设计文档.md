@@ -1315,13 +1315,16 @@ public interface IStreamFactory {
  `void` 不允许
  `Task` 不关心返回值
  `Task<string>` 响应 Body 作为纯字符串
+ `Task<byte[]>` 响应 Body 作为原始字节数组 `byte[]`(支持任意 `Content-Type`, `204`/`304`/空体返回空数组 `[]`, 底层响应自动释放, 不需要用户自己 `Dispose()`)
  `Task<Stream>` 获取响应的 Stream, 需要用户自己 `Dispose()`
  `Task<TResponse>` 获取原始响应对象, 需要用户自己 `Dispose()`, `TResponse` 默认是 `HttpResponseMessage`
  `Task<JsonNode>` 响应 Body 反序列化为 `JsonNode`
  `Task<JsonDocument>` 响应 Body 反序列化为 `JsonDocument`, 需要用户自己 `Dispose()`
  `Task<ApiResponse<string>>` 响应 Body 作为 `string`
+ `Task<ApiResponse<byte[]>>` 响应 Body 作为 `byte[]`
  `Task<ApiResponse<JsonNode>>` 响应 Body 作为 `JsonNode` 反序列化
- `Task<ApiResponse<T>>` 如果 `T` 不是 `JsonNode` 的话则响应 Body 作为 Json 反序列化为 `T`
+ `Task<ApiResponse<JsonDocument>>` 响应 Body 作为 `JsonDocument` 反序列化, 需要用户自己 `Dispose()`
+ `Task<ApiResponse<T>>` 如果 `T` 不是以上类型的话则响应 Body 作为 Json 反序列化为 `T`
  `Task<T>` 如果 `T` 不是以上几种则作为 Json 反序列化为 `T`
  `ValueTask` 的以上几种形式也要支持
  `IAsyncEnumerable<string>` SSE 的 `data` 作为 `string`
@@ -1506,7 +1509,7 @@ public interface IStreamFactory {
  按 .NET `IAsyncEnumerable<T>` 标准约定, `CancellationToken` 取消(包括用户取消与总超时)必须正常传播 `OperationCanceledException`(或 `RestFetchTimeoutException`), **绝不静默吞掉、也不走 `OnSseEventError`**, 以便调用方能够准确区分"服务端正常关闭流"与"被取消/超时中断"; 该异常按常规路径路由到 `IOnError` 并在 `finally` 中释放 `TResponse`.
 
  #### 实现细节
- DONE 响应 `Content-Type` Header 校验策略：`Json`/`JsonNode`/`JsonDocument` 校验 `application/json` 或 `*+json`，SSE 校验 `text/event-stream`；`PlainText` 为兼容 HTML/XML/无头文本响应不强制校验 `Content-Type`，且在 `204`/`304`/`ContentLength == 0` 时返回 `string.Empty`（而非 `null`）。
+ DONE 响应 `Content-Type` Header 校验策略：`Json`/`JsonNode`/`JsonDocument` 校验 `application/json` 或 `*+json`，SSE 校验 `text/event-stream`；`PlainText` 为兼容 HTML/XML/无头文本响应不强制校验 `Content-Type`，且在 `204`/`304`/`ContentLength == 0` 时返回 `string.Empty`（而非 `null`）；`ByteArray` 为兼容任意二进制响应（图片/文件/Protobuf/无头字节流等）同样不强制校验 `Content-Type`，且在 `204`/`304`/`ContentLength == 0` 时返回空数组 `Array.Empty<byte>()`，底层 `TResponse` 仍由 `ResourceManager` 在方法返回前释放（不移交所有权给调用方）。
  id:: 6ad2686d-009d-4cdc-859e-0539fc4945c6
  DONE 反序列化 SSE 响应的时候, 对于 `await foreach` 也应当 `ConfigureAwait(false)` 和传入 `CancellationToken`, 有些方法自带了 `CancellationToken` 参数, 对于没有支持 `CancellationToken` 参数的可以用 `WithCancellationToken()`
  DONE 对于返回 `Task` 或 `ValueTask` 的方法不应当生成反序列化器的调用代码, 因为它们的语义为不关心返回结果. 但是对于 `GET` 之类的请求只要带了 Body 也应当生成 Body 序列化的代码, 没记错的话 HTTP 协议并没有规定 `GET` 不能带 Body

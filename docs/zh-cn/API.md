@@ -88,7 +88,7 @@
   | `ExceptionFactory` | `Type?` | `null` | 默认异常工厂（需实现 `IExceptionFactory<TResponse>`） |
   | `RetryPredicate` | `Type?` | `null` | 默认重试谓词（需实现 `IRetryPredicate<TResponse>`） |
   | `BodySerializer` | `Type?` | `null` | 默认请求体序列化器（需实现 `IRequestBodySerializer<TRequestBodyContent>`） |
-  | `ResponseDeserializer` | `Type?` | `null` | 默认响应反序列化器：既可指向暴露 `Stream`/`PlainText`/`JsonNode`/`JsonDocument`/`Json`/`ApiResponse`/`AsyncEnumerable` 嵌套类型的完整套件（镜像 `RestFetch.ResponseBodyDeserializer`），也可指向单个 `IResponseBodyDeserializer<TResponse>` |
+  | `ResponseDeserializer` | `Type?` | `null` | 默认响应反序列化器：既可指向暴露 `Stream`/`PlainText`/`ByteArray`/`JsonNode`/`JsonDocument`/`Json`/`ApiResponse`/`AsyncEnumerable` 嵌套类型的完整套件（镜像 `RestFetch.ResponseBodyDeserializer`），也可指向单个 `IResponseBodyDeserializer<TResponse>` |
   | `AsyncEnumerableDeserializer` | `Type?` | `null` | 当 `ResponseDeserializer` 未提供嵌套 `AsyncEnumerable` 套件时的默认流式反序列化器（`IResponseAsyncEnumerableDeserializer<TResponse>`） |
 
 ### 1.3 参数映射特性
@@ -348,7 +348,7 @@ public sealed record ApiResponse<T>(
 描述方法的返回形态（非泛型方法在 API 组内以 `static readonly` 缓存，零每请求分配）：
 - `ReturnType`（`Type`）：解包后的载荷类型
 - `IsNullable`（`bool`）、`SkipNullableCheck`（`bool`）、`IsGenericParameter`（`bool`）
-- `ReturnTypeKind`：`Other`、`Void`、`Text`、`Stream`、`RawResponse`、`JsonNode`、`JsonDocument`、`ApiResponse`、`SseEvent`、`SseItem`、`SseData`
+- `ReturnTypeKind`：`Other`、`Void`、`Text`、`Stream`、`RawResponse`、`JsonNode`、`JsonDocument`、`ApiResponse`、`SseEvent`、`SseItem`、`SseData`、`ByteArray`
 - `WrapperKind`：`Task`、`TaskT`、`ValueTask`、`ValueTaskT`、`AsyncEnumerable`、`Observable`
 
 ### 3.4 `HeaderCollection` 与 `HeaderEntry`
@@ -420,10 +420,11 @@ public sealed record ApiResponse<T>(
 
 `ResponseBodyDeserializer` 内置路由规则：
 - `string` → `ResponseBodyDeserializer.PlainText`
+- `byte[]` → `ResponseBodyDeserializer.ByteArray`（接受任意 `Content-Type`，`204`/`304`/`ContentLength == 0` 返回空数组 `[]`；底层响应在返回前自动释放）
 - `Stream` → `ResponseBodyDeserializer.Stream`（包装为 `ResponseStream`）
 - `JsonNode` → `ResponseBodyDeserializer.JsonNode`
 - `JsonDocument` → `ResponseBodyDeserializer.JsonDocument`
-- `ApiResponse<T>` → `ResponseBodyDeserializer.ApiResponse.ParseString` / `ParseJsonNode` / `ParseJsonDocument` / `ParseJson<T>`
+- `ApiResponse<T>` → `ResponseBodyDeserializer.ApiResponse.ParseString` / `ParseByteArray` / `ParseJsonNode` / `ParseJsonDocument` / `ParseJson<T>`
 - 其他 `T` → `ResponseBodyDeserializer.Json`（校验 `application/json` 或 `*+json`，UTF-8 直读快路径）
 - `IAsyncEnumerable<SseEvent>` / `SseEvent<T>` / `SseItem<T>` / `T` → `ResponseBodyDeserializer.AsyncEnumerable.ParseSse*` 或 `ParseJsonOrSse<T>`
 
@@ -689,7 +690,7 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 - `ExceptionFactory = typeof(HyperExceptionFactory)`（非 2xx 映射为 `RestFetchApiException`）
 - `RetryPredicate = typeof(HyperRetryPredicate)`（默认重试 `408`/`429`/`500`/`502`/`503`/`504` 与瞬态传输/尝试超时异常，解析 `Retry-After`）
 - `BodySerializer = typeof(HyperRequestBodySerializer)`（支持 `HyperRequestBody`、`string`、`byte[]`、`ReadOnlyMemory<byte>`、`Stream`、`IStreamFactory`、`FileInfo`/`RestFetchFileInfo` 文件多部分上传及 AOT/反射 JSON 池化序列化；表单提交需显式标注 `[Body<HyperRequestBodySerializer.Form>]`）
-- `ResponseDeserializer = typeof(HyperResponseDeserializer)`（完整嵌套套件：`Stream`、`PlainText`、`JsonNode`、`JsonDocument`、`Json`、`ApiResponse`、`AsyncEnumerable`）
+- `ResponseDeserializer = typeof(HyperResponseDeserializer)`（完整嵌套套件：`Stream`、`PlainText`、`ByteArray`、`JsonNode`、`JsonDocument`、`Json`、`ApiResponse`、`AsyncEnumerable`）
 
 构造函数：
 - `HyperProxy()` — 使用默认 `HyperClientOptions`
@@ -718,7 +719,7 @@ IHttpClientBuilder TryAddDefaultHttpClientProxyService(string? httpClientName = 
 
 - **`HyperResponse`**（`sealed class : IDisposable`）：
   - 状态与元信息：`StatusCode`、`IsSuccessStatusCode`、`IsStreaming`、`Version`、`ReasonPhrase`、`BodyLength`、`HeaderCount`、`ContentType`、`MediaType`、`ContentLength`
-  - 零拷贝读取：`ReadOnlySpan<byte> BodySpan`（缓冲模式下直指 Rust `Bytes` 内存，仅在 `Dispose()` 前有效）、`TryGetHeaderValue(string name)`（无分配大小写不敏感 ASCII 扫描）、`SnapshotHeaders()`、`ReadAsString()`、`ReadAsStringAsync(CancellationToken)`、`AsStream()`（流式模式下返回带背压的拉模式 `Stream`）
+  - 零拷贝读取：`ReadOnlySpan<byte> BodySpan`（缓冲模式下直指 Rust `Bytes` 内存，仅在 `Dispose()` 前有效）、`TryGetHeaderValue(string name)`（无分配大小写不敏感 ASCII 扫描）、`SnapshotHeaders()`、`ReadAsString()`、`ReadAsStringAsync(CancellationToken)`、`ReadAsByteArray()`、`ReadAsByteArrayAsync(CancellationToken)`、`AsStream()`（流式模式下返回带背压的拉模式 `Stream`）
 - **`HyperRequestBody`**（`sealed class : IDisposable`）：池化字节缓冲，自动归还 `ArrayPool<byte>.Shared`；静态工厂 `FromString(string text, string contentType = "text/plain; charset=utf-8")`、`FromBytes(ReadOnlyMemory<byte> bytes, string contentType = "application/octet-stream")`；成员 `ContentType`、`Length`、`AsMemory()`、`AsSpan()`。
 - **`HyperTransportException(int errorCode, string message) : HttpRequestException`**：携带原生 C-ABI 错误码 `ErrorCode`。
 

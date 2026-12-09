@@ -18,7 +18,7 @@ dotnet add package RestFetch.Core
 - **极致热路径性能**：静态泛型分发、`ZString` / `IQueryStringAppender<T>` 零分配 Query 拼接、`HeaderCollection` Copy-on-Write、`JsonBody<T>` 池化序列化与 SIMD 硬件加速 SSE 解析。
 - **内置 Polly v8 弹性管道**：原生支持声明式 `[Retry]` / `[Timeout]`（区分单次 `AttemptTimeout` 与全局 `TotalTimeout`）、非幂等方法与不可重放请求体防线以及 `Retry-After` 响应头解析。
 - **传输层完全解耦**：默认内置 `HttpClientProxy`，可零样板切换至原生 Rust 传输层（`RestFetch.Transport.Hyper`、`RestFetch.Transport.Impersonate`）或自定义 `IHttpClientProxy<TSelf, TResponse>` 实现。
-- **一等流式与 SSE 支持**：原生支持 `Stream`、`IAsyncEnumerable<T>`（JSON 流 / SSE）、`SseEvent<T>`、`SseItem<T>`、`ApiResponse<T>`、`JsonNode`、`JsonDocument` 与全生命周期静态 Hook（`[BeforeSend]`、`[AfterResponse]`、`[OnSuccess]`、`[OnError]`、`[ExceptionFactory]`）。
+- **一等流式与 SSE 支持**：原生支持 `byte[]`、`Stream`、`IAsyncEnumerable<T>`（JSON 流 / SSE）、`SseEvent<T>`、`SseItem<T>`、`ApiResponse<T>`、`JsonNode`、`JsonDocument` 与全生命周期静态 Hook（`[BeforeSend]`、`[AfterResponse]`、`[OnSuccess]`、`[OnError]`、`[ExceptionFactory]`）。
 
 ## 快速开始
 

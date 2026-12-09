@@ -32,15 +32,15 @@ When evaluating browser fingerprint impersonation, we compared "single package s
 ### 1.3 Route B + `[TransportDefaults]`: Zero-Boilerplate Integration Without Touching `RestFetch.Core`
 Earlier custom `IHttpClientProxy<TSelf, TResponse>` implementations (when `TResponse != HttpResponseMessage`) required manually writing `[ExceptionFactory<...>]`, `[Body<...>]`, `[Response<...>]`, and `[Retry(Predicate = ...)]` on every API method, or else `RF0026` was raised.
 - **Decision**: Added the `[TransportDefaults]` attribute in `RestFetch.Common` ([TransportDefaultsAttribute.cs](../../src/RestFetch.Common/TransportDefaultsAttribute.cs)), letting each transport proxy class declare its own default handler suite.
-- **Dual-mode deserializer support**: `RestFetch.SourceGenerator`'s `ModelExtractor` checks whether `ResponseDeserializer` exposes a nested-class suite isomorphic to `RestFetch.ResponseBodyDeserializer` (`Stream` / `PlainText` / `JsonNode` / `JsonDocument` / `Json` / `ApiResponse` / `AsyncEnumerable`).
-  - When the full-suite mode matches, `Task<string>`, `Task<T>`, `Task<ApiResponse<T>>`, `Task<Stream>`, and `IAsyncEnumerable<SseEvent<T>>` are all routed automatically with zero boilerplate, preserving `ResourceManager.Absolve` ownership hand-off semantics when returning `Stream`;
+- **Dual-mode deserializer support**: `RestFetch.SourceGenerator`'s `ModelExtractor` checks whether `ResponseDeserializer` exposes a nested-class suite isomorphic to `RestFetch.ResponseBodyDeserializer` (`Stream` / `PlainText` / `ByteArray` / `JsonNode` / `JsonDocument` / `Json` / `ApiResponse` / `AsyncEnumerable`).
+  - When the full-suite mode matches, `Task<string>`, `Task<byte[]>`, `Task<T>`, `Task<ApiResponse<T>>`, `Task<Stream>`, and `IAsyncEnumerable<SseEvent<T>>` are all routed automatically with zero boilerplate, preserving `ResourceManager.Absolve` ownership hand-off semantics when returning `Stream`;
   - Otherwise, it falls back to a single `IResponseBodyDeserializer<TResponse>` type.
 - **Result**: Switching to Hyper or Impersonate requires only a single attribute on the API class (`[HttpClientProxy<HyperProxy>]` or `[HttpClientProxy<ImpersonateProxy>]`). Both packages depend solely on `RestFetch.Common`, without modifying `RestFetch.Core`.
 
 ### 1.4 Dual-Track Execution: Zero-Copy Buffered vs Pull-Model Streaming
 - The proxy layer inspects `context.ReturnTypeInfo.ReturnTypeKind`, cached by the source generator at compile time:
   - `Stream` / `SseEvent` / `SseItem` / `SseData` → passes `RF_FLAG_STREAMING`; Rust invokes the callback with a handle as soon as response headers arrive, and `Stream.ReadAsync` subsequently pulls chunks on demand via `rf_*_body_read` (naturally applying backpressure);
-  - All other return types (JSON / text / `ApiResponse<T>` / `Void`) → Rust collects and decompresses the body on a Tokio thread and exposes a read-only `ReadOnlySpan<byte>` pointing directly into Rust `Bytes` via `BodySpan`, letting STJ `Utf8JsonReader` **deserialize with zero managed copies**.
+  - All other return types (JSON / text / `byte[]` / `ApiResponse<T>` / `Void`) → Rust collects and decompresses the body on a Tokio thread and exposes a read-only `ReadOnlySpan<byte>` pointing directly into Rust `Bytes` via `BodySpan`, letting STJ `Utf8JsonReader` **deserialize with zero managed copies**.
 
 ### 1.5 Generation-Tagged Handle Table and `oneshot` Exactly-Once Callbacks
 The most insidious hazard in cross-language async FFI is **cancellation-race UAF (Use-After-Free) and dangling pinned-buffer writes**: if .NET immediately calls `MemoryHandle.Dispose()` or recycles the slot when `CancellationToken` fires while a Rust Tokio thread is concurrently writing read bytes into that pointer, the managed heap gets corrupted.

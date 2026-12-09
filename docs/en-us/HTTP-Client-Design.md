@@ -1315,13 +1315,16 @@ The built-in deserializers support the following return types. Most do not requi
 `void` — forbidden
 `Task` — ignore response body
 `Task<string>` — response body as plain string
+`Task<byte[]>` — response body as raw byte array `byte[]` (accepts any `Content-Type`, returns an empty `byte[]` on `204`/`304`/empty body; underlying response is disposed automatically and does not require caller `Dispose()`)
 `Task<Stream>` — response body `Stream`; caller must `Dispose()`
 `Task<TResponse>` — raw response object; caller must `Dispose()`; `TResponse` defaults to `HttpResponseMessage`
 `Task<JsonNode>` — response body deserialized as `JsonNode`
 `Task<JsonDocument>` — response body deserialized as `JsonDocument`; caller must `Dispose()`
 `Task<ApiResponse<string>>` — response body as `string`
+`Task<ApiResponse<byte[]>>` — response body as `byte[]`
 `Task<ApiResponse<JsonNode>>` — response body deserialized as `JsonNode`
-`Task<ApiResponse<T>>` — when `T` is not `JsonNode`, response body deserialized from JSON as `T`
+`Task<ApiResponse<JsonDocument>>` — response body deserialized as `JsonDocument`; caller must `Dispose()`
+`Task<ApiResponse<T>>` — when `T` is none of the above, response body deserialized from JSON as `T`
 `Task<T>` — when `T` is none of the above, response body deserialized from JSON as `T`
 `ValueTask` equivalents of all forms above are also supported
 `IAsyncEnumerable<string>` — SSE `data` as `string`
@@ -1506,7 +1509,7 @@ The `SseEventResult<T>` type in the interfaces above is a Rust-style `Result<T, 
 Following standard .NET `IAsyncEnumerable<T>` conventions, `CancellationToken` cancellations (both caller cancellation and total timeout) must propagate `OperationCanceledException` (or `RestFetchTimeoutException`) normally—**never silently swallowed and never routed through `OnSseEventError`**—so callers can reliably distinguish "server closed the stream cleanly" from "aborted by cancellation/timeout". The exception routes to `IOnError` along the standard path and disposes `TResponse` in `finally`.
 
 #### Implementation Details
-DONE Response `Content-Type` header validation policy: `Json`/`JsonNode`/`JsonDocument` validate `application/json` or `*+json`, and SSE validates `text/event-stream`; `PlainText` does not enforce `Content-Type` for compatibility with HTML/XML/headerless text responses, and returns `string.Empty` (rather than `null`) on `204`/`304`/`ContentLength == 0`.
+DONE Response `Content-Type` header validation policy: `Json`/`JsonNode`/`JsonDocument` validate `application/json` or `*+json`, and SSE validates `text/event-stream`; `PlainText` does not enforce `Content-Type` for compatibility with HTML/XML/headerless text responses, and returns `string.Empty` (rather than `null`) on `204`/`304`/`ContentLength == 0`; `ByteArray` likewise does not enforce `Content-Type` to support arbitrary binary payloads (images/files/protobuf/headerless bytes) and returns `Array.Empty<byte>()` on `204`/`304`/`ContentLength == 0`, while the underlying `TResponse` remains managed and disposed by `ResourceManager` before returning (ownership is not transferred to the caller).
 id:: 6ad2686d-009d-4cdc-859e-0539fc4945c6
 DONE When deserializing SSE responses, `await foreach` must also apply `ConfigureAwait(false)` and pass the `CancellationToken`; for methods that do not accept a `CancellationToken` parameter directly, use `WithCancellation()`.
 DONE Methods returning `Task` or `ValueTask` must not generate deserializer calls, since their semantics ignore the response body. However, requests such as `GET` that declare a `[Body]` parameter must still generate body serialization code—the HTTP specification does not prohibit `GET` requests from carrying a body.

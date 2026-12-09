@@ -214,6 +214,7 @@ RestFetch 根据方法返回类型自动选择内置反序列化器（支持 `Ta
 |---|---|
 | `Task` / `ValueTask` | 不反序列化响应体，自动校验状态码并释放响应 |
 | `string` | 读取纯文本响应体（204/空体返回 `""`） |
+| `byte[]` | 读取原始二进制字节数组（支持任意 `Content-Type`，204/空体返回空数组 `[]`；底层响应在返回前自动释放，无需调用方 `Dispose`） |
 | `T`（自定义 POCO/Record） | 按 `application/json` / `*+json` 反序列化；**非空返回类型若遇 `204` 或 `null` 抛出 `ReturnTypeException`**（可用 `Task<T?>` 或 `[Response(SkipNullableCheck = true)]` 放行） |
 | `JsonNode` / `JsonDocument` | 解析为 DOM（**`JsonDocument` 由调用方负责 `Dispose`**） |
 | `Stream` | 返回 `ResponseStream`（调用方释放流时自动一并释放底层 `HttpResponseMessage`） |
@@ -355,7 +356,7 @@ using var api = RestFetchService.For<UsersApi>(proxy).Build();
 
 #### 官方原生 Rust 传输层：`RestFetch.Transport.Hyper` 与 `RestFetch.Transport.Impersonate`
 
-两个官方原生传输包均标注了 `[TransportDefaults]`，切换传输引擎只需一行 `[HttpClientProxy<...>]`，所有 `Task<T>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 与 `[Retry]` / `[Timeout]` 均开箱即用：
+两个官方原生传输包均标注了 `[TransportDefaults]`，切换传输引擎只需一行 `[HttpClientProxy<...>]`，所有 `Task<T>`、`Task<string>`、`Task<byte[]>`、`Task<ApiResponse<T>>`、`Task<Stream>`、`IAsyncEnumerable<SseEvent<T>>` 与 `[Retry]` / `[Timeout]` 均开箱即用：
 
 ```csharp
 using RestFetch;
