@@ -21,6 +21,15 @@ dotnet tool install -g RestFetch.OpenApi.Cli --prerelease
 - `linux-arm64`（Native AOT）
 - `any`（跨平台便携兜底）
 
+### 独立原生二进制分发（GitHub Releases）
+
+也可直接从 [GitHub Releases](https://github.com/TeyvatNoah/RestFetch/releases) 下载无需 .NET 运行时的独立 Native AOT 压缩包：
+- `rfapi-<version>-win-x64.zip`
+- `rfapi-<version>-osx-arm64.tar.gz`
+- `rfapi-<version>-linux-x64.tar.gz`
+- `rfapi-<version>-linux-arm64.tar.gz`
+- `rfapi-SHA256SUMS.txt`（SHA-256 校验文件）
+
 ## 快速开始
 
 ```bash

@@ -33,6 +33,11 @@ on:
         required: false
         default: ''
         type: string
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. v0.3.1) for publishing rfapi standalone binaries on workflow_dispatch'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
@@ -293,6 +298,44 @@ jobs:
           path: ./artifacts/nupkgs/*.nupkg
           if-no-files-found: error
 
+      - name: Package Standalone Native Binary (${{ matrix.rid }})
+        shell: bash
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          VERSION="$(dotnet msbuild src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj -getProperty:Version -nologo | tr -d '\r\n')"
+          if [ -n "$VERSION_SUFFIX" ]; then
+            VERSION="${VERSION}-${VERSION_SUFFIX}"
+          fi
+
+          PUBLISH_DIR="src/RestFetch.OpenApi.Cli/bin/Release/net11.0/${TARGET_RID}/publish"
+          STAGE_DIR="./artifacts/stage"
+          rm -rf "$STAGE_DIR" ./artifacts/binaries
+          mkdir -p "$STAGE_DIR" ./artifacts/binaries
+          cp src/RestFetch.OpenApi.Cli/LICENSE src/RestFetch.OpenApi.Cli/README.md "$STAGE_DIR/"
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            test -f "$PUBLISH_DIR/rfapi.exe"
+            cp "$PUBLISH_DIR/rfapi.exe" "$STAGE_DIR/rfapi.exe"
+            pwsh -NoProfile -Command "Compress-Archive -Path '$STAGE_DIR/*' -DestinationPath './artifacts/binaries/rfapi-${VERSION}-${TARGET_RID}.zip' -Force"
+          else
+            test -f "$PUBLISH_DIR/rfapi"
+            cp "$PUBLISH_DIR/rfapi" "$STAGE_DIR/rfapi"
+            chmod +x "$STAGE_DIR/rfapi"
+            tar -czf "./artifacts/binaries/rfapi-${VERSION}-${TARGET_RID}.tar.gz" -C "$STAGE_DIR" .
+          fi
+
+          ls -lh ./artifacts/binaries
+
+      - name: Upload Standalone CLI Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: rfapi-release-bin-${{ matrix.rid }}
+          path: ./artifacts/binaries/*
+          if-no-files-found: error
+
   verify-openapi-cli:
     name: Verify rfapi install (${{ matrix.rid }})
     needs: pack-openapi-cli
@@ -361,6 +404,36 @@ jobs:
             ./tool/rfapi --version
           fi
 
+      - name: Download Standalone CLI Binary (${{ matrix.rid }})
+        uses: actions/download-artifact@v8
+        with:
+          name: rfapi-release-bin-${{ matrix.rid }}
+          path: ./standalone-archive
+
+      - name: Verify Standalone Native Binary (${{ matrix.rid }})
+        shell: bash
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          ls -lh ./standalone-archive
+          mkdir -p ./standalone
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ARCHIVE=$(ls ./standalone-archive/rfapi-*-"$TARGET_RID".zip | head -n 1)
+            pwsh -NoProfile -Command "Expand-Archive -Path '$ARCHIVE' -DestinationPath './standalone' -Force"
+            test -f ./standalone/rfapi.exe
+            test -f ./standalone/LICENSE
+            test -f ./standalone/README.md
+            ./standalone/rfapi.exe --version
+          else
+            ARCHIVE=$(ls ./standalone-archive/rfapi-*-"$TARGET_RID".tar.gz | head -n 1)
+            tar -xzf "$ARCHIVE" -C ./standalone
+            test -x ./standalone/rfapi
+            test -f ./standalone/LICENSE
+            test -f ./standalone/README.md
+            ./standalone/rfapi --version
+          fi
+
   publish-openapi-cli:
     name: Publish rfapi to NuGet
     needs: verify-openapi-cli
@@ -407,6 +480,82 @@ jobs:
             echo "Pushing pointer package: $pkg"
             dotnet nuget push "$pkg" --skip-duplicate -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json
           done
+
+  publish-openapi-cli-github:
+    name: Publish rfapi to GitHub Release
+    needs: verify-openapi-cli
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run != true && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download All Verified Standalone CLI Archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rfapi-release-bin-*
+          merge-multiple: true
+          path: ./release-assets
+
+      - name: Verify All 4 Platform Archives & Generate Checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh ./release-assets
+
+          for expected in \
+            "rfapi-*-win-x64.zip" \
+            "rfapi-*-osx-arm64.tar.gz" \
+            "rfapi-*-linux-x64.tar.gz" \
+            "rfapi-*-linux-arm64.tar.gz"; do
+            if ! compgen -G "./release-assets/$expected" > /dev/null; then
+              echo "ERROR: Missing expected standalone archive matching $expected"
+              exit 1
+            fi
+          done
+
+          (
+            cd ./release-assets
+            sha256sum rfapi-*.zip rfapi-*.tar.gz > rfapi-SHA256SUMS.txt
+            cat rfapi-SHA256SUMS.txt
+          )
+
+      - name: Create or Update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            RELEASE_TAG="$REF_NAME"
+          else
+            RELEASE_TAG="$INPUT_RELEASE_TAG"
+          fi
+
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "ERROR: RELEASE_TAG is empty"
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading assets with --clobber..."
+            gh release upload "$RELEASE_TAG" ./release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            echo "Creating GitHub Release $RELEASE_TAG..."
+            ARGS=(release create "$RELEASE_TAG" ./release-assets/* --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --generate-notes)
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+              ARGS+=(--target "$COMMIT_SHA")
+            fi
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              ARGS+=(--prerelease)
+            fi
+            gh "${ARGS[@]}"
+          fi
 
   build-hyper-native:
     name: Build Hyper Native (${{ matrix.rid }})

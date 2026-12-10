@@ -21,6 +21,15 @@ Ships with native AOT platform packages automatically matched by `dotnet` at ins
 - `linux-arm64` (Native AOT)
 - `any` (cross-platform portable fallback)
 
+### Standalone Native Binaries (GitHub Releases)
+
+You can also download self-contained Native AOT archives (requiring no .NET SDK/runtime) directly from [GitHub Releases](https://github.com/TeyvatNoah/RestFetch/releases):
+- `rfapi-<version>-win-x64.zip`
+- `rfapi-<version>-osx-arm64.tar.gz`
+- `rfapi-<version>-linux-x64.tar.gz`
+- `rfapi-<version>-linux-arm64.tar.gz`
+- `rfapi-SHA256SUMS.txt` (SHA-256 checksums)
+
 ## Quick Start
 
 ```bash

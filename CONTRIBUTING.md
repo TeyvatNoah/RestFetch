@@ -254,7 +254,7 @@ dotnet run -c Release --project src/Benchmark/Benchmark.csproj -- --filter "*Hyp
 | [openapi-cli.yml](./.github/workflows/openapi-cli.yml) | `next`/`main` OpenAPI 路径变更 / 手动 | 纯托管测试（`Category!=Native`）+ 4 OS Native AOT 打包 + 4 OS `dotnet tool install` 实测（9 Job） |
 | [hyper-transport.yml](./.github/workflows/hyper-transport.yml) | `next`/`main` Hyper 路径变更 / 手动 | 4 OS Rust 编译 + 4-RID 打包 Zip 校验 + 4 OS 端到端测试（9 Job） |
 | [impersonate-transport.yml](./.github/workflows/impersonate-transport.yml) | `next`/`main` Impersonate 路径变更 / 手动 | 4 OS BoringSSL/wreq 编译 + 4-RID 打包 Zip 校验 + 4 OS 端到端含离线 `ClientHello` 测试（9 Job） |
-| [release.yml](./.github/workflows/release.yml) | `v*` tag push / `workflow_dispatch` | 全部 9 个 NuGet 包的构建、多平台原生编译、打包校验与 NuGet.org 发布 |
+| [release.yml](./.github/workflows/release.yml) | `v*` tag push / `workflow_dispatch` | 全部 9 个 NuGet 包的构建、多平台原生编译、打包校验、NuGet.org 发布，以及 `rfapi` 多平台独立二进制 GitHub Release 分发 |
 
 ### 2. `release.yml` 手动触发参数说明
 
@@ -266,6 +266,7 @@ dotnet run -c Release --project src/Benchmark/Benchmark.csproj -- --filter "*Hyp
 | `force_hyper_transport` | `boolean` | `false` | 单独强制触发 `RestFetch.Transport.Hyper` 4-RID 打包发布 |
 | `force_impersonate_transport` | `boolean` | `false` | 单独强制触发 `RestFetch.Transport.Impersonate` 4-RID 打包发布 |
 | `version_suffix` | `string` | `''` | 可选 SemVer 预发布后缀（如 `preview.1`），作用于 CLI 与两个原生传输包 |
+| `release_tag` | `string` | `''` | 可选 GitHub Release 标签（如 `v0.3.1`），用于在 `workflow_dispatch`（且 `dry_run=false`）时将 `rfapi` 4 平台独立压缩包与 `rfapi-SHA256SUMS.txt` 上传至对应 GitHub Release；`v*` tag push 时自动使用推送的标签名 |
 
 ```bash
 # 在 next 分支执行全量 9 包干跑验证（不推 NuGet）

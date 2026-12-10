@@ -120,6 +120,44 @@ jobs:
           path: ./artifacts/nupkgs/*.nupkg
           if-no-files-found: error
 
+      - name: Package Standalone Native Binary (${{ matrix.rid }})
+        shell: bash
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+          VERSION_SUFFIX: ${{ inputs.version_suffix }}
+        run: |
+          set -euo pipefail
+          VERSION="$(dotnet msbuild src/RestFetch.OpenApi.Cli/RestFetch.OpenApi.Cli.csproj -getProperty:Version -nologo | tr -d '\r\n')"
+          if [ -n "$VERSION_SUFFIX" ]; then
+            VERSION="${VERSION}-${VERSION_SUFFIX}"
+          fi
+
+          PUBLISH_DIR="src/RestFetch.OpenApi.Cli/bin/Release/net11.0/${TARGET_RID}/publish"
+          STAGE_DIR="./artifacts/stage"
+          rm -rf "$STAGE_DIR" ./artifacts/binaries
+          mkdir -p "$STAGE_DIR" ./artifacts/binaries
+          cp src/RestFetch.OpenApi.Cli/LICENSE src/RestFetch.OpenApi.Cli/README.md "$STAGE_DIR/"
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            test -f "$PUBLISH_DIR/rfapi.exe"
+            cp "$PUBLISH_DIR/rfapi.exe" "$STAGE_DIR/rfapi.exe"
+            pwsh -NoProfile -Command "Compress-Archive -Path '$STAGE_DIR/*' -DestinationPath './artifacts/binaries/rfapi-${VERSION}-${TARGET_RID}.zip' -Force"
+          else
+            test -f "$PUBLISH_DIR/rfapi"
+            cp "$PUBLISH_DIR/rfapi" "$STAGE_DIR/rfapi"
+            chmod +x "$STAGE_DIR/rfapi"
+            tar -czf "./artifacts/binaries/rfapi-${VERSION}-${TARGET_RID}.tar.gz" -C "$STAGE_DIR" .
+          fi
+
+          ls -lh ./artifacts/binaries
+
+      - name: Upload Standalone CLI Binary (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: rfapi-bin-${{ matrix.rid }}
+          path: ./artifacts/binaries/*
+          if-no-files-found: error
+
   verify-tool-install:
     name: Verify dotnet tool install (${{ matrix.rid }})
     needs: pack-cli
@@ -244,3 +282,33 @@ jobs:
           test -f ./gen/Apis/DefaultApi.RestFetch.g.cs
           test -f ./gen/SmokeStoreJsonContext.RestFetch.g.cs
           echo "Verified native rfapi ($TARGET_RID) successfully!"
+
+      - name: Download Standalone CLI Binary (${{ matrix.rid }})
+        uses: actions/download-artifact@v8
+        with:
+          name: rfapi-bin-${{ matrix.rid }}
+          path: ./standalone-archive
+
+      - name: Verify Standalone Native Binary (${{ matrix.rid }})
+        shell: bash
+        env:
+          TARGET_RID: ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          ls -lh ./standalone-archive
+          mkdir -p ./standalone
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ARCHIVE=$(ls ./standalone-archive/rfapi-*-"$TARGET_RID".zip | head -n 1)
+            pwsh -NoProfile -Command "Expand-Archive -Path '$ARCHIVE' -DestinationPath './standalone' -Force"
+            test -f ./standalone/rfapi.exe
+            test -f ./standalone/LICENSE
+            test -f ./standalone/README.md
+            ./standalone/rfapi.exe --version
+          else
+            ARCHIVE=$(ls ./standalone-archive/rfapi-*-"$TARGET_RID".tar.gz | head -n 1)
+            tar -xzf "$ARCHIVE" -C ./standalone
+            test -x ./standalone/rfapi
+            test -f ./standalone/LICENSE
+            test -f ./standalone/README.md
+            ./standalone/rfapi --version
+          fi
